@@ -1,0 +1,115 @@
+# Boardly
+
+Digital menu boards for cafés, pizzerias and other food businesses. Stores design a menu in a Canva-style
+editor (or upload designs exported from Canva), pair their TVs with a code you give them, and the menu shows
+on Fire TV Sticks / onn devices. You keep a central database of every franchise, store, screen and menu.
+
+```
+ ┌────────────── Boardly web app (Next.js + Postgres) ──────────────┐
+ │  /admin    dashboard for you, franchise owners, store managers   │
+ │  /editor   drag-and-drop menu designer                           │
+ │  /player   what the TV shows (code entry → slideshow)            │
+ │  /api      JSON API (admin + device endpoints)                   │
+ └──────────────────────────────▲───────────────────────────────────┘
+                                │ HTTPS, polls every 30s
+                   ┌────────────┴────────────┐
+                   │  Android TV app (WebView │   android/
+                   │  kiosk) on Fire TV/onn   │
+                   └──────────────────────────┘
+```
+
+## Who sees what
+
+| Role | Sees | Can do |
+|---|---|---|
+| **Platform admin** (you / your team) | every franchise, store, screen, menu | everything, including editing any menu on a customer's behalf |
+| **Franchise owner** | all stores in *their* franchise | add stores, make franchise-wide menus, assign menus, create store-manager logins |
+| **Store manager** | their one store | edit their store's menus, manage their screens |
+
+A menu is either **franchise-wide** (owner designs once, any store can show it) or **store-only**.
+A store has a *default menu*; any single screen can override it.
+
+## How a store gets connected
+
+1. You create the franchise (and owner login) in **Overview → Add a franchise**, then add its stores.
+2. Each store has an **8-digit code** (Store page → *Add a screen*). Give it to the store.
+3. On the TV, they open the Boardly app and type the code with the remote. The screen appears in the dashboard.
+4. Assign a menu (store default or per screen). Edits go live on the TVs within ~30 seconds.
+
+Removing a screen in the dashboard disconnects the TV, which falls back to the code-entry screen.
+*Generate new code* invalidates the old code for new screens; connected screens keep working.
+
+## Run it locally
+
+```bash
+npm install
+npm run dev        # http://localhost:3000
+```
+
+Dev uses an embedded Postgres (PGlite) stored in `.data/`, and a seeded admin: `admin@boardly.local` / `admin1234`
+(only outside production). Open `/player` in another browser tab to act as a TV.
+
+```bash
+npm run typecheck
+npm run e2e        # 39 API checks against the running server (BASE=http://localhost:3000)
+```
+
+## Deploy
+
+Any Node host (Fly, Render, Railway, a VPS) plus a Postgres database.
+
+| Env var | Purpose |
+|---|---|
+| `DATABASE_URL` | Postgres connection string. The schema in `db/schema.sql` is applied automatically at startup. |
+| `BOOTSTRAP_ADMIN_EMAIL`, `BOOTSTRAP_ADMIN_PASSWORD` | Creates the first platform admin when the users table is empty. Remove afterwards. |
+| `STORAGE_DIR` | Where uploaded images/videos are kept (default `./storage`). |
+
+`npm run build && npm start`. Serve it over **HTTPS** (session cookies are `Secure` in production, and Android blocks
+cleartext traffic).
+
+## The Android TV app (`android/`)
+
+A small Kotlin kiosk that loads `/player` in a full-screen WebView, keeps the screen awake, retries when the network
+drops, reloads every 6 h, and relaunches after a power cut. Open `android/` in Android Studio (it creates the Gradle
+wrapper), or:
+
+```bash
+cd android && gradle assembleRelease -PPLAYER_URL=https://menus.yourcompany.com/player
+```
+
+- **Fire TV:** sideload the APK (adb, or the *Downloader* app), later publish to the Amazon Appstore.
+- **onn / Google TV:** sideload, or publish to Google Play.
+- Needs Android 9+/Fire OS 7+ (Fire TV Stick 4K, 4K Max, Lite; onn 4K / 4K Pro). Older sticks have a WebView too old
+  for the player.
+- Auto-start after boot needs *Display over other apps* granted on Android 10+ devices (onn); Fire OS 7 doesn't.
+
+> **Status:** the web app and API are tested (see below). The Android project was written but **not compiled or run on
+> a device** — the build environment could not reach the Android SDK. Expect to do a first build in Android Studio and
+> fix any small issues, then test on a real Fire Stick and an onn box.
+
+## Menu design
+
+Each menu is JSON (`src/lib/design.ts`): a list of 1920×1080 slides, each with text, shapes, images, videos and
+**price lists**. The editor, preview and TV all render the same JSON.
+
+**Canva:** designs made in Canva can be exported (Share → Download → PNG or MP4, 1920×1080) and dropped in with
+*Image / video*. Image slides can't be edited as text afterwards. Deep Canva integration (editing inside Canva and
+syncing back) uses the Canva Connect API, which needs a Canva developer app and approval; it fits on top of the
+existing asset upload.
+
+## What's tested
+
+- `npm run e2e`: 39 checks — login, franchise/store creation, code pairing, tenant isolation between franchises,
+  store-manager limits, menu inheritance and per-screen override, optimistic-locking conflicts, uploads and HTTP Range,
+  screen revocation, code rotation. Passes on both the dev server and the production build.
+- Browser walkthrough (Playwright): admin flows, editor drag/resize/undo/save, TV pairing with a wrong then right code,
+  persistence across reload.
+
+## Known gaps / next steps
+
+- **Android app not built or device-tested** (above).
+- Rate limits (login, code entry) are in-memory; use a shared store if you run more than one instance.
+- Uploads are on local disk; swap `src/lib/storage.ts` for S3/R2 before running multiple instances.
+- No password reset / invite emails yet — owners get a temporary password you set.
+- Not yet built: day-part scheduling (breakfast → lunch), per-store price overrides on a franchise menu, screen
+  screenshots / remote reboot, billing, audit log, more fonts, Canva Connect.

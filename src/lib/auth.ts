@@ -1,0 +1,111 @@
+import { cookies } from "next/headers";
+import { redirect } from "next/navigation";
+import { q, q1 } from "./db";
+import { randomToken, sha256 } from "./crypto";
+
+export type Role = "platform_admin" | "org_owner" | "location_manager";
+
+export interface User {
+  id: string;
+  email: string;
+  name: string;
+  role: Role;
+  org_id: string | null;
+  location_id: string | null;
+}
+
+const COOKIE = "boardly_session";
+const SESSION_DAYS = 14;
+
+export async function createSession(userId: string) {
+  const token = randomToken();
+  await q("insert into sessions (token_hash, user_id, expires_at) values ($1, $2, now() + ($3 || ' days')::interval)", [
+    sha256(token),
+    userId,
+    String(SESSION_DAYS),
+  ]);
+  (await cookies()).set(COOKIE, token, {
+    httpOnly: true,
+    sameSite: "lax",
+    secure: process.env.NODE_ENV === "production",
+    path: "/",
+    maxAge: SESSION_DAYS * 86400,
+  });
+}
+
+export async function destroySession() {
+  const jar = await cookies();
+  const token = jar.get(COOKIE)?.value;
+  if (token) await q("delete from sessions where token_hash = $1", [sha256(token)]);
+  jar.delete(COOKIE);
+}
+
+export async function getUser(): Promise<User | null> {
+  const token = (await cookies()).get(COOKIE)?.value;
+  if (!token) return null;
+  return q1<User>(
+    `select u.id, u.email, u.name, u.role, u.org_id, u.location_id
+       from sessions s join users u on u.id = s.user_id
+      where s.token_hash = $1 and s.expires_at > now()`,
+    [sha256(token)],
+  );
+}
+
+/** For pages: redirect to /login when signed out. */
+export async function requireUser(): Promise<User> {
+  const u = await getUser();
+  if (!u) redirect("/login");
+  return u;
+}
+
+/** For API routes: throw an HttpError that the route wrapper converts to JSON. */
+export class HttpError extends Error {
+  constructor(public status: number, message: string) {
+    super(message);
+  }
+}
+
+export async function apiUser(): Promise<User> {
+  const u = await getUser();
+  if (!u) throw new HttpError(401, "Not signed in");
+  return u;
+}
+
+export function canManageOrgs(u: User) {
+  return u.role === "platform_admin";
+}
+
+/**
+ * Row-level scoping. Every query that touches tenant data goes through these so that
+ *  - platform_admin sees everything
+ *  - org_owner (franchise owner) sees every location/screen/menu in their organization
+ *  - location_manager sees only their own store
+ */
+export async function assertOrgAccess(u: User, orgId: string) {
+  if (u.role === "platform_admin") return;
+  if (u.org_id !== orgId) throw new HttpError(404, "Not found");
+}
+
+export async function getLocationFor(u: User, locationId: string) {
+  const loc = await q1<any>("select * from locations where id = $1", [locationId]);
+  if (!loc) throw new HttpError(404, "Location not found");
+  if (u.role === "org_owner" && loc.org_id !== u.org_id) throw new HttpError(404, "Location not found");
+  if (u.role === "location_manager" && loc.id !== u.location_id) throw new HttpError(404, "Location not found");
+  return loc;
+}
+
+export async function getMenuFor(u: User, menuId: string) {
+  const m = await q1<any>("select * from menus where id = $1", [menuId]);
+  if (!m) throw new HttpError(404, "Menu not found");
+  if (u.role === "platform_admin") return m;
+  if (m.org_id !== u.org_id) throw new HttpError(404, "Menu not found");
+  if (u.role === "location_manager" && m.location_id !== u.location_id) throw new HttpError(404, "Menu not found");
+  return m;
+}
+
+/** SQL fragment + params that restrict a `locations` alias to what the user may see. */
+export function locationScope(u: User, alias = "l", startIndex = 1): { where: string; params: unknown[] } {
+  if (u.role === "platform_admin") return { where: "true", params: [] };
+  if (u.role === "org_owner") return { where: `${alias}.org_id = $${startIndex}`, params: [u.org_id] };
+  return { where: `${alias}.id = $${startIndex}`, params: [u.location_id] };
+}

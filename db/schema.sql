@@ -1,0 +1,83 @@
+-- Boardly schema (PostgreSQL 13+; also runs on PGlite for local dev)
+--
+-- Hierarchy:  organization (brand / franchise)  ->  location (store)  ->  screen (TV device)
+-- Menus belong to an organization. A menu with location_id NULL is franchise-wide and can be
+-- assigned to any location in that organization; otherwise it belongs to a single store.
+
+create table if not exists organizations (
+  id          uuid primary key default gen_random_uuid(),
+  name        text not null,
+  slug        text not null unique,
+  created_at  timestamptz not null default now()
+);
+
+create table if not exists locations (
+  id               uuid primary key default gen_random_uuid(),
+  org_id           uuid not null references organizations(id) on delete cascade,
+  name             text not null,
+  address          text not null default '',
+  city             text not null default '',
+  state            text not null default '',
+  timezone         text not null default 'America/New_York',
+  -- 8-digit code the store types into the TV app to add a screen to this location
+  enroll_code      text not null unique,
+  default_menu_id  uuid,
+  created_at       timestamptz not null default now()
+);
+create index if not exists locations_org_idx on locations(org_id);
+
+create table if not exists menus (
+  id          uuid primary key default gen_random_uuid(),
+  org_id      uuid not null references organizations(id) on delete cascade,
+  location_id uuid references locations(id) on delete cascade,  -- NULL = franchise-wide
+  name        text not null,
+  design      jsonb not null,
+  version     integer not null default 1,
+  updated_at  timestamptz not null default now(),
+  created_at  timestamptz not null default now()
+);
+create index if not exists menus_org_idx on menus(org_id);
+
+do $$ begin
+  alter table locations
+    add constraint locations_default_menu_fk
+    foreign key (default_menu_id) references menus(id) on delete set null;
+exception when duplicate_object then null; end $$;
+
+create table if not exists screens (
+  id               uuid primary key default gen_random_uuid(),
+  location_id      uuid not null references locations(id) on delete cascade,
+  name             text not null default 'Screen',
+  token_hash       text not null unique,        -- sha256 of the device token
+  menu_id          uuid references menus(id) on delete set null,  -- overrides the location default
+  device_info      jsonb not null default '{}'::jsonb,
+  last_seen_at     timestamptz,
+  created_at       timestamptz not null default now()
+);
+create index if not exists screens_location_idx on screens(location_id);
+
+create table if not exists users (
+  id             uuid primary key default gen_random_uuid(),
+  email          text not null unique,
+  name           text not null default '',
+  password_hash  text not null,
+  role           text not null check (role in ('platform_admin','org_owner','location_manager')),
+  org_id         uuid references organizations(id) on delete cascade,
+  location_id    uuid references locations(id) on delete cascade,
+  created_at     timestamptz not null default now()
+);
+
+create table if not exists sessions (
+  token_hash  text primary key,
+  user_id     uuid not null references users(id) on delete cascade,
+  expires_at  timestamptz not null
+);
+
+create table if not exists assets (
+  id          uuid primary key default gen_random_uuid(),
+  org_id      uuid not null references organizations(id) on delete cascade,
+  filename    text not null,
+  mime        text not null,
+  size        integer not null,
+  created_at  timestamptz not null default now()
+);

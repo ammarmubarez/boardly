@@ -1,0 +1,26 @@
+import { route, json, body, str } from "@/lib/api";
+import { q1 } from "@/lib/db";
+import { createSession, HttpError } from "@/lib/auth";
+import { verifyPassword } from "@/lib/crypto";
+
+// naive in-memory throttle; move to Redis/DB if you run more than one instance
+const attempts = new Map<string, { n: number; reset: number }>();
+
+export const POST = route(async (req) => {
+  const b = await body(req);
+  const email = str(b.email, "email").toLowerCase();
+  const password = str(b.password, "password", 200);
+
+  const now = Date.now();
+  const a = attempts.get(email);
+  if (a && a.reset > now && a.n >= 8) throw new HttpError(429, "Too many attempts. Try again in a few minutes.");
+
+  const user = await q1<any>("select id, password_hash from users where email = $1", [email]);
+  if (!user || !verifyPassword(password, user.password_hash)) {
+    attempts.set(email, { n: (a && a.reset > now ? a.n : 0) + 1, reset: now + 10 * 60_000 });
+    throw new HttpError(401, "Wrong email or password");
+  }
+  attempts.delete(email);
+  await createSession(user.id);
+  return json({ ok: true });
+});

@@ -1,0 +1,183 @@
+/**
+ * Menu design format. A menu is a list of slides that rotate on the TV.
+ * Every slide is a 1920x1080 canvas with absolutely-positioned elements.
+ * The same JSON is rendered by the editor, the preview and the TV player.
+ */
+export const CANVAS_W = 1920;
+export const CANVAS_H = 1080;
+
+export const FONTS = [
+  { label: "Modern Sans", value: "Helvetica, Arial, sans-serif" },
+  { label: "Classic Serif", value: "Georgia, 'Times New Roman', serif" },
+  { label: "Bold Display", value: "Impact, 'Arial Black', sans-serif" },
+  { label: "Friendly Rounded", value: "'Trebuchet MS', Verdana, sans-serif" },
+  { label: "Typewriter", value: "'Courier New', monospace" },
+];
+
+interface Base {
+  id: string;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+export interface TextEl extends Base {
+  type: "text";
+  text: string;
+  fontSize: number;
+  fontWeight: 400 | 700 | 900;
+  fontFamily: string;
+  color: string;
+  align: "left" | "center" | "right";
+}
+export interface ShapeEl extends Base {
+  type: "shape";
+  fill: string;
+  radius: number;
+  opacity: number;
+}
+export interface ImageEl extends Base {
+  type: "image";
+  assetId: string;
+  fit: "cover" | "contain";
+  radius: number;
+}
+export interface VideoEl extends Base {
+  type: "video";
+  assetId: string;
+  fit: "cover" | "contain";
+}
+export interface MenuItem {
+  name: string;
+  price: string;
+  description?: string;
+}
+/** A priced list: "Latte ........ $4.50". The bread and butter of a menu board. */
+export interface MenuEl extends Base {
+  type: "menu";
+  title: string;
+  items: MenuItem[];
+  fontFamily: string;
+  titleSize: number;
+  itemSize: number;
+  titleColor: string;
+  color: string;
+  priceColor: string;
+}
+export type El = TextEl | ShapeEl | ImageEl | VideoEl | MenuEl;
+
+export interface Slide {
+  id: string;
+  duration: number; // seconds on screen
+  background: string; // css color
+  elements: El[];
+}
+export interface Design {
+  slides: Slide[];
+}
+
+export const uid = () => Math.random().toString(36).slice(2, 10);
+
+export function blankSlide(background = "#111111"): Slide {
+  return { id: uid(), duration: 12, background, elements: [] };
+}
+
+export function validateDesign(d: any): d is Design {
+  if (!d || !Array.isArray(d.slides) || d.slides.length > 50) return false;
+  return d.slides.every(
+    (s: any) =>
+      s &&
+      typeof s.id === "string" &&
+      typeof s.duration === "number" &&
+      s.duration >= 1 &&
+      s.duration <= 600 &&
+      typeof s.background === "string" &&
+      Array.isArray(s.elements) &&
+      s.elements.length <= 200 &&
+      s.elements.every((e: any) => e && typeof e.id === "string" && ["text", "shape", "image", "video", "menu"].includes(e.type)),
+  );
+}
+
+// ---------- starter templates ----------
+
+const text = (x: number, y: number, w: number, h: number, t: string, o: Partial<TextEl> = {}): TextEl => ({
+  id: uid(), type: "text", x, y, w, h, text: t, fontSize: 48, fontWeight: 700,
+  fontFamily: FONTS[0].value, color: "#ffffff", align: "left", ...o,
+});
+const menu = (x: number, y: number, w: number, h: number, title: string, items: MenuItem[], o: Partial<MenuEl> = {}): MenuEl => ({
+  id: uid(), type: "menu", x, y, w, h, title, items, fontFamily: FONTS[0].value,
+  titleSize: 56, itemSize: 38, titleColor: "#ffd166", color: "#ffffff", priceColor: "#ffd166", ...o,
+});
+const shape = (x: number, y: number, w: number, h: number, fill: string, o: Partial<ShapeEl> = {}): ShapeEl => ({
+  id: uid(), type: "shape", x, y, w, h, fill, radius: 0, opacity: 1, ...o,
+});
+
+export const TEMPLATES: Record<string, { label: string; design: () => Design }> = {
+  blank: { label: "Blank", design: () => ({ slides: [blankSlide()] }) },
+  cafe: {
+    label: "Café",
+    design: () => ({
+      slides: [
+        {
+          id: uid(), duration: 15, background: "#2b1d14",
+          elements: [
+            shape(0, 0, 1920, 170, "#4a2f1d"),
+            text(80, 40, 1100, 100, "THE DAILY GRIND", { fontSize: 84, fontWeight: 900, fontFamily: FONTS[1].value, color: "#f4e3c1" }),
+            text(1200, 62, 640, 70, "Fresh roasted · Made to order", { fontSize: 36, fontWeight: 400, align: "right", color: "#d8b98a" }),
+            menu(80, 230, 840, 760, "Espresso Bar", [
+              { name: "Espresso", price: "$3.00" }, { name: "Americano", price: "$3.75" },
+              { name: "Cappuccino", price: "$4.50" }, { name: "Latte", price: "$4.75" },
+              { name: "Flat White", price: "$4.75" }, { name: "Mocha", price: "$5.25" },
+            ], { fontFamily: FONTS[1].value, titleColor: "#e9b872", priceColor: "#e9b872" }),
+            menu(1000, 230, 840, 760, "Bakery", [
+              { name: "Butter Croissant", price: "$3.50" }, { name: "Blueberry Muffin", price: "$3.25" },
+              { name: "Cinnamon Roll", price: "$4.25" }, { name: "Avocado Toast", price: "$8.50" },
+              { name: "Breakfast Sandwich", price: "$7.95" },
+            ], { fontFamily: FONTS[1].value, titleColor: "#e9b872", priceColor: "#e9b872" }),
+          ],
+        },
+        {
+          id: uid(), duration: 10, background: "#4a2f1d",
+          elements: [
+            text(160, 340, 1600, 200, "Ask about our seasonal specials", { fontSize: 110, fontWeight: 900, align: "center", fontFamily: FONTS[1].value, color: "#f4e3c1" }),
+            text(160, 600, 1600, 80, "Free refills on drip coffee all day", { fontSize: 48, fontWeight: 400, align: "center", color: "#e9b872" }),
+          ],
+        },
+      ],
+    }),
+  },
+  pizzeria: {
+    label: "Pizzeria",
+    design: () => ({
+      slides: [
+        {
+          id: uid(), duration: 15, background: "#1c1c1c",
+          elements: [
+            shape(0, 0, 1920, 160, "#b3261e"),
+            text(80, 30, 1200, 100, "TONY'S PIZZERIA", { fontSize: 88, fontWeight: 900, fontFamily: FONTS[2].value, color: "#ffffff" }),
+            text(1200, 55, 640, 60, "Hand-tossed since 1989", { fontSize: 36, fontWeight: 400, align: "right", color: "#ffe9e6" }),
+            menu(80, 210, 840, 800, "Classic Pies", [
+              { name: "Cheese", price: "$14 / $18", description: "Mozzarella, house red sauce" },
+              { name: "Pepperoni", price: "$16 / $20", description: "Cup-and-char pepperoni" },
+              { name: "Margherita", price: "$16 / $20", description: "Fresh basil, olive oil" },
+              { name: "Supreme", price: "$19 / $24", description: "Everything but the kitchen sink" },
+            ], { fontFamily: FONTS[0].value, titleColor: "#ff6b5e", priceColor: "#ffd166", itemSize: 36 }),
+            menu(1000, 210, 840, 800, "Sides & Drinks", [
+              { name: "Garlic Knots (6)", price: "$6.50" }, { name: "Caesar Salad", price: "$8.00" },
+              { name: "Wings (10)", price: "$13.00" }, { name: "Fountain Drink", price: "$2.75" },
+              { name: "Bottled Water", price: "$1.75" },
+            ], { fontFamily: FONTS[0].value, titleColor: "#ff6b5e", priceColor: "#ffd166", itemSize: 36 }),
+          ],
+        },
+        {
+          id: uid(), duration: 10, background: "#b3261e",
+          elements: [
+            text(160, 330, 1600, 220, "LUNCH SPECIAL", { fontSize: 150, fontWeight: 900, align: "center", fontFamily: FONTS[2].value }),
+            text(160, 590, 1600, 100, "2 slices + fountain drink — $8.99", { fontSize: 66, fontWeight: 700, align: "center", color: "#ffe9e6" }),
+          ],
+        },
+      ],
+    }),
+  },
+};
