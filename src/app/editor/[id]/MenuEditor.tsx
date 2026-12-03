@@ -1,11 +1,12 @@
 "use client";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { CANVAS_H, CANVAS_W, DEFAULT_SHINE, FONTS, blankSlide, tableHeight, uid, type Design, type El, type HtmlEl, type ImageEl, type MenuEl, type Slide, type TableEl, type TextEl } from "@/lib/design";
 import { SlideView } from "@/components/SlideView";
 import { Slideshow } from "@/components/Slideshow";
 import { EditableMenu, EditableTable, EditableText } from "@/components/InlineEdit";
 import { Assistant } from "./Assistant";
+import { LOOKS, applyLook, applyLookToSlide, currentLook, type Look } from "@/lib/looks";
 
 type Handle = "move" | "n" | "s" | "e" | "w" | "ne" | "nw" | "se" | "sw";
 const HANDLES: { h: Handle; x: number; y: number; cursor: string }[] = [
@@ -20,13 +21,38 @@ interface Props {
   menu: { id: string; name: string; version: number; design: Design; orgId: string };
   scopeLabel: string;
   back: { href: string; label: string };
-  ai: boolean;
-  isAdmin: boolean;
+  /** name of the AI service this franchise uses, or null when none is set up */
+  ai: string | null;
+  canSetUpAi: boolean;
 }
 
-export default function MenuEditor({ menu, scopeLabel, back, ai, isAdmin }: Props) {
+/** The Looks drawer: every look shown on the slide being edited; clicking one restyles the whole menu. */
+function Looks({ slide, onPick }: { slide: Slide; onPick: (l: Look) => void }) {
+  const W = 258, scale = W / CANVAS_W;
+  const now = currentLook(slide);
+  const previews = useMemo(() => LOOKS.map((l) => ({ look: l, slide: applyLookToSlide(slide, l) })), [slide]);
+  return (
+    <>
+      <h3>Looks</h3>
+      <p className="hint">Each look is shown on this board. Click one to restyle every slide — colours only; your layout, photos and prices stay. <b>Undo</b> takes it back.</p>
+      <div className="looks">
+        {previews.map(({ look, slide: s }) => (
+          <button key={look.id} className={`look${now?.id === look.id ? " on" : ""}`} onClick={() => onPick(look)} title={look.note}>
+            <span className="look-thumb"><SlideView slide={s} scale={scale} playVideo={false} /></span>
+            <b>{look.name}{now?.id === look.id && <em>In use</em>}</b>
+            <span>{look.note}</span>
+          </button>
+        ))}
+      </div>
+    </>
+  );
+}
+
+export default function MenuEditor({ menu, scopeLabel, back, ai, canSetUpAi }: Props) {
   const [design, setDesign] = useState<Design>(menu.design);
   const designRef = useRef(design);
+  /** what's saved on the server, so undoing back to it counts as no change */
+  const saved = useRef({ design: menu.design, name: menu.name });
   const [name, setName] = useState(menu.name);
   const [version, setVersion] = useState(menu.version);
   const [slideIdx, setSlideIdx] = useState(0);
@@ -38,7 +64,7 @@ export default function MenuEditor({ menu, scopeLabel, back, ai, isAdmin }: Prop
   const [preview, setPreview] = useState(false);
   const [scale, setScale] = useState(0.5);
   const [editingId, setEditingId] = useState<string | null>(null);
-  const [tab, setTab] = useState<"assistant" | "elements" | "uploads" | "canva">(ai ? "assistant" : "elements");
+  const [tab, setTab] = useState<"assistant" | "looks" | "elements" | "uploads" | "canva">(ai ? "assistant" : "elements");
   const [dropping, setDropping] = useState(false);
 
   const stageRef = useRef<HTMLDivElement>(null);
@@ -97,14 +123,14 @@ export default function MenuEditor({ menu, scopeLabel, back, ai, isAdmin }: Prop
     const prev = undo.current.pop();
     if (!prev) return;
     redo.current.push(designRef.current);
-    designRef.current = prev; setDesign(prev); setDirty(true); lastKey.current = null;
+    designRef.current = prev; setDesign(prev); setDirty(prev !== saved.current.design || name !== saved.current.name); lastKey.current = null;
     if (slideIdx >= prev.slides.length) setSlideIdx(prev.slides.length - 1);
   };
   const doRedo = () => {
     const next = redo.current.pop();
     if (!next) return;
     undo.current.push(designRef.current);
-    designRef.current = next; setDesign(next); setDirty(true); lastKey.current = null;
+    designRef.current = next; setDesign(next); setDirty(next !== saved.current.design || name !== saved.current.name); lastKey.current = null;
   };
 
   // ---------- slides ----------
@@ -134,15 +160,17 @@ export default function MenuEditor({ menu, scopeLabel, back, ai, isAdmin }: Prop
   const save = useCallback(async () => {
     if (saving) return;
     setSaving(true);
+    const sent = { design: designRef.current, name };
     try {
       const res = await fetch(`/api/menus/${menu.id}`, {
         method: "PUT", headers: { "content-type": "application/json" },
-        body: JSON.stringify({ version, name, design: designRef.current }),
+        body: JSON.stringify({ version, ...sent }),
       });
       const data = await res.json();
       if (res.status === 409) { setConflict(true); return; }
       if (!res.ok) throw new Error(data.error || "Save failed");
-      setVersion(data.version); setDirty(false); flash("Saved — screens update within a minute");
+      saved.current = sent;
+      setVersion(data.version); setDirty(designRef.current !== sent.design); flash("Saved — screens update within a minute");
     } catch (e: any) { flash(e.message || "Save failed"); } finally { setSaving(false); }
   }, [saving, menu.id, version, name, flash]);
 
@@ -360,7 +388,7 @@ export default function MenuEditor({ menu, scopeLabel, back, ai, isAdmin }: Prop
 
       {/* tool rail + drawer (Canva-style) */}
       <div className="rail">
-        {([["assistant", "AI", "M12 3l1.8 4.7L18.5 9.5l-4.7 1.8L12 16l-1.8-4.7L5.5 9.5l4.7-1.8zM18.5 15l.9 2.1 2.1.9-2.1.9-.9 2.1-.9-2.1-2.1-.9 2.1-.9z"], ["elements", "Elements", "M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM17 13a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7z"], ["uploads", "Uploads", "M12 16V4M7 9l5-5 5 5M4 20h16"], ["canva", "Canva", "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM8.5 12a3.5 3.5 0 0 1 6.2-2.2M15.5 12a3.5 3.5 0 0 1-6.2 2.2"]] as const).map(([k, label, d]) => (
+        {([["assistant", "AI", "M12 3l1.8 4.7L18.5 9.5l-4.7 1.8L12 16l-1.8-4.7L5.5 9.5l4.7-1.8zM18.5 15l.9 2.1 2.1.9-2.1.9-.9 2.1-.9-2.1-2.1-.9 2.1-.9z"], ["looks", "Looks", "M12 3a9 9 0 0 0 0 18c1.1 0 1.7-.8 1.7-1.6 0-.5-.2-.8-.4-1.1-.3-.3-.4-.6-.4-1.1 0-.9.7-1.6 1.6-1.6H16.5A4.5 4.5 0 0 0 21 11c0-4.4-4-8-9-8zM7 12.5h.01M9.5 8h.01M14.5 8h.01M17 12h.01"], ["elements", "Elements", "M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM17 13a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7z"], ["uploads", "Uploads", "M12 16V4M7 9l5-5 5 5M4 20h16"], ["canva", "Canva", "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM8.5 12a3.5 3.5 0 0 1 6.2-2.2M15.5 12a3.5 3.5 0 0 1-6.2 2.2"]] as const).map(([k, label, d]) => (
           <button key={k} className={tab === k ? "on" : ""} onClick={() => setTab(k)} aria-pressed={tab === k}>
             <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d={d} /></svg>
             {label}
@@ -369,13 +397,19 @@ export default function MenuEditor({ menu, scopeLabel, back, ai, isAdmin }: Prop
       </div>
       <div className="drawer">
         {tab === "assistant" && (
-          <Assistant menuId={menu.id} enabled={ai} isAdmin={isAdmin} getDesign={() => designRef.current}
+          <Assistant menuId={menu.id} service={ai} canSetUp={canSetUpAi} getDesign={() => designRef.current}
             apply={(d) => {
               change(() => d);
               setSelectedId(null); setEditingId(null);
               setSlideIdx((i) => Math.min(i, d.slides.length - 1));
               flash("Assistant's changes applied — Undo to take them back");
             }} />
+        )}
+        {tab === "looks" && (
+          <Looks slide={slide} onPick={(l) => {
+            change((d) => applyLook(d, l));
+            flash(`“${l.name}” applied to every slide — Undo to go back`);
+          }} />
         )}
         {tab === "elements" && (
           <>

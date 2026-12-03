@@ -137,8 +137,15 @@ const menu4 = (await owner.req("GET", `/api/menus/${menu.id}`)).data;
 const board = { id: "h1", type: "html", x: 0, y: 0, w: 1920, h: 1080, html: "<h1>Mochas {{price:m1}}</h1>", prices: [{ id: "m1", category: "Hot", name: "Mocha", size: "12 oz", price: "5" }] };
 check("html board saves", (await owner.req("PUT", `/api/menus/${menu.id}`, { version: menu4.version, design: { slides: [{ ...menu4.design.slides[0], elements: [...menu4.design.slides[0].elements, board] }] } })).status === 200);
 check("html board prices are in the price book", (await owner.req("GET", `/api/prices?org=${org.id}`)).data.menus.find((m) => m.id === menu.id).entries.some((e) => e.key === "hot|mocha|12 oz" && e.price === "5"));
-const aiStatus = (await owner.req("GET", "/api/ai/design")).data.enabled;
-check("AI route answers 503 when no key is set, or is enabled", aiStatus || (await owner.req("POST", "/api/ai/prices", { orgId: org.id, instruction: "x" })).status === 503);
+// --- AI assistant: each franchise brings its own key ---
+const ai = await owner.req("GET", `/api/ai/settings?orgId=${org.id}`);
+check("owner sees the franchise's AI settings (no key yet)", ai.status === 200 && ai.data.own === null);
+check("assistant answers 503 when the franchise has no key and the server has none", ai.data.server !== null || (await owner.req("POST", "/api/ai/prices", { orgId: org.id, instruction: "x" })).status === 503);
+check("store manager can't see or change the AI key", (await mgr.req("GET", `/api/ai/settings?orgId=${org.id}`)).status === 403
+  && (await mgr.req("PUT", "/api/ai/settings", { orgId: org.id, provider: "openai", model: "x", key: "sk-aaaaaaaaaaaaaaaaaaaaaaaa" })).status === 403);
+check("AI settings refuse an unknown provider", (await owner.req("PUT", "/api/ai/settings", { orgId: org.id, provider: "other", model: "x" })).status === 400);
+check("AI settings refuse something that isn't a key", (await owner.req("PUT", "/api/ai/settings", { orgId: org.id, provider: "openai", model: "gpt-5", key: "short" })).status === 400);
+check("checking models needs a key", (await owner.req("POST", "/api/ai/models", { orgId: org.id, provider: "gemini" })).status === 400);
 
 const png = Uint8Array.from(Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==", "base64"));
 const fd = new FormData();

@@ -1,40 +1,11 @@
-import Anthropic from "@anthropic-ai/sdk";
 import type { Design } from "./design";
 import { ToolError, describeTool, priceList, runTool, type ToolContext } from "./ai-tools";
+import { askJson, openSession, type AiConfig, type ToolDef, type ToolResult } from "./ai-providers";
 
 /**
- * Claude, the design assistant. Server-only: the API key never reaches the browser.
- *
- *   ANTHROPIC_API_KEY  required to turn the assistant on (console.anthropic.com → API keys)
- *   AI_MODEL           optional, defaults to Claude Opus 5.5
- *   AI_EFFORT          optional: low | medium | high | xhigh | max (how hard it thinks; default medium)
+ * The design and price assistants. Each franchise can use its own Claude, OpenAI or Gemini key (src/lib/ai-config.ts);
+ * the provider details live in src/lib/ai-providers.ts. Server-only: keys never reach the browser.
  */
-export const aiEnabled = () => !!process.env.ANTHROPIC_API_KEY;
-const MODEL = () => process.env.AI_MODEL || "claude-opus-5-5";
-const EFFORT = () => (["low", "medium", "high", "xhigh", "max"].includes(process.env.AI_EFFORT ?? "") ? process.env.AI_EFFORT : "medium") as "medium";
-
-export function aiClient() {
-  return new Anthropic({
-    apiKey: process.env.ANTHROPIC_API_KEY,
-    // explicit, so a proxy URL meant for other tools on the server can't redirect our calls
-    baseURL: process.env.ANTHROPIC_API_URL || "https://api.anthropic.com",
-  });
-}
-
-/**
- * If the model declines a request (a safety classifier false positive, say), the API re-runs it on a
- * fallback model chosen by refusal category, inside the same call.
- */
-const fallback = () => ({ betas: ["server-side-fallback-2026-07-01"], fallbacks: "default" as const });
-
-/** A message for the person, from an error the SDK raised. */
-export function apiMessage(e: unknown): string {
-  if (e instanceof Anthropic.AuthenticationError) return "The AI key on this server isn't valid.";
-  if (e instanceof Anthropic.RateLimitError) return "The assistant is busy right now — try again in a minute.";
-  if (e instanceof Anthropic.BadRequestError) return "The assistant couldn't read that request (is the picture too large?).";
-  if (e instanceof Anthropic.APIError) return `The AI service had a problem (${e.status ?? "network"}). Try again.`;
-  return "Something went wrong with the assistant. Try again.";
-}
 
 // ---------------------------------------------------------------- design assistant
 
@@ -67,27 +38,27 @@ When the owner attaches a photo or screenshot of a menu, transcribe every sectio
 Act; don't ask for confirmation unless the request is genuinely ambiguous. Read a slide with get_slide before editing it if <design> doesn't already show what you need. Element ids are in <design>. When done, reply in one to three plain sentences saying what you changed (and anything you couldn't do). Your edits appear in the editor as one change the owner can undo; nothing is saved until they press Save.`;
 
 const slideProp = { type: "integer", description: "Slide number, starting at 0" } as const;
-const TOOLS: Anthropic.Beta.BetaTool[] = [
+const TOOLS: ToolDef[] = [
   { name: "get_slide", description: "Return one slide's full JSON (background, duration, elements).",
-    input_schema: { type: "object", properties: { slide: slideProp }, required: ["slide"] } },
+    parameters: { type: "object", properties: { slide: slideProp }, required: ["slide"] } },
   { name: "update_element", description: "Change fields of an existing element, e.g. {x, y, fontSize, color} or a table's rows. Fields you don't pass stay as they are. Arrays (rows, items, columns, prices) are replaced whole.",
-    input_schema: { type: "object", properties: { slide: slideProp, id: { type: "string" }, changes: { type: "object", description: "Fields to set" } }, required: ["slide", "id", "changes"] } },
+    parameters: { type: "object", properties: { slide: slideProp, id: { type: "string" }, changes: { type: "object", description: "Fields to set" } }, required: ["slide", "id", "changes"] } },
   { name: "add_element", description: "Add an element to a slide (on top of the others). Give type, x, y, w, h and that type's fields; missing fields get sensible defaults. Returns the new id.",
-    input_schema: { type: "object", properties: { slide: slideProp, element: { type: "object", description: "The element, without id" } }, required: ["slide", "element"] } },
+    parameters: { type: "object", properties: { slide: slideProp, element: { type: "object", description: "The element, without id" } }, required: ["slide", "element"] } },
   { name: "delete_element", description: "Remove an element from a slide.",
-    input_schema: { type: "object", properties: { slide: slideProp, id: { type: "string" } }, required: ["slide", "id"] } },
+    parameters: { type: "object", properties: { slide: slideProp, id: { type: "string" } }, required: ["slide", "id"] } },
   { name: "reorder_element", description: "Move an element in front of or behind everything else on its slide.",
-    input_schema: { type: "object", properties: { slide: slideProp, id: { type: "string" }, to: { type: "string", enum: ["front", "back"] } }, required: ["slide", "id", "to"] } },
-  { name: "set_slide", description: "Change a slide's background (CSS colour or gradient), seconds on screen, and/or its moving backdrop: `sparkles` is a slow field of twinkling dust behind everything ({color, highlight, strength 0.1-1}; keep strength at or under 0.6 behind prices), or false to remove it.",
-    input_schema: { type: "object", properties: { slide: slideProp, background: { type: "string" }, duration: { type: "number" },
-      sparkles: { anyOf: [{ type: "boolean" }, { type: "object", properties: { color: { type: "string" }, highlight: { type: "string" }, strength: { type: "number" } }, required: ["color"] }] } }, required: ["slide"] } },
+    parameters: { type: "object", properties: { slide: slideProp, id: { type: "string" }, to: { type: "string", enum: ["front", "back"] } }, required: ["slide", "id", "to"] } },
+  { name: "set_slide", description: "Change a slide's background (CSS colour or gradient), seconds on screen, and/or its moving backdrop: `sparkles` is a slow field of twinkling dust across the whole slide, behind everything ({color, highlight, strength 0.1-1}; keep strength at or under 0.7 behind prices), or {off: true} to remove it.",
+    parameters: { type: "object", properties: { slide: slideProp, background: { type: "string" }, duration: { type: "number" },
+      sparkles: { type: "object", properties: { off: { type: "boolean" }, color: { type: "string" }, highlight: { type: "string" }, strength: { type: "number" } } } }, required: ["slide"] } },
   { name: "add_slide", description: "Add an empty slide at the end. Returns its number.",
-    input_schema: { type: "object", properties: { background: { type: "string" }, duration: { type: "number" } }, required: [] } },
+    parameters: { type: "object", properties: { background: { type: "string" }, duration: { type: "number" } }, required: [] } },
   { name: "delete_slide", description: "Delete a slide.",
-    input_schema: { type: "object", properties: { slide: slideProp }, required: ["slide"] } },
+    parameters: { type: "object", properties: { slide: slideProp }, required: ["slide"] } },
   { name: "set_prices", description: "Change prices anywhere on the board by key from <prices>. Every place the item appears changes.",
-    input_schema: { type: "object", properties: { changes: { type: "array", items: { type: "object", properties: { key: { type: "string" }, price: { type: "string" } }, required: ["key", "price"] } } }, required: ["changes"] } },
-].map((t) => ({ ...t, eager_input_streaming: true }) as Anthropic.Beta.BetaTool);
+    parameters: { type: "object", properties: { changes: { type: "array", items: { type: "object", properties: { key: { type: "string" }, price: { type: "string" } }, required: ["key", "price"] } } }, required: ["changes"] } },
+];
 
 export interface ChatTurn { role: "user" | "assistant"; text: string }
 export type AgentEvent =
@@ -102,72 +73,45 @@ const MAX_STEPS = 40;
  * Runs the assistant until it finishes, yielding progress for the editor. Manual tool loop (we stream each
  * step so the person sees it working); tool inputs are validated in runTool before they touch the design.
  */
-export async function* runDesignAgent(opts: {
+export async function* runDesignAgent(cfg: AiConfig, opts: {
   design: Design; history: ChatTurn[]; request: string; image?: { mediaType: string; data: string };
   menuName: string; uploads: { id: string; filename: string; mime: string }[];
 }): AsyncGenerator<AgentEvent> {
-  const client = aiClient();
   const ctx: ToolContext = { design: JSON.parse(JSON.stringify(opts.design)), assetIds: new Set(opts.uploads.map((u) => u.id)), changed: false };
-
   const context = [
     `<menu_name>${opts.menuName}</menu_name>`,
     `<design>${JSON.stringify(ctx.design)}</design>`,
     `<prices>\n${priceList(ctx.design) || "(none yet)"}\n</prices>`,
     `<uploads>\n${opts.uploads.map((u) => `${u.id}  ${u.mime}  ${u.filename}`).join("\n") || "(none)"}\n</uploads>`,
   ].join("\n");
-  const content: Anthropic.Beta.BetaContentBlockParam[] = [];
-  if (opts.image) content.push({ type: "image", source: { type: "base64", media_type: opts.image.mediaType as "image/jpeg", data: opts.image.data } });
-  content.push({ type: "text", text: `${context}\n\n${opts.request}` });
 
-  const messages: Anthropic.Beta.BetaMessageParam[] = [
-    // earlier turns of this chat, as plain text (the design in the last message is always the current one)
-    ...opts.history.slice(-12).map((h) => ({ role: h.role, content: h.text }) as Anthropic.Beta.BetaMessageParam),
-    { role: "user", content },
-  ];
-  if (messages[0]?.role !== "user") messages.shift();
+  const session = openSession(cfg, SYSTEM, TOOLS);
+  // earlier turns of this chat, as plain text (the design in the last message is always the current one)
+  const history = opts.history.slice(-12);
+  if (history[0]?.role === "assistant") history.shift();
+  for (const h of history) session.addTurn(h.role, h.text);
+  session.addTurn("user", `${context}\n\n${opts.request}`, opts.image);
 
   let reply = "";
-  let retries = 0;
   for (let step = 0; step < MAX_STEPS; step++) {
-    const stream = client.beta.messages.stream({
-      model: MODEL(), max_tokens: 64_000, ...fallback(),
-      thinking: { type: "adaptive" }, output_config: { effort: EFFORT() },
-      cache_control: { type: "ephemeral" }, // caches the growing prefix from step to step
-      system: SYSTEM, tools: TOOLS, messages,
-    });
-    let text = "";
-    stream.on("text", (delta) => { text += delta; });
+    const r = await session.step();
+    if (r.stop === "refusal") { yield { t: "error", message: "The assistant can't help with that request." }; return; }
+    if (r.stop === "max_tokens") { yield { t: "error", message: "That was too much for one go — try asking for part of it." }; return; }
+    if (r.text) { reply = r.text; yield { t: "text", text: reply }; }
+    if (r.stop !== "tools") break;
 
-    let msg: Anthropic.Beta.BetaMessage;
-    try {
-      msg = await stream.finalMessage();
-      retries = 0;
-    } catch (e) {
-      // a tool input that couldn't be parsed, or a dropped connection: re-issue the step; API errors propagate
-      if (e instanceof Anthropic.APIError || retries++ >= 2) throw e;
-      yield { t: "status", text: "Retrying…" };
-      continue;
-    }
-
-    if (text.trim()) { reply = text.trim(); yield { t: "text", text: reply }; }
-    if (msg.stop_reason === "refusal") { yield { t: "error", message: "The assistant can't help with that request." }; return; }
-    if (msg.stop_reason === "max_tokens") { yield { t: "error", message: "That was too much for one go — try asking for part of it." }; return; }
-    messages.push({ role: "assistant", content: msg.content });
-    if (msg.stop_reason === "pause_turn") continue;
-    if (msg.stop_reason !== "tool_use") break;
-
-    const results: Anthropic.Beta.BetaToolResultBlockParam[] = [];
-    for (const block of msg.content) {
-      if (block.type !== "tool_use") continue;
-      yield { t: "status", text: describeTool(block.name, block.input) };
+    const results: ToolResult[] = [];
+    for (const c of r.calls) {
+      yield { t: "status", text: describeTool(c.name, c.input) };
       try {
-        results.push({ type: "tool_result", tool_use_id: block.id, content: runTool(ctx, block.name, block.input) });
+        if (c.input?.__invalid !== undefined) throw new ToolError("the arguments weren't valid JSON; send them again");
+        results.push({ id: c.id, name: c.name, content: runTool(ctx, c.name, c.input) });
       } catch (e) {
         if (!(e instanceof ToolError)) throw e;
-        results.push({ type: "tool_result", tool_use_id: block.id, content: e.message, is_error: true });
+        results.push({ id: c.id, name: c.name, content: e.message, isError: true });
       }
     }
-    messages.push({ role: "user", content: results });
+    session.addResults(results);
     if (step === MAX_STEPS - 1) reply ||= "I stopped after many steps; here is what I have so far.";
   }
   yield { t: "done", reply: reply || "Done.", design: ctx.changed ? ctx.design : null };
@@ -177,7 +121,7 @@ export async function* runDesignAgent(opts: {
 
 export interface PriceChange { menuId: string; storeId: string; key: string; price: string }
 
-const PRICE_SCHEMA = {
+const PRICE_SCHEMA: Record<string, unknown> = {
   type: "object",
   additionalProperties: false,
   required: ["summary", "changes"],
@@ -209,17 +153,12 @@ Rules:
 - Only change what was asked. If the instruction is unclear or matches nothing, make no changes and say so in summary.
 - Stores marked (read-only menu price) cannot change that menu's price, only their own store price.`;
 
-export async function runPriceAgent(opts: { book: string; instruction: string }): Promise<{ summary: string; changes: PriceChange[] }> {
-  const msg = await aiClient().beta.messages.create({
-    model: MODEL(), max_tokens: 16_000, ...fallback(),
-    thinking: { type: "adaptive" }, output_config: { effort: EFFORT(), format: { type: "json_schema", schema: PRICE_SCHEMA } },
-    system: PRICE_SYSTEM,
-    messages: [{ role: "user", content: `<price_book>\n${opts.book}\n</price_book>\n\n${opts.instruction}` }],
-  });
-  if (msg.stop_reason === "refusal") return { summary: "The assistant can't help with that request.", changes: [] };
-  const text = msg.content.flatMap((b) => (b.type === "text" ? [b.text] : [])).join("");
+export async function runPriceAgent(cfg: AiConfig, opts: { book: string; instruction: string }): Promise<{ summary: string; changes: PriceChange[] }> {
+  const text = await askJson(cfg, PRICE_SYSTEM, `<price_book>\n${opts.book}\n</price_book>\n\n${opts.instruction}`, PRICE_SCHEMA);
+  if (text === null) return { summary: "The assistant can't help with that request.", changes: [] };
   try {
-    return JSON.parse(text);
+    const r = JSON.parse(text.trim().replace(/^```(?:json)?\s*|\s*```$/g, ""));
+    return { summary: String(r.summary ?? ""), changes: Array.isArray(r.changes) ? r.changes : [] };
   } catch {
     return { summary: "The assistant's answer was cut off — try a smaller change.", changes: [] };
   }

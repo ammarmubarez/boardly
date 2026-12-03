@@ -1,8 +1,11 @@
-import { route, body, json } from "@/lib/api";
+import { route, body } from "@/lib/api";
 import { q } from "@/lib/db";
 import { apiUser, getMenuFor, HttpError } from "@/lib/auth";
 import { validateDesign } from "@/lib/design";
-import { aiEnabled, apiMessage, runDesignAgent, type AgentEvent, type ChatTurn } from "@/lib/ai";
+import { runDesignAgent, type AgentEvent, type ChatTurn } from "@/lib/ai";
+import { aiFor } from "@/lib/ai-config";
+import { aiErrorMessage } from "@/lib/ai-providers";
+import { NO_AI } from "@/lib/ai-access";
 
 export const maxDuration = 300; // design work can take a couple of minutes
 
@@ -15,10 +18,11 @@ const IMAGE_TYPES = ["image/jpeg", "image/png", "image/webp", "image/gif"];
  * the editor as one undoable change; nothing is saved here.
  */
 export const POST = route(async (req) => {
-  if (!aiEnabled()) throw new HttpError(503, "The AI assistant isn't set up on this server yet (ANTHROPIC_API_KEY).");
   const u = await apiUser();
   const b = await body(req);
   const menu = await getMenuFor(u, String(b.menuId ?? ""));
+  const cfg = await aiFor(menu.org_id);
+  if (!cfg) throw new HttpError(503, NO_AI);
   if (!validateDesign(b.design)) throw new HttpError(400, "Invalid design");
   const request = typeof b.request === "string" ? b.request.trim().slice(0, 4000) : "";
   if (!request && !b.image) throw new HttpError(400, "Ask for something first");
@@ -39,13 +43,13 @@ export const POST = route(async (req) => {
     async start(controller) {
       const send = (e: AgentEvent) => controller.enqueue(enc.encode(JSON.stringify(e) + "\n"));
       try {
-        for await (const e of runDesignAgent({
+        for await (const e of runDesignAgent(cfg, {
           design: b.design, history, image, uploads, menuName: menu.name,
           request: request || "Recreate the menu in this picture as this board, as faithfully as you can.",
         })) send(e);
       } catch (e) {
         console.error("[ai/design]", e);
-        send({ t: "error", message: apiMessage(e) });
+        send({ t: "error", message: aiErrorMessage(e, cfg) });
       } finally {
         controller.close();
       }
@@ -54,4 +58,4 @@ export const POST = route(async (req) => {
   return new Response(stream, { headers: { "content-type": "application/x-ndjson; charset=utf-8", "cache-control": "no-store" } });
 });
 
-export const GET = route(async () => json({ enabled: aiEnabled() }));
+

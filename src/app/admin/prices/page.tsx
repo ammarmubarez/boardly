@@ -2,7 +2,7 @@ import Link from "next/link";
 import { requireUser } from "@/lib/auth";
 import { q } from "@/lib/db";
 import { priceBook } from "@/lib/queries";
-import { aiEnabled } from "@/lib/ai";
+import { aiFor } from "@/lib/ai-config";
 import { PageHead, Empty } from "@/components/page";
 import { OrgPicker, PriceBoard } from "@/components/PriceBoard";
 
@@ -28,7 +28,7 @@ export default async function PricesPage({ searchParams }: { searchParams: Promi
       ) : !book.menus.some((m) => m.entries.length) ? (
         <Empty title="No prices yet" text="Add a price table or price list to a menu and its prices show up here, ready to change for every store at once." />
       ) : (
-        <PriceBoard book={book} ai={aiEnabled()} />
+        <PriceBoard book={book} ai={!!(await aiFor(book.org.id))} />
       )}
     </>
   );

@@ -65,7 +65,7 @@ Set `DATABASE_URL` to use a hosted Postgres instead (see Deploy). New columns ar
 
 ```bash
 npm run typecheck
-npm run e2e        # 73 API checks against the running server (BASE=http://localhost:3000)
+npm run e2e        # 78 API checks against the running server (BASE=http://localhost:3000)
 ```
 
 ## Deploy
@@ -77,8 +77,9 @@ Any Node host (Fly, Render, Railway, a VPS) plus a Postgres database.
 | `DATABASE_URL` | Postgres connection string. The schema in `db/schema.sql` is applied automatically at startup. |
 | `BOOTSTRAP_ADMIN_EMAIL`, `BOOTSTRAP_ADMIN_PASSWORD` | Creates the first platform admin when the users table is empty. Remove afterwards. |
 | `STORAGE_DIR` | Where uploaded images/videos are kept (default `./storage`). |
-| `ANTHROPIC_API_KEY` | Turns on the AI assistant (editor and Prices page). Create one at console.anthropic.com → API keys. Without it everything else works and the AI tab explains how to switch it on. |
-| `AI_MODEL`, `AI_EFFORT` | Optional. Model (default Claude Opus 5.5) and how hard it thinks: `low`, `medium` (default), `high`, `xhigh`, `max`. |
+| `APP_SECRET` | Encrypts the AI keys franchises save. **Set it in production** to a long random string and keep it: if it changes, saved keys can't be read and have to be pasted again. Locally a random one is kept in `.data/app-secret`. |
+| `ANTHROPIC_API_KEY` | Optional server-wide default AI for franchises that haven't added their own key (with `AI_MODEL`, default Claude Opus 5.5, and `AI_EFFORT`: `low`, `medium` (default), `high`, `xhigh`, `max`). |
+| `OPENAI_API_KEY` + `OPENAI_MODEL`, `GEMINI_API_KEY` + `GEMINI_MODEL` | The same server-wide default with OpenAI or Gemini instead (used only if `ANTHROPIC_API_KEY` isn't set). |
 
 `npm run build && npm start`. Serve it over **HTTPS** (session cookies are `Secure` in production, and Android blocks
 cleartext traffic).
@@ -135,7 +136,14 @@ Prices are found inside the designs themselves (price tables, price lists, custo
 
 ## AI assistant
 
-With `ANTHROPIC_API_KEY` set, Claude works in two places:
+Each franchise brings its own AI: **AI assistant** in the sidebar (franchise owners and platform admins) picks
+**Claude** (Anthropic), **OpenAI** or **Gemini** (Google), takes the API key, checks it with the provider, lists the
+models that key can use (best first) and saves it encrypted (`APP_SECRET`). Only the key's last 4 characters are ever
+shown again, store managers can't see or change it, and usage is billed by the provider to that key's account. Every
+store of the franchise uses it. A franchise without a key uses the server's default key if one is set, otherwise the
+assistant is off and says how to switch it on.
+
+The assistant works in two places:
 
 - **Editor → AI tab.** Ask for anything ("use our green, bigger titles, add a seasonal slide"), attach a photo of a
   menu to have it rebuilt as an editable board, or have it design a custom board. It edits the menu with tools
@@ -144,8 +152,10 @@ With `ANTHROPIC_API_KEY` set, Claude works in two places:
 - **Prices → Ask the assistant.** "Raise every latte 25¢ at Dearborn", "+5% on iced drinks". The answer appears as
   highlighted, unsaved edits to review, then *Save prices*.
 
-The key stays on the server (`src/lib/ai.ts`). Requests use adaptive thinking, prompt caching of the instructions,
-and automatic fallback to another model if a request is declined.
+Keys stay on the server. `src/lib/ai.ts` holds the instructions and tools; `src/lib/ai-providers.ts` speaks each
+provider's API (Claude through Anthropic's SDK with adaptive thinking, prompt caching and automatic fallback if a
+request is declined; OpenAI Chat Completions; Gemini `generateContent`); `src/lib/ai-config.ts` decides which key a
+franchise uses. The design tools and price answers are the same whichever provider runs them.
 
 **Canva:** designs made in Canva can be exported (Share → Download → PNG or MP4, 1920×1080) and dropped in with
 *Image / video*. Image slides can't be edited as text afterwards. Deep Canva integration (editing inside Canva and
@@ -165,8 +175,15 @@ towards one corner) with white lettering, the drink photos sit on it without the
 **sparkles** drift slowly behind everything. No glows: they looked blurry on TVs. To give Mokafé menus created before
 this look, run `npm run mokafe:green` (safe to run again).
 
+**Looks** (editor → *Looks*) are one-click colour schemes for a whole menu, each shown on the board being edited:
+the Mokafé looks tried while designing its board (sign green with and without sparkles, deep forest, near-black green
+with sign badges or sage titles, navy with green badges, the original navy) and starting points for other brands
+(black & gold, espresso & cream, chalkboard, berry). A look recolours the background, backdrop, price tables and
+lists, text, divider lines and logo shine; layout, photos, custom boards and prices stay. Undo takes it back. Add
+more in `src/lib/looks.ts`.
+
 **Sparkles** are a moving backdrop any slide can have (click the slide background → *Moving backdrop*): a field of
-twinkling dust drifting in slow waves, after the gold one on thobewear.com, in any two colours. It is drawn with WebGL
+twinkling dust drifting in slow waves across the whole screen, after the gold one on thobewear.com, in any two colours. It is drawn with WebGL
 at 30 fps behind the slide's content; where WebGL isn't available the slide just shows its plain background. Keep the
 strength low behind prices.
 
@@ -179,7 +196,7 @@ artwork's own pixels, so it works best on a logo with a transparent background.
 
 ## What's tested
 
-- `npm run e2e`: 73 checks — login, franchise/store creation, code pairing, tenant isolation between franchises,
+- `npm run e2e`: 78 checks — login, franchise/store creation, code pairing, tenant isolation between franchises,
   store-manager limits, menu inheritance and per-screen override, optimistic-locking conflicts, uploads and HTTP Range,
   screen revocation, code rotation, per-store prices reaching only that store's TVs, price permissions, custom boards. Passes on both the dev server and the production build.
 - Browser walkthrough (Playwright): admin flows, editor drag/resize/undo/save, TV pairing with a wrong then right code,
@@ -191,7 +208,7 @@ artwork's own pixels, so it works best on a logo with a transparent background.
 - Rate limits (login, code entry) are in-memory; use a shared store if you run more than one instance.
 - Uploads are on local disk; swap `src/lib/storage.ts` for S3/R2 before running multiple instances.
 - No password reset / invite emails yet — owners get a temporary password you set.
-- The AI assistant was tested against a stand-in for the Claude API (same wire format); try it with a real key
-  before charging for it.
+- The AI assistant was tested against stand-ins for the Claude, OpenAI and Gemini APIs (same wire formats); try it
+  with each real key before charging for it.
 - Not yet built: day-part scheduling (breakfast → lunch), billing/plans, item availability ("sold out"), screen
   screenshots / remote reboot, billing, audit log, more fonts, Canva Connect.

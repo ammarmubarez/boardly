@@ -1,0 +1,310 @@
+import Anthropic from "@anthropic-ai/sdk";
+
+/**
+ * The AI services a franchise can bring its own key for, behind one small interface:
+ *  - a chat Session that runs a tool loop (the editor's design assistant)
+ *  - askJson: one request answered with JSON matching a schema (the Prices assistant)
+ *  - listModels: checks a key and lists the models it can use (the AI settings page)
+ * Claude goes through Anthropic's SDK; OpenAI (Chat Completions) and Gemini (generateContent) through their REST APIs.
+ * Server-only: keys never reach the browser.
+ */
+export type Provider = "anthropic" | "openai" | "gemini";
+export const PROVIDERS: Provider[] = ["anthropic", "openai", "gemini"];
+export const PROVIDER_NAME: Record<Provider, string> = { anthropic: "Claude", openai: "OpenAI", gemini: "Gemini" };
+
+export interface AiConfig { provider: Provider; model: string; key: string; source: "franchise" | "server" }
+export interface ToolDef { name: string; description: string; parameters: Record<string, unknown> }
+export interface ToolCall { id: string; name: string; input: any }
+export interface ToolResult { id: string; name: string; content: string; isError?: boolean }
+export interface StepResult { text: string; calls: ToolCall[]; stop: "done" | "tools" | "refusal" | "max_tokens" }
+export interface Image { mediaType: string; data: string }
+
+/** An error answer from a provider, with its HTTP status and its own message. */
+export class AiHttpError extends Error {
+  constructor(public provider: Provider, public status: number, message: string) { super(message); }
+}
+
+// Base URLs can be overridden for tests; in production they are the providers' own.
+const base = {
+  anthropic: () => process.env.ANTHROPIC_API_URL || "https://api.anthropic.com",
+  openai: () => process.env.OPENAI_API_URL || "https://api.openai.com",
+  gemini: () => process.env.GEMINI_API_URL || "https://generativelanguage.googleapis.com",
+};
+
+async function call(provider: Provider, url: string, init: RequestInit, timeoutMs = 280_000): Promise<any> {
+  let res: Response;
+  try {
+    res = await fetch(url, { ...init, signal: AbortSignal.timeout(timeoutMs) });
+  } catch (e: any) {
+    throw new AiHttpError(provider, 0, e?.name === "TimeoutError" ? "timed out" : `couldn't connect (${e?.cause?.code ?? e?.message ?? "network"})`);
+  }
+  const text = await res.text();
+  let data: any = null;
+  try { data = JSON.parse(text); } catch { /* not JSON */ }
+  if (!res.ok) {
+    const msg = data?.error?.message ?? data?.message ?? text.slice(0, 300);
+    throw new AiHttpError(provider, res.status, String(msg || res.statusText));
+  }
+  return data;
+}
+
+// ---------------------------------------------------------------- Claude
+
+const anthropic = (cfg: AiConfig) => new Anthropic({ apiKey: cfg.key, baseURL: base.anthropic() });
+/** Claude models before 4.6 don't take adaptive thinking / effort / server-side fallback. */
+const modernClaude = (model: string) => !/claude-(3|instant|2)|claude-(opus|sonnet|haiku)-4(-[0-5])?(-\d{8})?$|claude-(opus|sonnet|haiku)-4-[0-5]-/.test(model);
+const EFFORT = () => (["low", "medium", "high", "xhigh", "max"].includes(process.env.AI_EFFORT ?? "") ? process.env.AI_EFFORT : "medium") as "medium";
+function claudeExtras(model: string) {
+  // If the model declines a request (a safety-classifier false positive, say), the API re-runs it on a fallback model.
+  return modernClaude(model)
+    ? { thinking: { type: "adaptive" as const }, betas: ["server-side-fallback-2026-07-01"], fallbacks: "default" as const }
+    : {};
+}
+
+class ClaudeSession implements Session {
+  private client: Anthropic;
+  private messages: Anthropic.Beta.BetaMessageParam[] = [];
+  private tools: Anthropic.Beta.BetaTool[];
+  constructor(private cfg: AiConfig, private system: string, tools: ToolDef[]) {
+    this.client = anthropic(cfg);
+    this.tools = tools.map((t) => ({ name: t.name, description: t.description, input_schema: t.parameters as any, eager_input_streaming: true }));
+  }
+  addTurn(role: "user" | "assistant", text: string, image?: Image) {
+    const content: Anthropic.Beta.BetaContentBlockParam[] = [];
+    if (image) content.push({ type: "image", source: { type: "base64", media_type: image.mediaType as "image/jpeg", data: image.data } });
+    content.push({ type: "text", text });
+    this.messages.push({ role, content });
+  }
+  async step(): Promise<StepResult> {
+    let retries = 0;
+    for (;;) {
+      const stream = this.client.beta.messages.stream({
+        model: this.cfg.model, max_tokens: 64_000, ...claudeExtras(this.cfg.model),
+        ...(modernClaude(this.cfg.model) ? { output_config: { effort: EFFORT() } } : {}),
+        cache_control: { type: "ephemeral" }, // caches the growing prefix from step to step
+        system: this.system, tools: this.tools, messages: this.messages,
+      });
+      let msg: Anthropic.Beta.BetaMessage;
+      try {
+        msg = await stream.finalMessage();
+      } catch (e) {
+        // a tool input that couldn't be parsed, or a dropped connection: re-issue the step; API errors propagate
+        if (e instanceof Anthropic.APIError || retries++ >= 2) throw e;
+        continue;
+      }
+      if (msg.stop_reason === "refusal") return { text: "", calls: [], stop: "refusal" };
+      if (msg.stop_reason === "max_tokens") return { text: "", calls: [], stop: "max_tokens" };
+      this.messages.push({ role: "assistant", content: msg.content });
+      if (msg.stop_reason === "pause_turn") continue;
+      const text = msg.content.flatMap((b) => (b.type === "text" ? [b.text] : [])).join("").trim();
+      const calls = msg.content.flatMap((b) => (b.type === "tool_use" ? [{ id: b.id, name: b.name, input: b.input }] : []));
+      return { text, calls, stop: msg.stop_reason === "tool_use" && calls.length ? "tools" : "done" };
+    }
+  }
+  addResults(results: ToolResult[]) {
+    this.messages.push({ role: "user", content: results.map((r) => ({ type: "tool_result" as const, tool_use_id: r.id, content: r.content, ...(r.isError ? { is_error: true } : {}) })) });
+  }
+}
+
+async function claudeJson(cfg: AiConfig, system: string, user: string, schema: Record<string, unknown>): Promise<string | null> {
+  const msg = await anthropic(cfg).beta.messages.create({
+    model: cfg.model, max_tokens: 16_000, ...claudeExtras(cfg.model),
+    output_config: { ...(modernClaude(cfg.model) ? { effort: EFFORT() } : {}), format: { type: "json_schema", schema } },
+    system, messages: [{ role: "user", content: user }],
+  });
+  if (msg.stop_reason === "refusal") return null;
+  return msg.content.flatMap((b) => (b.type === "text" ? [b.text] : [])).join("");
+}
+
+// ---------------------------------------------------------------- OpenAI (Chat Completions)
+
+const openaiHeaders = (cfg: { key: string }) => ({ authorization: `Bearer ${cfg.key}`, "content-type": "application/json" });
+
+class OpenAISession implements Session {
+  private messages: any[];
+  private tools: any[];
+  constructor(private cfg: AiConfig, system: string, tools: ToolDef[]) {
+    this.messages = [{ role: "system", content: system }];
+    this.tools = tools.map((t) => ({ type: "function", function: { name: t.name, description: t.description, parameters: t.parameters } }));
+  }
+  addTurn(role: "user" | "assistant", text: string, image?: Image) {
+    this.messages.push(role === "user" && image
+      ? { role, content: [{ type: "image_url", image_url: { url: `data:${image.mediaType};base64,${image.data}` } }, { type: "text", text }] }
+      : { role, content: text });
+  }
+  async step(): Promise<StepResult> {
+    const data = await call("openai", `${base.openai()}/v1/chat/completions`, {
+      method: "POST", headers: openaiHeaders(this.cfg),
+      body: JSON.stringify({ model: this.cfg.model, messages: this.messages, tools: this.tools }),
+    });
+    const choice = data?.choices?.[0];
+    const m = choice?.message;
+    if (!m) throw new AiHttpError("openai", 502, "empty answer");
+    if (m.refusal) return { text: "", calls: [], stop: "refusal" };
+    if (choice.finish_reason === "length") return { text: "", calls: [], stop: "max_tokens" };
+    if (choice.finish_reason === "content_filter") return { text: "", calls: [], stop: "refusal" };
+    this.messages.push({ role: "assistant", content: m.content ?? null, ...(m.tool_calls?.length ? { tool_calls: m.tool_calls } : {}) });
+    const calls: ToolCall[] = (m.tool_calls ?? []).filter((c: any) => c.type === "function").map((c: any) => {
+      let input: any;
+      try { input = JSON.parse(c.function.arguments || "{}"); } catch { input = { __invalid: c.function.arguments }; }
+      return { id: c.id, name: c.function.name, input };
+    });
+    return { text: String(m.content ?? "").trim(), calls, stop: calls.length ? "tools" : "done" };
+  }
+  addResults(results: ToolResult[]) {
+    for (const r of results) this.messages.push({ role: "tool", tool_call_id: r.id, content: r.isError ? `Error: ${r.content}` : r.content });
+  }
+}
+
+async function openaiJson(cfg: AiConfig, system: string, user: string, schema: Record<string, unknown>): Promise<string | null> {
+  const data = await call("openai", `${base.openai()}/v1/chat/completions`, {
+    method: "POST", headers: openaiHeaders(cfg),
+    body: JSON.stringify({
+      model: cfg.model,
+      messages: [{ role: "system", content: system }, { role: "user", content: user }],
+      response_format: { type: "json_schema", json_schema: { name: "answer", strict: true, schema } },
+    }),
+  }, 120_000);
+  const m = data?.choices?.[0]?.message;
+  if (!m || m.refusal) return null;
+  return m.content ?? null;
+}
+
+// ---------------------------------------------------------------- Gemini (generateContent)
+
+const geminiHeaders = (cfg: { key: string }) => ({ "x-goog-api-key": cfg.key, "content-type": "application/json" });
+const geminiUrl = (model: string) => `${base.gemini()}/v1beta/models/${encodeURIComponent(model)}:generateContent`;
+const GEMINI_BLOCKED = ["SAFETY", "PROHIBITED_CONTENT", "BLOCKLIST", "SPII", "RECITATION", "IMAGE_SAFETY"];
+
+class GeminiSession implements Session {
+  private contents: any[] = [];
+  private tools: any[];
+  constructor(private cfg: AiConfig, private system: string, tools: ToolDef[]) {
+    this.tools = [{ functionDeclarations: tools.map((t) => ({ name: t.name, description: t.description, parametersJsonSchema: t.parameters })) }];
+  }
+  addTurn(role: "user" | "assistant", text: string, image?: Image) {
+    const parts: any[] = [];
+    if (image) parts.push({ inlineData: { mimeType: image.mediaType, data: image.data } });
+    parts.push({ text });
+    this.contents.push({ role: role === "assistant" ? "model" : "user", parts });
+  }
+  async step(): Promise<StepResult> {
+    const data = await call("gemini", geminiUrl(this.cfg.model), {
+      method: "POST", headers: geminiHeaders(this.cfg),
+      body: JSON.stringify({ systemInstruction: { parts: [{ text: this.system }] }, contents: this.contents, tools: this.tools }),
+    });
+    const cand = data?.candidates?.[0];
+    if (!cand) return { text: "", calls: [], stop: data?.promptFeedback?.blockReason ? "refusal" : "done" };
+    if (GEMINI_BLOCKED.includes(cand.finishReason)) return { text: "", calls: [], stop: "refusal" };
+    if (cand.finishReason === "MAX_TOKENS") return { text: "", calls: [], stop: "max_tokens" };
+    const parts: any[] = cand.content?.parts ?? [];
+    // The model's turn goes back exactly as it came, including any thought signatures, which later steps need.
+    this.contents.push({ role: "model", parts: parts.length ? parts : [{ text: "" }] });
+    const text = parts.filter((p) => typeof p.text === "string" && !p.thought).map((p) => p.text).join("").trim();
+    const calls: ToolCall[] = parts.filter((p) => p.functionCall).map((p, i) => ({ id: p.functionCall.id ?? `call_${this.contents.length}_${i}`, name: p.functionCall.name, input: p.functionCall.args ?? {} }));
+    return { text, calls, stop: calls.length ? "tools" : "done" };
+  }
+  addResults(results: ToolResult[]) {
+    this.contents.push({
+      role: "user",
+      parts: results.map((r) => ({ functionResponse: {
+        name: r.name, ...(r.id.startsWith("call_") ? {} : { id: r.id }),
+        response: r.isError ? { error: r.content } : { result: r.content },
+      } })),
+    });
+  }
+}
+
+async function geminiJson(cfg: AiConfig, system: string, user: string, schema: Record<string, unknown>): Promise<string | null> {
+  const ask = (generationConfig: object, sys = system) => call("gemini", geminiUrl(cfg.model), {
+    method: "POST", headers: geminiHeaders(cfg),
+    body: JSON.stringify({ systemInstruction: { parts: [{ text: sys }] }, contents: [{ role: "user", parts: [{ text: user }] }], generationConfig }),
+  }, 120_000);
+  let data: any;
+  try {
+    data = await ask({ responseMimeType: "application/json", responseJsonSchema: schema });
+  } catch (e) {
+    // older models only take a reduced schema format: fall back to plain JSON mode with the schema in the instructions
+    if (!(e instanceof AiHttpError) || e.status !== 400) throw e;
+    data = await ask({ responseMimeType: "application/json" }, `${system}\n\nAnswer with JSON only, matching this JSON Schema:\n${JSON.stringify(schema)}`);
+  }
+  const cand = data?.candidates?.[0];
+  if (!cand || GEMINI_BLOCKED.includes(cand.finishReason)) return null;
+  return (cand.content?.parts ?? []).filter((p: any) => typeof p.text === "string" && !p.thought).map((p: any) => p.text).join("");
+}
+
+// ---------------------------------------------------------------- one interface
+
+export interface Session {
+  addTurn(role: "user" | "assistant", text: string, image?: Image): void;
+  step(): Promise<StepResult>;
+  addResults(results: ToolResult[]): void;
+}
+
+export function openSession(cfg: AiConfig, system: string, tools: ToolDef[]): Session {
+  if (cfg.provider === "openai") return new OpenAISession(cfg, system, tools);
+  if (cfg.provider === "gemini") return new GeminiSession(cfg, system, tools);
+  return new ClaudeSession(cfg, system, tools);
+}
+
+/** One request whose answer is JSON matching `schema` (as text), or null if the model declined. */
+export function askJson(cfg: AiConfig, system: string, user: string, schema: Record<string, unknown>): Promise<string | null> {
+  if (cfg.provider === "openai") return openaiJson(cfg, system, user, schema);
+  if (cfg.provider === "gemini") return geminiJson(cfg, system, user, schema);
+  return claudeJson(cfg, system, user, schema);
+}
+
+// ---------------------------------------------------------------- keys and models
+
+export interface ModelOption { id: string; label: string }
+
+const version = (id: string) => parseFloat((/(\d+(?:[.-]\d+)?)/.exec(id)?.[1] ?? "0").replace("-", "."));
+
+/**
+ * Checks a key by listing the models it can use, best first (the first is what we suggest).
+ * Throws AiHttpError (401/403 for a bad key).
+ */
+export async function listModels(provider: Provider, key: string): Promise<ModelOption[]> {
+  if (provider === "anthropic") {
+    const out: { id: string; label: string; created: string }[] = [];
+    for await (const m of anthropic({ provider, key, model: "", source: "franchise" }).models.list({ limit: 100 })) {
+      out.push({ id: m.id, label: m.display_name || m.id, created: m.created_at });
+    }
+    const tier = (id: string) => (/fable|mythos/.test(id) ? 0 : /opus/.test(id) ? 1 : /sonnet/.test(id) ? 2 : 3);
+    return out.filter((m) => modernClaude(m.id))
+      .sort((a, b) => tier(a.id) - tier(b.id) || b.created.localeCompare(a.created))
+      .map(({ id, label }) => ({ id, label }));
+  }
+  if (provider === "openai") {
+    const data = await call("openai", `${base.openai()}/v1/models`, { headers: openaiHeaders({ key }) }, 20_000);
+    const small = (id: string) => /mini|nano/.test(id);
+    return (data?.data ?? [])
+      .filter((m: any) => /^(gpt-|o\d|chatgpt-)/.test(m.id) && !/audio|realtime|tts|transcribe|image|search|embedding|instruct|moderation|codex|oss|preview/.test(m.id))
+      .sort((a: any, b: any) => Number(small(a.id)) - Number(small(b.id)) || (b.created ?? 0) - (a.created ?? 0))
+      .map((m: any) => ({ id: m.id, label: m.id }));
+  }
+  const data = await call("gemini", `${base.gemini()}/v1beta/models?pageSize=1000`, { headers: geminiHeaders({ key }) }, 20_000);
+  const tier = (id: string) => (/flash-lite/.test(id) ? 2 : /flash/.test(id) ? 1 : 0);
+  const unstable = (id: string) => Number(/preview|exp|latest/.test(id));
+  return (data?.models ?? [])
+    .filter((m: any) => (m.supportedGenerationMethods ?? []).includes("generateContent"))
+    .map((m: any) => ({ id: String(m.name).replace(/^models\//, ""), label: m.displayName || m.name }))
+    .filter((m: ModelOption) => /^gemini-/.test(m.id) && !/embedding|tts|image|live|audio|aqa|robotics|computer-use|native|thinking/.test(m.id))
+    .sort((a: ModelOption, b: ModelOption) => version(b.id) - version(a.id) || tier(a.id) - tier(b.id) || unstable(a.id) - unstable(b.id));
+}
+
+/** A sentence for the person, from an error any provider raised. */
+export function aiErrorMessage(e: unknown, cfg?: Pick<AiConfig, "provider" | "source">): string {
+  const name = cfg ? PROVIDER_NAME[cfg.provider] : "AI";
+  const where = cfg?.source === "franchise" ? "Check it under AI assistant in the sidebar." : "";
+  let status: number | undefined, detail = "";
+  if (e instanceof Anthropic.APIError) { status = e.status; detail = (e.error as any)?.error?.message ?? ""; }
+  else if (e instanceof AiHttpError) { status = e.status; detail = e.message; }
+  else return "Something went wrong with the assistant. Try again.";
+  if (status === 401 || status === 403) return `The ${name} key isn't valid or doesn't have access. ${where}`.trim();
+  if (status === 429) return `${name} says this key is out of credit or busy right now. Check the account's billing, or try again in a minute.`;
+  if (status === 404) return `${name} doesn't know the model chosen for this franchise. ${where || "Check AI_MODEL."}`.trim();
+  if (status === 400) return `${name} couldn't take that request${detail ? `: ${detail.slice(0, 200)}` : "."}`;
+  if (!status) return `Couldn't reach ${name} (${detail || "network"}). Try again.`;
+  return `${name} had a problem (${status}). Try again.`;
+}

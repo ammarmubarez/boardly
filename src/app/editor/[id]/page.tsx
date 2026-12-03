@@ -2,7 +2,9 @@ import { notFound } from "next/navigation";
 import { requireUser, getMenuFor, HttpError } from "@/lib/auth";
 import { q1 } from "@/lib/db";
 import MenuEditor from "./MenuEditor";
-import { aiEnabled } from "@/lib/ai";
+import { aiFor } from "@/lib/ai-config";
+import { canManageAi } from "@/lib/ai-access";
+import { PROVIDER_NAME } from "@/lib/ai-providers";
 
 export const dynamic = "force-dynamic";
 
@@ -32,13 +34,14 @@ export default async function EditorPage({ params, searchParams }: { params: Pro
     back = { href: `/admin/orgs/${menu.org_id}`, label: org?.name ?? "Franchise" };
   }
 
+  const ai = await aiFor(menu.org_id);
   return (
     <MenuEditor
       menu={{ id: menu.id, name: menu.name, version: menu.version, design: menu.design, orgId: menu.org_id }}
       scopeLabel={loc ? `${org?.name} · ${loc.name} only` : `${org?.name} · all stores`}
       back={back}
-      ai={aiEnabled()}
-      isAdmin={u.role === "platform_admin"}
+      ai={ai ? PROVIDER_NAME[ai.provider] : null}
+      canSetUpAi={canManageAi(u, menu.org_id)}
     />
   );
 }

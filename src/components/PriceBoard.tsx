@@ -225,10 +225,10 @@ function PriceInput({ value, saved, placeholder, disabled, ai, label, onChange }
 }
 
 /** Franchise picker for platform admins with many franchises. */
-export function OrgPicker({ orgs, current }: { orgs: { id: string; name: string }[]; current: string }) {
+export function OrgPicker({ orgs, current, path = "/admin/prices" }: { orgs: { id: string; name: string }[]; current: string; path?: string }) {
   const router = useRouter();
   return (
-    <select className="org-pick" value={current} onChange={(e) => router.push(`/admin/prices?org=${e.target.value}`)} aria-label="Franchise">
+    <select className="org-pick" value={current} onChange={(e) => router.push(`${path}?org=${e.target.value}`)} aria-label="Franchise">
       {orgs.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
     </select>
   );

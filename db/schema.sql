@@ -98,3 +98,14 @@ create table if not exists price_overrides (
   updated_at  timestamptz not null default now(),
   primary key (location_id, menu_id, key)
 );
+
+-- A franchise's own AI service and key (the assistant in the editor and on the Prices page).
+-- The key is encrypted with the server's APP_SECRET; only its last 4 characters are ever shown.
+create table if not exists ai_settings (
+  org_id      uuid primary key references organizations(id) on delete cascade,
+  provider    text not null check (provider in ('anthropic','openai','gemini')),
+  model       text not null,
+  key_enc     text not null,
+  key_hint    text not null,
+  updated_at  timestamptz not null default now()
+);

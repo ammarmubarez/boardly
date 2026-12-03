@@ -31,8 +31,9 @@ async function shrink(file: File): Promise<{ data: string; preview: string }> {
  * The editor's AI tab. Sends the current board and the request to /api/ai/design, shows progress while
  * Claude works, and applies the result as one change (Undo takes it back; nothing is saved until Save).
  */
-export function Assistant({ menuId, enabled, isAdmin, getDesign, apply }: {
-  menuId: string; enabled: boolean; isAdmin: boolean; getDesign: () => Design; apply: (d: Design) => void;
+export function Assistant({ menuId, service, canSetUp, getDesign, apply }: {
+  /** the AI service this franchise uses ("OpenAI", …), or null when none is set up */
+  menuId: string; service: string | null; canSetUp: boolean; getDesign: () => Design; apply: (d: Design) => void;
 }) {
   const [turns, setTurns] = useState<Turn[]>([]);
   const [input, setInput] = useState("");
@@ -45,14 +46,14 @@ export function Assistant({ menuId, enabled, isAdmin, getDesign, apply }: {
 
   useEffect(() => { logRef.current?.scrollTo({ top: logRef.current.scrollHeight }); }, [turns, status]);
 
-  if (!enabled) {
+  if (!service) {
     return (
       <>
         <h3>AI assistant</h3>
         <p className="hint">The assistant designs and edits boards for you: recreate a menu from a photo, restyle it for your brand, add slides, change prices.</p>
-        <p className="hint">{isAdmin
-          ? <>It isn&apos;t switched on for this server yet. Add an <b>ANTHROPIC_API_KEY</b> to the server&apos;s environment and restart it.</>
-          : <>It isn&apos;t switched on for your account yet — ask the Boardly team.</>}</p>
+        <p className="hint">{canSetUp
+          ? <>It isn&apos;t switched on for this franchise yet. Add your Claude, OpenAI or Gemini key under <a href="/admin/ai">AI assistant</a> in the sidebar.</>
+          : <>It isn&apos;t switched on for this franchise yet — ask the franchise owner to add an AI key.</>}</p>
       </>
     );
   }
@@ -107,7 +108,7 @@ export function Assistant({ menuId, enabled, isAdmin, getDesign, apply }: {
 
   return (
     <div className="ai">
-      <h3>AI assistant</h3>
+      <h3>AI assistant <span className="muted small">· {service}</span></h3>
       <div className="ai-log" ref={logRef}>
         {turns.length === 0 && (
           <>

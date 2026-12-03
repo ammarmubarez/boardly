@@ -8,7 +8,10 @@ import type { SlideEffect } from "@/lib/design";
  * phase. Drawn with plain WebGL (no libraries) at a modest resolution and 30 fps so TV sticks can run it.
  * If WebGL isn't available the slide simply shows its plain background.
  */
-const COLS = 150, ROWS = 90, SPACING = 0.165;
+// The sheet is tilted back 0.5 rad and made big enough that, seen from the camera, it reaches past every edge of
+// the screen (a steeper tilt puts its far edge, the "horizon", partway down the screen and leaves the top empty).
+const X0 = -16, X1 = 16, Y0 = -5.5, Y1 = 11.5, SPACING = 0.18;
+const COLS = Math.round((X1 - X0) / SPACING), ROWS = Math.round((Y1 - Y0) / SPACING);
 const W = 1280, H = 720; // drawing resolution; the dots are soft, so this is plenty for a 1080p TV
 
 const VERT = `
@@ -24,7 +27,7 @@ void main() {
   vGlow = (w1 + w2) * 0.25 + 0.5;
   vTwinkle = pow(0.5 + 0.5 * sin(uTime * 1.8 + aSeed * 6.2831), 2.5);
   // lay the sheet back (rotate about X), then view it from a camera at (0, 0.6, 9) looking at the origin
-  float c = cos(-1.05), s = sin(-1.05);
+  float c = cos(-0.5), s = sin(-0.5);
   vec3 q = vec3(p.x, p.y * c - p.z * s, p.y * s + p.z * c);
   float tilt = atan(0.6, 9.0), ct = cos(tilt), st = sin(tilt);
   vec3 v = vec3(q.x, (q.y - 0.6) * ct + (q.z - 9.0) * st, -(q.y - 0.6) * st + (q.z - 9.0) * ct);
@@ -72,7 +75,7 @@ export function Sparkles({ effect, animate = true }: { effect: SlideEffect; anim
 
     const data = new Float32Array(COLS * ROWS * 3);
     for (let y = 0, i = 0; y < ROWS; y++) for (let x = 0; x < COLS; x++) {
-      data[i++] = (x - COLS / 2) * SPACING; data[i++] = (y - ROWS / 2) * SPACING; data[i++] = Math.random() * Math.PI * 2;
+      data[i++] = X0 + x * SPACING; data[i++] = Y0 + y * SPACING; data[i++] = Math.random() * Math.PI * 2;
     }
     gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
     gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW);
@@ -84,7 +87,7 @@ export function Sparkles({ effect, animate = true }: { effect: SlideEffect; anim
     gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE);
     gl.clearColor(0, 0, 0, 0);
     gl.uniform1f(u("uAspect"), W / H);
-    gl.uniform1f(u("uSize"), 22 * (H / 900));
+    gl.uniform1f(u("uSize"), 32 * (H / 900)); // bigger than ThobeWear's: the flatter sheet puts more dots far from the camera
 
     let raf = 0, last = 0;
     const start = performance.now();

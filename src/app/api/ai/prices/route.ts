@@ -1,7 +1,10 @@
 import { route, body, json } from "@/lib/api";
 import { apiUser, HttpError } from "@/lib/auth";
 import { priceBook, type PriceBook } from "@/lib/queries";
-import { aiEnabled, apiMessage, runPriceAgent, type PriceChange } from "@/lib/ai";
+import { runPriceAgent, type PriceChange } from "@/lib/ai";
+import { aiFor } from "@/lib/ai-config";
+import { aiErrorMessage } from "@/lib/ai-providers";
+import { NO_AI } from "@/lib/ai-access";
 
 export const maxDuration = 120;
 
@@ -24,20 +27,21 @@ function bookText(book: PriceBook): string {
  * edits. Changes the user isn't allowed to make, or that name unknown items, are dropped here.
  */
 export const POST = route(async (req) => {
-  if (!aiEnabled()) throw new HttpError(503, "The AI assistant isn't set up on this server yet (ANTHROPIC_API_KEY).");
   const u = await apiUser();
   const b = await body(req);
   const book = await priceBook(u, String(b.orgId ?? ""));
   if (!book) throw new HttpError(404, "Franchise not found");
+  const cfg = await aiFor(book.org.id);
+  if (!cfg) throw new HttpError(503, NO_AI);
   const instruction = typeof b.instruction === "string" ? b.instruction.trim().slice(0, 2000) : "";
   if (!instruction) throw new HttpError(400, "Say what to change");
 
   let result: { summary: string; changes: PriceChange[] };
   try {
-    result = await runPriceAgent({ book: bookText(book), instruction });
+    result = await runPriceAgent(cfg, { book: bookText(book), instruction });
   } catch (e) {
     console.error("[ai/prices]", e);
-    throw new HttpError(502, apiMessage(e));
+    throw new HttpError(502, aiErrorMessage(e, cfg));
   }
   const stores = new Set(book.stores.map((s) => s.id));
   const changes = (result.changes ?? []).filter((c) => {
