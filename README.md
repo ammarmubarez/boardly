@@ -81,28 +81,48 @@ Any Node host (Fly, Render, Railway, a VPS) plus a Postgres database.
 | `ANTHROPIC_API_KEY` | Optional server-wide default AI for franchises that haven't added their own key (with `AI_MODEL`, default Claude Opus 5.5, and `AI_EFFORT`: `low`, `medium` (default), `high`, `xhigh`, `max`). |
 | `OPENAI_API_KEY` + `OPENAI_MODEL`, `GEMINI_API_KEY` + `GEMINI_MODEL` | The same server-wide default with OpenAI or Gemini instead (used only if `ANTHROPIC_API_KEY` isn't set). |
 
-`npm run build && npm start`. Serve it over **HTTPS** (session cookies are `Secure` in production, and Android blocks
-cleartext traffic).
+`npm run build && npm start`. Serve it over **HTTPS** (session cookies are `Secure` in production, so the dashboard
+needs it; the TV app also accepts plain `http://` so it can reach a computer on the store's own network).
 
 ## The Android TV app (`android/`)
 
-A small Kotlin kiosk that loads `/player` in a full-screen WebView, keeps the screen awake, retries when the network
-drops, reloads every 6 h, and relaunches after a power cut. Open `android/` in Android Studio (it creates the Gradle
-wrapper), or:
+A small Kotlin kiosk that loads `/player` in a full-screen WebView, keeps the screen awake, retries every 10 s when the
+network drops (showing the last menu it had meanwhile), reloads every 6 h, and relaunches after a power cut.
+
+**Ready-built APK:** `android/dist/boardly-player.apk` (Android 9+ / Fire OS 7+; onn 4K / 4K Pro, Fire TV Stick 4K,
+4K Max, Lite). Install it on a TV with developer options and USB debugging on:
 
 ```bash
-cd android && gradle assembleRelease -PPLAYER_URL=https://menus.yourcompany.com/player
+adb connect 192.168.1.50          # the TV's IP (Settings > Network); or plug in over USB
+adb install -r android/dist/boardly-player.apk
+adb shell am start -n com.boardly.player/.MainActivity --es url 192.168.1.23   # the computer running Boardly
+adb shell appops set com.boardly.player SYSTEM_ALERT_WINDOW allow              # lets it start itself after a reboot
 ```
 
-- **Fire TV:** sideload the APK (adb, or the *Downloader* app), later publish to the Amazon Appstore.
-- **onn / Google TV:** sideload, or publish to Google Play.
-- Needs Android 9+/Fire OS 7+ (Fire TV Stick 4K, 4K Max, Lite; onn 4K / 4K Pro). Older sticks have a WebView too old
-  for the player.
-- Auto-start after boot needs *Display over other apps* granted on Android 10+ devices (onn); Fire OS 7 doesn't.
+Then enter the store's 8-digit code on the TV with the remote and pick which screen it is.
 
-> **Status:** the web app and API are tested (see below). The Android project was written but **not compiled or run on
-> a device** — the build environment could not reach the Android SDK. Expect to do a first build in Android Studio and
-> fix any small issues, then test on a real Fire Stick and an onn box.
+- **Server address.** On first launch the app asks for it if none was set over adb. A bare IP (`192.168.1.23`) means
+  `http://192.168.1.23:3000/player`; a name (`menus.example.com`) means `https://…/player`. To change it later press
+  **Back three times quickly**, or run the `am start … --es url` line again. If the server can't be reached the TV says
+  so along the bottom and keeps retrying.
+- **Running the server on your own computer** for a store: `npm run dev` (or `npm run build && npm start`) listens on
+  every network interface. Use the computer's IPv4 address (`ipconfig` on Windows) and allow Node.js through the
+  firewall on private networks. Next's dev badge and error toasts are hidden on `/player`.
+- **Updates:** rebuild, then `adb install -r` again. Builds are signed with the fixed key in `android/app/debug.keystore`
+  (the standard public Android debug key), so an update installs in place and the TV stays paired. That key is fine for
+  sideloading; use your own upload key if you publish to Google Play or the Amazon Appstore.
+- **Building:** with the Android SDK installed (`sdk.dir` in `android/local.properties`, or `ANDROID_HOME`):
+
+  ```bash
+  cd android && gradle assembleRelease      # -> app/build/outputs/apk/release/app-release.apk
+  ```
+
+  `-PPLAYER_URL=https://menus.yourcompany.com/player` builds a server address in, so no setup is needed on the TV.
+- Auto-start after boot needs *Display over other apps* (the `appops` line above, or Settings > Apps > Boardly) on
+  Android 10+ devices (onn); Fire OS 7 doesn't.
+
+> **Status:** the APK compiles and was checked with `aapt`/`apksigner`, and the player page was tested over a network
+> address. It has **not yet been run on a real TV**; the first onn box is the real test.
 
 ## Menu design
 
@@ -259,7 +279,7 @@ best on a logo with a transparent background.
 
 ## Known gaps / next steps
 
-- **Android app not built or device-tested** (above).
+- **Android app not yet run on a real TV** (above).
 - Rate limits (login, code entry) are in-memory; use a shared store if you run more than one instance.
 - Uploads are on local disk; swap `src/lib/storage.ts` for S3/R2 before running multiple instances.
 - No password reset / invite emails yet — owners get a temporary password you set.

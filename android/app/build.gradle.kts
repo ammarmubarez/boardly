@@ -23,9 +23,22 @@ android {
 
     buildFeatures { buildConfig = true }
 
+    // A fixed debug key (the standard public "android" debug keystore, like React Native ships) so every
+    // build has the same signature and `adb install -r` updates a TV in place, keeping its pairing.
+    signingConfigs {
+        getByName("debug") {
+            storeFile = file("debug.keystore")
+            storePassword = "android"
+            keyAlias = "androiddebugkey"
+            keyPassword = "android"
+        }
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = false
+            // Sideloaded kiosk app: sign release with the same key so either build installs over the other.
+            signingConfig = signingConfigs.getByName("debug")
         }
     }
     compileOptions {
