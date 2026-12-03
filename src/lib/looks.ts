@@ -1,4 +1,4 @@
-import type { Design, El, Slide, SlideEffect } from "./design";
+import { uid, type Design, type El, type Slide, type SlideEffect } from "./design";
 
 /**
  * Looks: one-click colour schemes for a whole board. A look recolours what makes up a menu board (background,
@@ -116,6 +116,13 @@ const ratio = (e: El) => e.w / Math.max(1, e.h);
  * colours (title letters, badges), text colours and type, divider lines, and shines (on a logo, on headings). Layout,
  * sizes, words, photos, custom HTML boards and every price stay as they are.
  */
+/**
+ * Background artwork: a faded picture (like the cup sketch behind Mokafé's prices) or one covering most of
+ * the board. It belongs to the style, so Sync style brings it along; ordinary photos stay with the layout.
+ */
+export const isBackgroundArt = (e: El): e is Extract<El, { type: "image" }> =>
+  e.type === "image" && ((e.opacity ?? 1) <= 0.6 || e.w * e.h >= 0.8 * 1920 * 1080);
+
 export function syncStyle(target: Design, source: Design): Design {
   const all = source.slides.flatMap((s) => s.elements);
   const table = mainTableStyle(source);
@@ -171,7 +178,12 @@ export function syncStyle(target: Design, source: Design): Design {
     slides: target.slides.map((s, i) => {
       const from = source.slides[Math.min(i, source.slides.length - 1)];
       const { effect: _e, ...rest } = s;
-      return { ...rest, background: from.background, ...(from.effect ? { effect: { ...from.effect } } : {}), elements: s.elements.map(restyle) };
+      // background artwork comes from the matching slide and sits behind everything; if the source has
+      // none, the target keeps its own
+      const art = from.elements.filter(isBackgroundArt);
+      const own = art.length ? s.elements.filter((e) => !isBackgroundArt(e)) : s.elements;
+      const elements = [...art.map((e) => ({ ...e, id: uid() })), ...own.map(restyle)];
+      return { ...rest, background: from.background, ...(from.effect ? { effect: { ...from.effect } } : {}), elements };
     }),
   };
 }

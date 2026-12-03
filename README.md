@@ -250,7 +250,8 @@ letters with fine diagonal lines), *Row height* and *Note size*. The fonts (Glac
 both SIL Open Font License) are served from `public/fonts/`.
 
 **Sync style** (editor toolbar, or the top of *Looks*) dresses the menu being edited like another menu of the
-franchise, e.g. screen 2 like screen 1: background and sparkles, the price tables' font, colours and title letters
+franchise, e.g. screen 2 like screen 1: background and sparkles, background artwork (a faded picture such as the cup
+sketch, or one covering most of the board; it replaces the target's own, placed behind everything), the price tables' font, colours and title letters
 (the style most of that menu's rows wear), text colours, divider lines, and shines (a logo's shine goes to the same
 logo, or to the logo-shaped picture near the top). Layout, sizes, photos, custom boards and prices stay. It is one
 change: Undo takes it back, Save keeps it.
