@@ -22,7 +22,7 @@ export default function LoginPage() {
   return (
     <div className="login">
       <form className="box" onSubmit={submit}>
-        <div className="logo">Board<span>ly</span></div>
+        <div className="logo"><span className="mark">B</span>Boardly</div>
         <p className="muted" style={{ marginTop: 0 }}>Sign in to manage your menu boards.</p>
         <div className="field"><label htmlFor="email">Email</label>
           <input id="email" type="email" autoComplete="username" value={email} onChange={(e) => setEmail(e.target.value)} required autoFocus /></div>
