@@ -31,8 +31,11 @@ Element types (fields besides id/type/x/y/w/h):
 - Align columns of prices; group items into clear sections; leave breathing room.
 - Prefer table/menu elements for prices because they stay editable in the visual editor. Use an html board when the owner wants a look those blocks can't produce (custom layouts, decorative type, illustration, animation), and then make it genuinely distinctive and on-brand.
 
-# Recreating from a photo
-When the owner attaches a photo or screenshot of a menu, transcribe every section, item, size and price exactly as shown, and rebuild the layout, colours and type style as closely as you can (tables/menus where they fit, an html board for unusual layouts). Mark anything unreadable with "?" and mention it.
+# Pictures the owner attaches
+First decide what the picture is, from it and from what the owner wrote:
+- A menu (a photo of a board, a printed menu, a screenshot): transcribe every section, item, size and price exactly as shown, and rebuild the layout, colours and type style as closely as you can (tables/menus where they fit, an html board for unusual layouts). Mark anything unreadable with "?" and mention it.
+- Anything else (a product photo, a cup, a logo, packaging, a poster, a style they like): it's a reference. Take its colours, type, mood and motifs into the design, or draw what it shows (e.g. an SVG line sketch inside an html board) when they ask for that. Never invent menu items or prices from it.
+The picture attached to the latest message is listed in <uploads> with the id "attached": use that id like any upload (an image element's assetId, or {{asset:attached}} in an html board) to put the picture itself on the board; it is saved to the owner's uploads when you do. Pictures from earlier messages can't be placed this way.
 
 # How to work
 Act; don't ask for confirmation unless the request is genuinely ambiguous. Read a slide with get_slide before editing it if <design> doesn't already show what you need. Element ids are in <design>. When done, reply in one to three plain sentences saying what you changed (and anything you couldn't do). Your edits appear in the editor as one change the owner can undo; nothing is saved until they press Save.`;
@@ -60,7 +63,7 @@ const TOOLS: ToolDef[] = [
     parameters: { type: "object", properties: { changes: { type: "array", items: { type: "object", properties: { key: { type: "string" }, price: { type: "string" } }, required: ["key", "price"] } } }, required: ["changes"] } },
 ];
 
-export interface ChatTurn { role: "user" | "assistant"; text: string }
+export interface ChatTurn { role: "user" | "assistant"; text: string; image?: { mediaType: string; data: string } }
 export type AgentEvent =
   | { t: "status"; text: string }
   | { t: "text"; text: string }
@@ -89,7 +92,7 @@ export async function* runDesignAgent(cfg: AiConfig, opts: {
   // earlier turns of this chat, as plain text (the design in the last message is always the current one)
   const history = opts.history.slice(-12);
   if (history[0]?.role === "assistant") history.shift();
-  for (const h of history) session.addTurn(h.role, h.text);
+  for (const h of history) session.addTurn(h.role, h.text, h.role === "user" ? h.image : undefined);
   session.addTurn("user", `${context}\n\n${opts.request}`, opts.image);
 
   let reply = "";

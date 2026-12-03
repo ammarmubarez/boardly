@@ -357,3 +357,48 @@ export function mokafeOriginalFood(a: OriginalAssets): Design {
   ];
   return { slides: [{ id: uid(), duration: 30, background: ORIGINAL.bg, elements }] };
 }
+
+/** The sketched cup (assets/mokafe/sketch/cup-sketch.webp, drawn from cup-sketch.svg). */
+export const SKETCH_FILES = { cupSketch: "cup-sketch.webp" } as const;
+
+/**
+ * A suggested extra screen: Mokafé's hot drinks on the original black board, with a neat line sketch of their green
+ * cup, emblem and steam, standing on the right. Same type and engraved titles as the original boards.
+ */
+export function mokafeSuggestedHot(a: Pick<OriginalAssets, "logo"> & { cupSketch: string }): Design {
+  const st = ORIGINAL_STYLE;
+  const m = { itemSize: 28, rowHeight: 46, titleSize: 42, noteSize: 18 };
+  const t = (s: Omit<At, "itemSize" | "rowHeight" | "titleSize">) => at({ ...m, ...s }, st);
+  const elements: El[] = [
+    image(a.cupSketch, 1230, 22, 640, 1040),
+    image(a.logo, 90, 48, 360, 116),
+    { id: uid(), type: "text", x: 92, y: 172, w: 600, h: 34, text: "ROOTED IN ORIGIN. SERVED LOCALLY.", fontSize: 20, fontWeight: 400,
+      fontFamily: GLACIAL, color: ORIGINAL.peach, align: "left" },
+
+    // ---- left: hot coffee
+    t({ x: 92, title: "Hot Beverages", labels: SIZE_2, centres: [492, 577], headerY: 285, firstRowY: 345, rows: rows([
+      ["Drip Coffee", "4", "5"], ["Americano", "4", "5"], ["Cappuccino", "5", ""], ["Hot Latte", "7", "8"],
+      ["Hot Mocha", "7", "8"], ["Hot Chocolate", "6", "7"], ["Hot Chai", "7", "8"], ["Mufawar", "6", "7"],
+    ]) }),
+    t({ x: 92, title: "Make It Yours", centres: [577], headerY: 772, firstRowY: 832, rows: [
+      { name: "Alternative Milk", note: "Almond, Coconut, Oat, Banana, Pistachio", prices: ["0.5"] },
+      { name: "Syrups", note: "Vanilla, Hazelnut, Caramel, Brown Sugar & more", prices: [""] }, // no syrup price on the original board
+    ] }),
+
+    rule(632, 240, 790, ORIGINAL.rule),
+
+    // ---- middle: espresso and tea
+    t({ x: 680, title: "Espresso", labels: [{ label: "6 oz" }], centres: [1120], headerY: 285, firstRowY: 345, rows: rows([
+      ["Turkish Coffee", "4.0"], ["Espresso", "4.0"], ["Flat White", "5.0"], ["Cortado", "4.0"],
+    ]) }),
+    t({ x: 680, title: "Teas", labels: SIZE_2, centres: [1037, 1120], headerY: 575, firstRowY: 635, rows: [
+      { name: "Herbal Teas", note: "Chamomile, Green Tea, Earl Grey, Rooibos", prices: ["4", "5"] },
+      { name: "Fresh Mint Tea Cup", prices: ["4", "5"] },
+      { name: "Shai Adeni Cup", prices: ["6", "7"] },
+    ] }),
+    t({ x: 680, title: "Tea Pots", centres: [1120], colWidth: 80, headerY: 872, firstRowY: 932, rows: rows([
+      ["Fresh Mint Tea", "12"], ["Shai Adeni", "16"],
+    ]) }),
+  ];
+  return { slides: [{ id: uid(), duration: 30, background: ORIGINAL.bg, elements }] };
+}

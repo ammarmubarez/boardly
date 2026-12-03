@@ -397,7 +397,8 @@ export default function MenuEditor({ menu, scopeLabel, back, ai, aiSetup }: Prop
         ))}
       </div>
       <div className="drawer">
-        {tab === "assistant" && (
+        {/* kept mounted while other tabs are open, so the chat and a running request survive a tab switch */}
+        <div hidden={tab !== "assistant"} style={{ height: "100%" }}>
           <Assistant menuId={menu.id} service={ai} setup={aiSetup} getDesign={() => designRef.current}
             apply={(d) => {
               change(() => d);
@@ -405,7 +406,7 @@ export default function MenuEditor({ menu, scopeLabel, back, ai, aiSetup }: Prop
               setSlideIdx((i) => Math.min(i, d.slides.length - 1));
               flash("Assistant's changes applied — Undo to take them back");
             }} />
-        )}
+        </div>
         {tab === "looks" && (
           <Looks slide={slide} onPick={(l) => {
             change((d) => applyLook(d, l));

@@ -2,7 +2,19 @@
 import { useEffect, useRef, useState } from "react";
 import type { Design } from "@/lib/design";
 
-interface Turn { role: "user" | "assistant"; text: string; image?: string; error?: boolean }
+/** A picture attached to a message: `data` (base64 JPEG) is what the AI sees, `thumb` what the chat shows. */
+interface Photo { data: string; thumb: string }
+interface Turn {
+  role: "user" | "assistant";
+  text: string;
+  /** small preview of the picture sent with this message */
+  thumb?: string;
+  /** the picture itself, kept in memory so follow-ups can still refer to it (not kept across reloads) */
+  data?: string;
+  error?: boolean;
+  /** on a failed answer: the message to send again */
+  retry?: { text: string; photo: Photo | null };
+}
 
 const SUGGESTIONS = [
   "Make this board look more premium and on-brand",
@@ -11,25 +23,45 @@ const SUGGESTIONS = [
   "Make the prices easier to read from across the room",
 ];
 
-/** Shrink a photo so it uploads fast and fits the model's image limits; returns base64 JPEG. */
-async function shrink(file: File): Promise<{ data: string; preview: string }> {
+/** Shrink a picture so it uploads fast and fits the models' image limits. */
+async function shrink(file: File): Promise<Photo> {
   const url = URL.createObjectURL(file);
   try {
     const img = await new Promise<HTMLImageElement>((ok, bad) => { const i = new Image(); i.onload = () => ok(i); i.onerror = bad; i.src = url; });
-    const k = Math.min(1, 1600 / Math.max(img.width, img.height));
-    const c = document.createElement("canvas");
-    c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
-    c.getContext("2d")!.drawImage(img, 0, 0, c.width, c.height);
-    const preview = c.toDataURL("image/jpeg", 0.85);
-    return { data: preview.split(",")[1], preview };
+    const draw = (max: number, quality: number) => {
+      const k = Math.min(1, max / Math.max(img.width, img.height));
+      const c = document.createElement("canvas");
+      c.width = Math.max(1, Math.round(img.width * k)); c.height = Math.max(1, Math.round(img.height * k));
+      const g = c.getContext("2d")!;
+      g.fillStyle = "#fff"; g.fillRect(0, 0, c.width, c.height); // transparent PNGs: white, not black, behind
+      g.drawImage(img, 0, 0, c.width, c.height);
+      return c.toDataURL("image/jpeg", quality);
+    };
+    return { data: draw(1600, 0.85).split(",")[1], thumb: draw(360, 0.7) };
   } finally {
     URL.revokeObjectURL(url);
   }
 }
 
+const storeKey = (menuId: string) => `boardly.assistant.${menuId}`;
+function loadTurns(menuId: string): Turn[] {
+  try {
+    const raw = sessionStorage.getItem(storeKey(menuId));
+    return raw ? (JSON.parse(raw) as Turn[]).map(({ retry: _r, ...t }) => t) : [];
+  } catch { return []; }
+}
+function saveTurns(menuId: string, turns: Turn[]) {
+  try {
+    // pictures stay as thumbnails only, so a long chat still fits
+    sessionStorage.setItem(storeKey(menuId), JSON.stringify(turns.slice(-40).map(({ data: _d, retry: _r, ...t }) => t)));
+  } catch { /* storage full or blocked: the chat still works, it just isn't kept */ }
+}
+
 /**
  * The editor's AI tab. Sends the current board and the request to /api/ai/design, shows progress while
- * Claude works, and applies the result as one change (Undo takes it back; nothing is saved until Save).
+ * the AI works, and applies the result as one change (Undo takes it back; nothing is saved until Save).
+ * The editor keeps this mounted while other tabs are open, so a request keeps running and the chat stays;
+ * the chat is also kept for the browser tab's session, so it survives a reload.
  */
 export function Assistant({ menuId, service, setup, getDesign, apply }: {
   /** the AI service this menu's key uses ("OpenAI", …), or null when none is set up */
@@ -37,15 +69,29 @@ export function Assistant({ menuId, service, setup, getDesign, apply }: {
   setup: { href: string | null; scope: string; store: boolean };
 }) {
   const [turns, setTurns] = useState<Turn[]>([]);
+  const [loaded, setLoaded] = useState(false);
   const [input, setInput] = useState("");
-  const [photo, setPhoto] = useState<{ data: string; preview: string } | null>(null);
+  const [photo, setPhoto] = useState<Photo | null>(null);
+  const [photoError, setPhotoError] = useState("");
   const [status, setStatus] = useState("");
   const [busy, setBusy] = useState(false);
+  const [elapsed, setElapsed] = useState(0);
   const abort = useRef<AbortController | null>(null);
+  const applyRef = useRef(apply);
+  applyRef.current = apply;
   const fileRef = useRef<HTMLInputElement>(null);
   const logRef = useRef<HTMLDivElement>(null);
 
+  useEffect(() => { setTurns(loadTurns(menuId)); setLoaded(true); }, [menuId]);
+  useEffect(() => { if (loaded) saveTurns(menuId, turns); }, [menuId, turns, loaded]);
   useEffect(() => { logRef.current?.scrollTo({ top: logRef.current.scrollHeight }); }, [turns, status]);
+  useEffect(() => {
+    if (!busy) return;
+    const start = Date.now();
+    setElapsed(0);
+    const t = setInterval(() => setElapsed(Math.round((Date.now() - start) / 1000)), 1000);
+    return () => clearInterval(t);
+  }, [busy]);
 
   if (!service) {
     return (
@@ -62,23 +108,26 @@ export function Assistant({ menuId, service, setup, getDesign, apply }: {
     );
   }
 
-  async function send(text: string) {
+  async function send(text: string, pic: Photo | null = photo) {
     const request = text.trim();
-    if ((!request && !photo) || busy) return;
-    const history = turns.filter((t) => !t.error).map(({ role, text }) => ({ role, text }));
-    setTurns((t) => [...t, { role: "user", text: request || "Recreate this menu", image: photo?.preview }]);
+    if ((!request && !pic) || busy) return;
+    // earlier turns, leaving out failed exchanges (an error and the message it answered)
+    const ok = turns.filter((t, i) => !t.error && !turns[i + 1]?.error);
+    // the latest earlier picture still in memory goes along, so "make it look more like the photo" works
+    const lastPic = pic ? -1 : ok.map((t) => !!t.data).lastIndexOf(true);
+    const history = ok.map(({ role, text, data }, i) => ({ role, text, ...(i === lastPic && data ? { image: { mediaType: "image/jpeg", data } } : {}) }));
+    setTurns((t) => [...t, { role: "user", text: request, thumb: pic?.thumb, data: pic?.data }]);
     setInput(""); setBusy(true); setStatus("Thinking…");
-    const image = photo ? { mediaType: "image/jpeg", data: photo.data } : undefined;
-    setPhoto(null);
+    setPhoto(null); setPhotoError("");
     abort.current = new AbortController();
     try {
       const res = await fetch("/api/ai/design", {
         method: "POST", headers: { "content-type": "application/json" }, signal: abort.current.signal,
-        body: JSON.stringify({ menuId, design: getDesign(), request, history, image }),
+        body: JSON.stringify({ menuId, design: getDesign(), request, history, image: pic ? { mediaType: "image/jpeg", data: pic.data } : undefined }),
       });
       if (!res.ok || !res.body) {
         const data = await res.json().catch(() => ({}));
-        throw new Error(data.error || "The assistant couldn't start");
+        throw new Error(data.error || `The assistant couldn't start (${res.status}).`);
       }
       const reader = res.body.getReader();
       const dec = new TextDecoder();
@@ -96,51 +145,74 @@ export function Assistant({ menuId, service, setup, getDesign, apply }: {
           else if (e.t === "error") throw new Error(e.message);
           else if (e.t === "done") {
             finished = true;
-            if (e.design) apply(e.design);
+            if (e.design) applyRef.current(e.design);
             setTurns((t) => [...t, { role: "assistant", text: e.reply }]);
           }
         }
       }
       if (!finished) throw new Error("The connection dropped before the assistant finished.");
     } catch (err: any) {
-      const text = err?.name === "AbortError" ? "Stopped." : err?.message || "Something went wrong.";
-      setTurns((t) => [...t, { role: "assistant", text, error: true }]);
+      const stopped = err?.name === "AbortError";
+      const msg = stopped ? "Stopped." : err?.message || "Something went wrong.";
+      // the failed message comes out of the chat, so it isn't sent as history next time; Try again resends it
+      setTurns((t) => [...t, { role: "assistant", text: msg, error: true, retry: { text: request, photo: pic } }]);
     } finally {
       setBusy(false); setStatus(""); abort.current = null;
     }
   }
 
+  function retry(i: number) {
+    const t = turns[i];
+    if (!t.retry || busy) return;
+    // drop the failed exchange (the user's message and the error), then send it again
+    setTurns((all) => all.filter((_, j) => j !== i && j !== i - 1));
+    send(t.retry.text, t.retry.photo);
+  }
+
+  async function attach(f: File) {
+    setPhotoError("");
+    try { setPhoto(await shrink(f)); }
+    catch { setPhotoError("That picture couldn't be opened. Try a JPG, PNG or WebP."); }
+  }
+
   return (
     <div className="ai">
-      <h3>AI assistant <span className="muted small">· {service}</span></h3>
+      <div className="ai-head">
+        <h3>AI assistant <span className="muted small">· {service}</span></h3>
+        {turns.length > 0 && !busy && <button className="link sm" onClick={() => setTurns([])}>New chat</button>}
+      </div>
       <div className="ai-log" ref={logRef}>
         {turns.length === 0 && (
           <>
-            <p className="hint">Describe what you want, or attach a photo of a menu and I&apos;ll rebuild it here. Changes show up on the board right away — <b>Undo</b> takes them back, and nothing goes to your TVs until you press <b>Save</b>.</p>
-            <button className="tile accent" onClick={() => fileRef.current?.click()}><b>📷 Recreate a menu from a photo</b><span>A picture of a board, a printed menu or a screenshot</span></button>
-            {SUGGESTIONS.map((s) => <button key={s} className="tile" onClick={() => send(s)}>{s}</button>)}
+            <p className="hint">Describe what you want, or attach a picture: a menu to rebuild here, or a photo, logo or design to work from. Changes show up on the board right away — <b>Undo</b> takes them back, and nothing goes to your TVs until you press <b>Save</b>.</p>
+            <button className="tile accent" onClick={() => fileRef.current?.click()}><b>📷 Start from a picture</b><span>A menu to recreate, or a photo or design to use as a reference</span></button>
+            {SUGGESTIONS.map((s) => <button key={s} className="tile" onClick={() => send(s, null)}>{s}</button>)}
           </>
         )}
         {turns.map((t, i) => (
           <div key={i} className={`ai-msg ${t.role}${t.error ? " err" : ""}`}>
-            {t.image && <img src={t.image} alt="Attached menu" />}
-            {t.text}
+            {t.thumb && <img src={t.thumb} alt="Attached picture" />}
+            {t.text || (t.thumb ? <span className="muted">Picture</span> : null)}
+            {t.retry && i === turns.length - 1 && !busy && (
+              <div><button className="secondary sm ai-retry" onClick={() => retry(i)}>Try again</button></div>
+            )}
           </div>
         ))}
-        {busy && <div className="ai-status"><span className="spin" aria-hidden />{status}</div>}
+        {busy && <div className="ai-status"><span className="spin" aria-hidden />{status}{elapsed >= 5 ? ` · ${elapsed}s` : ""}</div>}
       </div>
       <div className="ai-input">
+        {photoError && <p className="hint err-text">{photoError}</p>}
         {photo && (
           <div className="ai-photo">
-            <img src={photo.preview} alt="Attached" />
-            <button className="sm" onClick={() => setPhoto(null)} aria-label="Remove photo">×</button>
+            <img src={photo.thumb} alt="Attached" />
+            <button className="sm" onClick={() => setPhoto(null)} aria-label="Remove picture">×</button>
           </div>
         )}
         <textarea value={input} onChange={(e) => setInput(e.target.value)} rows={3} disabled={busy}
-          placeholder={photo ? "Anything to change while recreating it? (optional)" : "e.g. “Use our green, make the titles bigger, add a drinks slide”"}
+          placeholder={photo ? "What should I do with it? e.g. “Recreate this menu” or “Use this cup in the background”" : "e.g. “Use our green, make the titles bigger, add a drinks slide”"}
           onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(input); } }} aria-label="Message the assistant" />
         <div className="ai-actions">
-          <button className="secondary sm" onClick={() => fileRef.current?.click()} disabled={busy} title="Attach a photo of a menu">📷 Photo</button>
+          <button className="secondary sm" onClick={() => fileRef.current?.click()} disabled={busy} title="Attach a picture">📷 Picture</button>
           <span className="sp" />
           {busy
             ? <button className="secondary sm" onClick={() => abort.current?.abort()}>Stop</button>
@@ -148,7 +220,7 @@ export function Assistant({ menuId, service, setup, getDesign, apply }: {
         </div>
       </div>
       <input ref={fileRef} type="file" hidden accept="image/png,image/jpeg,image/webp,image/gif"
-        onChange={async (e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) setPhoto(await shrink(f)); }} />
+        onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) attach(f); }} />
     </div>
   );
 }

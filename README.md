@@ -167,10 +167,15 @@ input and output tokens), and shown month by month on the store's AI tab, to che
 
 The assistant works in two places:
 
-- **Editor → AI tab.** Ask for anything ("use our green, bigger titles, add a seasonal slide"), attach a photo of a
-  menu to have it rebuilt as an editable board, or have it design a custom board. It edits the menu with tools
-  (add/update/delete elements, slides, prices: `src/lib/ai-tools.ts`) and streams its progress; the result lands as
-  one change that **Undo** takes back, and nothing reaches the TVs until **Save**.
+- **Editor → AI tab.** Ask for anything ("use our green, bigger titles, add a seasonal slide"), attach a picture of a
+  menu to have it rebuilt as an editable board, or have it design a custom board. Any other picture (a product, a
+  cup, a logo, a style you like) is a reference: the assistant works from it, and puts the picture itself on the
+  board when asked (it is then saved to the franchise's uploads). The latest picture stays with the conversation, so
+  follow-ups can refer to it. It edits the menu with tools (add/update/delete elements, slides, prices:
+  `src/lib/ai-tools.ts`) and streams its progress; the result lands as one change that **Undo** takes back, and
+  nothing reaches the TVs until **Save**. The chat stays while you use the other editor tabs (a request keeps running
+  meanwhile) and for the rest of the browser session; *New chat* clears it. A failed answer shows the reason and
+  **Try again**.
 - **Prices → Ask the assistant** (a store's Prices tab, or Franchise prices). "Raise every latte 25¢ here", "+5% on iced drinks". The answer appears as
   highlighted, unsaved edits to review, then *Save prices*.
 
@@ -207,6 +212,11 @@ with `STORE_NAME="..."` when the franchise has several; `UPDATE=1` rebuilds menu
 are replaced). Positions, sizes and line spacing were measured from the PDFs and checked by laying a screenshot of
 each board over the PDF. Two slips in the PDFs are fixed: the Draft latte prices read "7." / "8." and the seasonal
 prices sat half a line above their drinks. "PROTIEN" is spelled "Protein".
+
+The same script adds **Suggested – Hot Coffee**, a suggested extra screen that is put on no TV: the hot drinks,
+espresso and teas on the black board beside a neat line sketch of Mokafé's green cup with its emblem (the tree traced
+from a photo of the cup) and rising steam. The drawing is `assets/mokafe/sketch/cup-sketch.svg`, exported as
+`cup-sketch.webp`. Pick it for a screen on the store page.
 
 Tables have three settings for matching a printed menu: *Title letters* (solid, outline, or engraved: hollow
 letters with fine diagonal lines), *Row height* and *Note size*. The fonts (Glacial Indifference, League Spartan,

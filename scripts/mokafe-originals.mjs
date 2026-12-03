@@ -1,6 +1,8 @@
 // Adds Mokafé's original menus to a running Boardly instance and puts them on the store's screens:
 //   Screen 1 – Drinks  (assets/mokafe/reference/Astoria-TV1-Drinks-original.pdf)
 //   Screen 2 – Food    (assets/mokafe/reference/Astoria-TV2-Food-original.pdf)
+// and one suggested extra screen, not put on any TV ("Suggested – Hot Coffee": hot drinks beside a line sketch of
+// Mokafé's cup and emblem, assets/mokafe/sketch/cup-sketch.svg).
 // Both are rebuilt as editable boards in the original look (black, engraved titles, the original photos), with every
 // price in a price table, so prices stay editable on the Prices pages and can differ per store. They are franchise
 // menus, so any Mokafé store can show them; the store-sign green board stays available.
@@ -12,14 +14,17 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { ORIGINAL_FILES, mokafeOriginalDrinks, mokafeOriginalFood } from "../src/lib/mokafe.ts";
+import { ORIGINAL_FILES, SKETCH_FILES, mokafeOriginalDrinks, mokafeOriginalFood, mokafeSuggestedHot } from "../src/lib/mokafe.ts";
 
 const BASE = process.env.BASE || "http://localhost:3000";
 const ADMIN = { email: process.env.ADMIN_EMAIL || "admin@boardly.local", password: process.env.ADMIN_PASSWORD || "admin1234" };
-const DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "assets", "mokafe", "original");
+const ASSETS = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "assets", "mokafe");
+const FILES = { ...Object.fromEntries(Object.entries(ORIGINAL_FILES).map(([k, f]) => [k, path.join(ASSETS, "original", f)])),
+  ...Object.fromEntries(Object.entries(SKETCH_FILES).map(([k, f]) => [k, path.join(ASSETS, "sketch", f)])) };
 const MENUS = [
   { name: "Screen 1 – Drinks", screen: "Screen 1 – Drinks", match: /\b1\b|drink/i, build: mokafeOriginalDrinks },
   { name: "Screen 2 – Food", screen: "Screen 2 – Food", match: /\b2\b|food/i, build: mokafeOriginalFood },
+  { name: "Suggested – Hot Coffee", build: mokafeSuggestedHot }, // a suggestion: on no screen until someone picks it
 ];
 
 let cookie = "";
@@ -45,9 +50,9 @@ const existing = (await call("GET", "/api/menus")).filter((m) => m.org_id === or
 let assets = null;
 async function upload() {
   const out = {};
-  for (const [key, file] of Object.entries(ORIGINAL_FILES)) {
+  for (const [key, file] of Object.entries(FILES)) {
     const fd = new FormData();
-    fd.append("file", new Blob([fs.readFileSync(path.join(DIR, file))], { type: "image/webp" }), `mokafe-${file}`);
+    fd.append("file", new Blob([fs.readFileSync(file)], { type: "image/webp" }), `mokafe-${path.basename(file)}`);
     fd.append("orgId", org.id);
     out[key] = (await call("POST", "/api/assets", fd)).id;
   }
@@ -78,6 +83,7 @@ if (!store) {
 // missing screens are added, ready for a TV to connect
 const used = new Set();
 for (const [i, m] of MENUS.entries()) {
+  if (!m.screen) continue;
   let screen = store.screens.find((s) => !used.has(s.id) && m.match.test(s.name)) ?? store.screens.filter((s) => !used.has(s.id))[0];
   if (screen) {
     await call("PATCH", `/api/screens/${screen.id}`, { menuId: menuIds[i] });

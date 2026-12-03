@@ -44,7 +44,8 @@ const base = {
   gemini: () => process.env.GEMINI_API_URL || "https://generativelanguage.googleapis.com",
 };
 
-async function call(provider: Provider, url: string, init: RequestInit, timeoutMs = 280_000): Promise<any> {
+// one step of the design assistant can be a whole board of HTML from a reasoning model: allow it 10 minutes
+async function call(provider: Provider, url: string, init: RequestInit, timeoutMs = 600_000): Promise<any> {
   let res: Response;
   try {
     res = await fetch(url, { ...init, signal: AbortSignal.timeout(timeoutMs) });
@@ -319,7 +320,10 @@ export function aiErrorMessage(e: unknown, cfg?: Pick<AiConfig, "provider" | "so
   let status: number | undefined, detail = "";
   if (e instanceof Anthropic.APIError) { status = e.status; detail = (e.error as any)?.error?.message ?? ""; }
   else if (e instanceof AiHttpError) { status = e.status; detail = e.message; }
-  else return "Something went wrong with the assistant. Try again.";
+  else {
+    const why = e instanceof Error && e.message ? ` (${e.message.slice(0, 160)})` : "";
+    return `Something went wrong with the assistant${why}. Try again.`;
+  }
   if (status === 401 || status === 403) return `The ${name} key isn't valid or doesn't have access. ${where}`.trim();
   if (status === 429) return `${name} says this key is out of credit or busy right now. Check the account's billing, or try again in a minute.`;
   if (status === 404) return `${name} doesn't know the model chosen for this key. ${where || "Check AI_MODEL."}`.trim();
