@@ -95,6 +95,14 @@ needs it; the TV app also accepts plain `http://` so it can reach a computer on 
 A small Kotlin kiosk that loads `/player` in a full-screen WebView, keeps the screen awake, retries every 10 s when the
 network drops (showing the last menu it had meanwhile), reloads every 6 h, and relaunches after a power cut.
 
+**Install from the dashboard (easiest).** When Boardly runs on your own computer (`npm run dev`), the store page's
+**Connect a TV** dialog has *Install it from this computer*: type the TV's IP address and Boardly runs adb for you
+(connects, installs the APK below, lets it start after a power cut, and opens it pointed at this computer), then you type
+the code the TV shows. It finds adb on PATH, from winget, or in the Android SDK, and otherwise downloads Google's
+platform-tools into `.data/` once. Only franchise owners and admins see it, and it's off on a production server
+(`BOARDLY_LOCAL_TOOLS=1` turns it on). The TV needs Developer options → USB debugging on, and asks once to allow this
+computer.
+
 **Ready-built APK:** `android/dist/boardly-player.apk` (Android 9+ / Fire OS 7+; onn 4K / 4K Pro, Fire TV Stick 4K,
 4K Max, Lite). Install it on a TV with developer options and USB debugging on:
 

@@ -4,6 +4,7 @@ import { requireUser, getLocationFor, HttpError } from "@/lib/auth";
 import { q, q1 } from "@/lib/db";
 import { assignableMenus, menusFor, ONLINE_SECONDS } from "@/lib/queries";
 import { MenusTable } from "@/components/MenusTable";
+import { localToolsEnabled } from "@/lib/adb";
 import { AddLoginButton, AddScreenButton, ConnectTvButton, CreateMenuButton, EditLocationButton, RotateCode, ScreenRow } from "@/components/forms";
 import { TIMEZONES } from "@/lib/stores";
 import { Empty, PageHead, Section } from "@/components/page";
@@ -34,8 +35,9 @@ export default async function LocationPage({ params }: { params: Promise<{ id: s
       lockedLocationId={canManage ? undefined : loc.id} from={here} secondary={secondary} />
   );
   const redirectTo = u.role === "platform_admin" ? `/admin/orgs/${loc.org_id}` : "/admin/locations";
+  const canInstall = localToolsEnabled() && (u.role === "platform_admin" || u.role === "org_owner");
   const connectTv = (secondary?: boolean) => (
-    <ConnectTvButton locationId={loc.id} menus={menus} secondary={secondary}
+    <ConnectTvButton locationId={loc.id} menus={menus} secondary={secondary} canInstall={canInstall}
       screens={screens.map((x: any) => ({ id: x.id, name: x.name, claimed: !!x.claimed }))} />
   );
   const steps = [

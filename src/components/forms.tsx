@@ -23,13 +23,17 @@ function useAction() {
   return { busy, error, setError, run, router };
 }
 
-function Footer({ busy, onCancel, submit, extra }: { busy: boolean; onCancel: () => void; submit: string; extra?: React.ReactNode }) {
+function Footer({ busy, onCancel, submit, extra, disabled, busyText = "Saving…" }: {
+  busy: boolean; onCancel: () => void; submit: string; extra?: React.ReactNode;
+  /** can't submit yet (e.g. the form isn't filled in), without claiming to be saving */
+  disabled?: boolean; busyText?: string;
+}) {
   return (
     <>
       {extra}
       <span className="sp" />
       <button type="button" className="secondary" onClick={onCancel}>Cancel</button>
-      <button type="submit" className="primary" disabled={busy}>{busy ? "Saving…" : submit}</button>
+      <button type="submit" className="primary" disabled={busy || disabled}>{busy ? busyText : submit}</button>
     </>
   );
 }
@@ -354,8 +358,10 @@ export function ScreenRow({ screen, menus, online, others }: {
  * Connect a TV from the laptop: the TV shows a 6-character code (when it has no store code typed in);
  * type it here and choose which screen the TV is.
  */
-export function ConnectTvButton({ locationId, screens, menus, secondary }: {
+export function ConnectTvButton({ locationId, screens, menus, secondary, canInstall }: {
   locationId: string;
+  /** Boardly runs on this computer: offer to install the TV app over the network with adb */
+  canInstall?: boolean;
   screens: { id: string; name: string; claimed: boolean }[];
   menus: { id: string; name: string }[];
   secondary?: boolean;
@@ -368,14 +374,35 @@ export function ConnectTvButton({ locationId, screens, menus, secondary }: {
   const [name, setName] = useState("");
   const [menuId, setMenuId] = useState("");
   const [done, setDone] = useState("");
-  const show = () => { setCode(""); setScreenId(firstFree); setName(""); setMenuId(""); setDone(""); setError(""); setOpen(true); };
+  const [mode, setMode] = useState<"code" | "install">("code");
+  const [tvIp, setTvIp] = useState("");
+  const [installed, setInstalled] = useState("");
+  const show = () => { setCode(""); setScreenId(firstFree); setName(""); setMenuId(""); setDone(""); setError(""); setMode("code"); setInstalled(""); setOpen(true); };
   const close = () => setOpen(false);
   const clean = code.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 6);
   return (
     <>
       <button type="button" className={secondary ? "secondary" : "primary"} onClick={show}>Connect a TV</button>
       <Modal open={open} onClose={close} title="Connect a TV">
-        {done ? (
+        {mode === "install" && !done ? (
+          <form onSubmit={(e) => { e.preventDefault(); run(async () => {
+            await api("POST", "/api/tv-install", { address: tvIp });
+            setInstalled(tvIp); setMode("code");
+          }); }}>
+            <p className="dialog-lead">Boardly installs its app on the TV from this computer, sets it up and opens it. The TV and this computer must be on the same Wi-Fi.</p>
+            <Field label="TV's IP address">
+              <input value={tvIp} onChange={(e) => setTvIp(e.target.value)} required autoFocus inputMode="decimal" placeholder="192.168.1.30" autoComplete="off" />
+            </Field>
+            <ol className="install-help muted small">
+              <li>On the TV turn on <b>USB debugging</b>: Settings → Device Preferences (or System) → About → select <i>Build</i> 7 times, then Developer options → USB debugging.</li>
+              <li>Its IP address is under Settings → Network &amp; Internet → your Wi-Fi.</li>
+              <li>The first time, the TV asks “Allow USB debugging?”: tick <i>Always allow</i> and choose OK.</li>
+            </ol>
+            {busy && <p className="muted small">Installing… this can take up to a minute.</p>}
+            {error && <div className="err">{error}</div>}
+            <div className="dialog-foot inner"><Footer busy={busy} busyText="Installing…" onCancel={() => { setError(""); setMode("code"); }} submit={error ? "Try again" : "Install"} /></div>
+          </form>
+        ) : done ? (
           <div>
             <p className="dialog-lead">Connected. <b>{done}</b> starts showing its menu in a few seconds. You can rename it any time in the list.</p>
             <div className="dialog-foot inner"><button type="button" className="primary" onClick={close}>Done</button></div>
@@ -385,7 +412,10 @@ export function ConnectTvButton({ locationId, screens, menus, secondary }: {
             const r = await api("POST", `/api/locations/${locationId}/pair`, { code: clean, screenId, name, menuId: menuId || undefined });
             setDone(r.name);
           }); }}>
-            <p className="dialog-lead">Open the Boardly app on the TV. It shows a 6-character code; type it here.</p>
+            {installed
+              ? <p className="ok-note">Installed and opened on the TV at {installed}. It now shows a 6-character code; type it here.</p>
+              : <p className="dialog-lead">Open the Boardly app on the TV. It shows a 6-character code; type it here.
+                  {canInstall && <> App not on the TV yet? <button type="button" className="linkish" onClick={() => { setError(""); setMode("install"); }}>Install it from this computer</button></>}</p>}
             <Field label="Code on the TV">
               <input className="pair-input" value={clean.length > 3 ? `${clean.slice(0, 3)} ${clean.slice(3)}` : clean} onChange={(e) => setCode(e.target.value)}
                 required autoFocus autoComplete="off" spellCheck={false} placeholder="K7Q 4MD" aria-label="Code shown on the TV" />
@@ -408,7 +438,7 @@ export function ConnectTvButton({ locationId, screens, menus, secondary }: {
               </>
             )}
             {error && <div className="err">{error}</div>}
-            <div className="dialog-foot inner"><Footer busy={busy || clean.length !== 6} onCancel={close} submit="Connect" /></div>
+            <div className="dialog-foot inner"><Footer busy={busy} disabled={clean.length !== 6} busyText="Connecting…" onCancel={close} submit="Connect" /></div>
           </form>
         )}
       </Modal>
