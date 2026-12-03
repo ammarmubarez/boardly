@@ -3,7 +3,7 @@
  * Every create / edit action in the dashboard opens a Square-style dialog from a page-header button
  * instead of an inline form. Rows carry their own overflow (···) menu.
  */
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { api } from "@/lib/client";
 import { TEMPLATES } from "@/lib/design";
@@ -272,16 +272,29 @@ export function RotateCode({ locationId, code }: { locationId: string; code: str
 
 // ---------------------------------------------------------------- screens
 
-export function ScreenRow({ screen, menus, online }: {
-  screen: { id: string; name: string; menu_id: string | null; last_seen_at: string | null; claimed: boolean; menu_name: string | null };
+/** "onn. 4K Streaming Box" / "AFTKM" from the TV's user agent, so you can tell boxes apart. */
+function deviceName(info: any): string {
+  const ua: string = info?.ua ?? "";
+  return /;\s*([^;()]+?)\s+Build\//.exec(ua)?.[1]?.trim() ?? "";
+}
+
+export function ScreenRow({ screen, menus, online, others }: {
+  screen: { id: string; name: string; menu_id: string | null; last_seen_at: string | null; claimed: boolean; menu_name: string | null; device_info?: any };
   menus: { id: string; name: string }[];
   online: boolean;
+  /** the store's other screens, for "Make this TV a different screen" */
+  others: { id: string; name: string; claimed: boolean }[];
 }) {
   const { busy, error, run } = useAction();
   const [name, setName] = useState(screen.name);
   const [identified, setIdentified] = useState(false);
+  const [swapOpen, setSwapOpen] = useState(false);
+  const [swapWith, setSwapWith] = useState("");
+  useEffect(() => setName(screen.name), [screen.name]);
+  const device = screen.claimed ? deviceName(screen.device_info) : "";
   const status = !screen.claimed ? { cls: "wait", text: "Waiting for a TV" } : online ? { cls: "on", text: "Online" } : { cls: "off", text: "Offline" };
   const items = [
+    ...(screen.claimed && others.length > 0 ? [{ label: "Make this TV a different screen…", onClick: () => { setSwapWith(""); setSwapOpen(true); } }] : []),
     ...(screen.claimed ? [
       { label: identified ? "Identify sent ✓" : "Identify on TV", onClick: () => run(() => api("POST", `/api/screens/${screen.id}/identify`), () => { setIdentified(true); setTimeout(() => setIdentified(false), 8000); }) },
       { label: "Disconnect TV", onClick: () => { if (confirm(`Disconnect the TV from "${screen.name}"? The screen and its menu are kept; a new TV can take its place.`)) run(() => api("POST", `/api/screens/${screen.id}/disconnect`)); } },
@@ -295,7 +308,10 @@ export function ScreenRow({ screen, menus, online }: {
           onBlur={() => name.trim() && name !== screen.name && run(() => api("PATCH", `/api/screens/${screen.id}`, { name }))} />
         {error && <div className="err">{error}</div>}
       </td>
-      <td><span className={`pill ${status.cls}`}>{status.text}</span></td>
+      <td>
+        <span className={`pill ${status.cls}`}>{status.text}</span>
+        {device && <div className="muted small device">{device}</div>}
+      </td>
       <td>
         <select className="ghost" value={screen.menu_id ?? ""} disabled={busy} aria-label="Menu shown on this screen"
           onChange={(e) => run(() => api("PATCH", `/api/screens/${screen.id}`, { menuId: e.target.value || null }))}>
@@ -304,7 +320,26 @@ export function ScreenRow({ screen, menus, online }: {
         </select>
       </td>
       <td className="muted small">{screen.last_seen_at ? new Date(screen.last_seen_at).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) : "—"}</td>
-      <td className="right"><Kebab items={items} /></td>
+      <td className="right">
+        <Kebab items={items} />
+        <Modal open={swapOpen} onClose={() => setSwapOpen(false)} title="Make this TV a different screen">
+          <form onSubmit={(e) => { e.preventDefault(); if (swapWith) run(() => api("POST", `/api/screens/${screen.id}/swap`, { with: swapWith }), () => setSwapOpen(false)); }}>
+            <p className="dialog-lead">The TV that is “{screen.name}” now will show the screen you pick: its name and its menu.
+              If that screen has a TV too, the two TVs swap. Nothing needs to be done on the TVs; they change within 30 seconds.</p>
+            <div className="radio-list">
+              {others.map((o) => (
+                <label key={o.id} className="radio-row">
+                  <input type="radio" name={`swap-${screen.id}`} value={o.id} checked={swapWith === o.id} onChange={() => setSwapWith(o.id)} />
+                  <span>{o.name}</span>
+                  <span className="muted small">{o.claimed ? "has a TV — they swap" : "no TV yet"}</span>
+                </label>
+              ))}
+            </div>
+            {error && <div className="err">{error}</div>}
+            <div className="dialog-foot inner"><Footer busy={busy} onCancel={() => setSwapOpen(false)} submit="Switch screens" /></div>
+          </form>
+        </Modal>
+      </td>
     </tr>
   );
 }

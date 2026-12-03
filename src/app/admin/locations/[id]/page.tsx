@@ -18,10 +18,10 @@ export default async function LocationPage({ params }: { params: Promise<{ id: s
   const org = (await q1<{ name: string }>("select name from organizations where id = $1", [loc.org_id]))!;
   const menus = await assignableMenus(loc);
   const screens = await q<any>(
-    `select s.id, s.name, s.menu_id, s.last_seen_at, m.name as menu_name, (s.token_hash is not null) as claimed,
+    `select s.id, s.name, s.menu_id, s.last_seen_at, s.device_info, m.name as menu_name, (s.token_hash is not null) as claimed,
             (s.token_hash is not null and s.last_seen_at > now() - interval '${ONLINE_SECONDS} seconds') as online
        from screens s left join menus m on m.id = s.menu_id
-      where s.location_id = $1 order by s.created_at, s.name`, [loc.id]);
+      where s.location_id = $1 order by s.name, s.created_at`, [loc.id]);
   const managers = await q<{ email: string; name: string }>("select email, name from users where location_id = $1 and role = 'location_manager' order by email", [loc.id]);
   const online = screens.filter((s: any) => s.online).length;
   const claimed = screens.filter((s: any) => s.claimed).length;
@@ -88,7 +88,8 @@ export default async function LocationPage({ params }: { params: Promise<{ id: s
         ) : (
           <table className="tbl">
             <thead><tr><th>Screen</th><th>Status</th><th>Showing</th><th>Last seen</th><th className="right" /></tr></thead>
-            <tbody>{screens.map((s: any) => <ScreenRow key={s.id} screen={{ ...s, last_seen_at: s.last_seen_at && String(s.last_seen_at) }} menus={menus} online={!!s.online} />)}</tbody>
+            <tbody>{screens.map((s: any) => <ScreenRow key={s.id} screen={{ ...s, last_seen_at: s.last_seen_at && String(s.last_seen_at) }} menus={menus} online={!!s.online}
+              others={screens.filter((o: any) => o.id !== s.id).map((o: any) => ({ id: o.id, name: o.name, claimed: !!o.claimed }))} />)}</tbody>
           </table>
         )}
       </Section>

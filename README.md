@@ -38,6 +38,8 @@ A store has a *default menu*; any single screen can override it.
 4. On each TV, they open the Boardly app and type the code with the remote. If the store has unpaired screens, the TV asks **"Which screen is this?"** and the person picks one (or *Add as a new screen*). With no screens defined, the TV just appears as "Screen N".
 5. Assign a menu per screen (screens without one show the store default). Edits go live on the TVs within ~30 seconds.
 
+Everything after pairing is done from the dashboard, on the store's page: the **Showing** dropdown sets each TV's menu, and **Make this TV a different screen…** (in the row's ⋯ menu) gives a TV another screen's name and menu — if that screen has a TV too, the two swap. Nothing is touched on the TVs; they flash their new name and switch within 30 s. Rows also show the TV model (from its browser), e.g. *onn. 4K Streaming Box*.
+
 Each screen row has **Identify** (flashes the screen's name on that TV for ~45 s, so you can tell which is which), **Disconnect TV** (keeps the screen and its menu, so a replacement TV can claim it with the same code) and **Delete**. Deleting a screen disconnects its TV, which falls back to the code-entry screen.
 *Generate new code* invalidates the old code for new screens; connected screens keep working.
 

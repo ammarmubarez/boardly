@@ -480,3 +480,12 @@ ul.list li:last-child { border-bottom: 0; }
 .editor .drawer button.look { height: auto; line-height: normal; padding: 0; white-space: normal; border-radius: 10px; font-size: 13px; background: transparent; }
 .editor .drawer button.look:hover { background: transparent; }
 .panel label b.val { float: right; font-weight: 600; color: var(--ink); font-variant-numeric: tabular-nums; }
+
+/* "Make this TV a different screen" */
+.radio-list { display: flex; flex-direction: column; border: 1px solid var(--line, #e5e5e5); border-radius: 10px; margin: 4px 0 8px; }
+.radio-row { display: grid; grid-template-columns: auto 1fr auto; gap: 12px; align-items: center; padding: 12px 14px; cursor: pointer; font-weight: 500; }
+.radio-row + .radio-row { border-top: 1px solid var(--line, #e5e5e5); }
+.radio-row:hover { background: #fafafa; }
+.tbl .device { margin-top: 4px; }
+/* a dialog opened from inside a table cell must not inherit the cell's alignment / nowrap */
+.dialog { text-align: left; white-space: normal; }

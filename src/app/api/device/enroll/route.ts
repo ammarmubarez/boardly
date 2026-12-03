@@ -33,7 +33,7 @@ export const POST = route(async (req) => {
 
   if (!wanted) {
     const free = await q<{ id: string; name: string }>(
-      "select id, name from screens where location_id = $1 and token_hash is null order by created_at, name", [loc.id]);
+      "select id, name from screens where location_id = $1 and token_hash is null order by name, created_at", [loc.id]);
     if (free.length > 0) return json({ choose: free, locationName: loc.name });
   }
 
