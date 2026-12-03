@@ -31,9 +31,10 @@ async function shrink(file: File): Promise<{ data: string; preview: string }> {
  * The editor's AI tab. Sends the current board and the request to /api/ai/design, shows progress while
  * Claude works, and applies the result as one change (Undo takes it back; nothing is saved until Save).
  */
-export function Assistant({ menuId, service, canSetUp, getDesign, apply }: {
-  /** the AI service this franchise uses ("OpenAI", …), or null when none is set up */
-  menuId: string; service: string | null; canSetUp: boolean; getDesign: () => Design; apply: (d: Design) => void;
+export function Assistant({ menuId, service, setup, getDesign, apply }: {
+  /** the AI service this menu's key uses ("OpenAI", …), or null when none is set up */
+  menuId: string; service: string | null; getDesign: () => Design; apply: (d: Design) => void;
+  setup: { href: string | null; scope: string; store: boolean };
 }) {
   const [turns, setTurns] = useState<Turn[]>([]);
   const [input, setInput] = useState("");
@@ -51,9 +52,12 @@ export function Assistant({ menuId, service, canSetUp, getDesign, apply }: {
       <>
         <h3>AI assistant</h3>
         <p className="hint">The assistant designs and edits boards for you: recreate a menu from a photo, restyle it for your brand, add slides, change prices.</p>
-        <p className="hint">{canSetUp
-          ? <>It isn&apos;t switched on for this franchise yet. Add your Claude, OpenAI or Gemini key under <a href="/admin/ai">AI assistant</a> in the sidebar.</>
-          : <>It isn&apos;t switched on for this franchise yet — ask the franchise owner to add an AI key.</>}</p>
+        <p className="hint">{setup.store
+          ? <>It isn&apos;t set up for {setup.scope} yet. Each store uses its own Claude, OpenAI or Gemini key, so its usage is billed to that store.</>
+          : <>It isn&apos;t switched on for {setup.scope} yet.</>}{" "}
+          {setup.href
+            ? <a href={setup.href}>Add {setup.store ? `${setup.scope}'s` : "the franchise's"} AI key</a>
+            : <>Ask the franchise owner to add {setup.store ? "your store's" : "an"} AI key.</>}</p>
       </>
     );
   }

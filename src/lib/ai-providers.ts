@@ -12,7 +12,20 @@ export type Provider = "anthropic" | "openai" | "gemini";
 export const PROVIDERS: Provider[] = ["anthropic", "openai", "gemini"];
 export const PROVIDER_NAME: Record<Provider, string> = { anthropic: "Claude", openai: "OpenAI", gemini: "Gemini" };
 
-export interface AiConfig { provider: Provider; model: string; key: string; source: "franchise" | "server" }
+/** Whose key a request uses: one store's own key, the franchise's (franchise-wide work) or the server's default. */
+export type KeySource = "store" | "franchise" | "server";
+export interface Usage { calls: number; input: number; output: number }
+export interface AiConfig {
+  provider: Provider; model: string; key: string; source: KeySource; keyHint?: string;
+  /** counts every request sent with this config and the tokens it used (see recordUsage) */
+  usage?: Usage;
+}
+function track(cfg: AiConfig, input = 0, output = 0) {
+  const u = (cfg.usage ??= { calls: 0, input: 0, output: 0 });
+  u.calls++; u.input += Number(input) || 0; u.output += Number(output) || 0;
+}
+const claudeIn = (u: any) => (u?.input_tokens ?? 0) + (u?.cache_creation_input_tokens ?? 0) + (u?.cache_read_input_tokens ?? 0);
+const geminiOut = (m: any) => (m?.candidatesTokenCount ?? 0) + (m?.thoughtsTokenCount ?? 0);
 export interface ToolDef { name: string; description: string; parameters: Record<string, unknown> }
 export interface ToolCall { id: string; name: string; input: any }
 export interface ToolResult { id: string; name: string; content: string; isError?: boolean }
@@ -87,6 +100,7 @@ class ClaudeSession implements Session {
       let msg: Anthropic.Beta.BetaMessage;
       try {
         msg = await stream.finalMessage();
+        track(this.cfg, claudeIn(msg.usage), msg.usage?.output_tokens);
       } catch (e) {
         // a tool input that couldn't be parsed, or a dropped connection: re-issue the step; API errors propagate
         if (e instanceof Anthropic.APIError || retries++ >= 2) throw e;
@@ -112,6 +126,7 @@ async function claudeJson(cfg: AiConfig, system: string, user: string, schema: R
     output_config: { ...(modernClaude(cfg.model) ? { effort: EFFORT() } : {}), format: { type: "json_schema", schema } },
     system, messages: [{ role: "user", content: user }],
   });
+  track(cfg, claudeIn(msg.usage), msg.usage?.output_tokens);
   if (msg.stop_reason === "refusal") return null;
   return msg.content.flatMap((b) => (b.type === "text" ? [b.text] : [])).join("");
 }
@@ -137,6 +152,7 @@ class OpenAISession implements Session {
       method: "POST", headers: openaiHeaders(this.cfg),
       body: JSON.stringify({ model: this.cfg.model, messages: this.messages, tools: this.tools }),
     });
+    track(this.cfg, data?.usage?.prompt_tokens, data?.usage?.completion_tokens);
     const choice = data?.choices?.[0];
     const m = choice?.message;
     if (!m) throw new AiHttpError("openai", 502, "empty answer");
@@ -165,6 +181,7 @@ async function openaiJson(cfg: AiConfig, system: string, user: string, schema: R
       response_format: { type: "json_schema", json_schema: { name: "answer", strict: true, schema } },
     }),
   }, 120_000);
+  track(cfg, data?.usage?.prompt_tokens, data?.usage?.completion_tokens);
   const m = data?.choices?.[0]?.message;
   if (!m || m.refusal) return null;
   return m.content ?? null;
@@ -193,6 +210,7 @@ class GeminiSession implements Session {
       method: "POST", headers: geminiHeaders(this.cfg),
       body: JSON.stringify({ systemInstruction: { parts: [{ text: this.system }] }, contents: this.contents, tools: this.tools }),
     });
+    track(this.cfg, data?.usageMetadata?.promptTokenCount, geminiOut(data?.usageMetadata));
     const cand = data?.candidates?.[0];
     if (!cand) return { text: "", calls: [], stop: data?.promptFeedback?.blockReason ? "refusal" : "done" };
     if (GEMINI_BLOCKED.includes(cand.finishReason)) return { text: "", calls: [], stop: "refusal" };
@@ -228,6 +246,7 @@ async function geminiJson(cfg: AiConfig, system: string, user: string, schema: R
     if (!(e instanceof AiHttpError) || e.status !== 400) throw e;
     data = await ask({ responseMimeType: "application/json" }, `${system}\n\nAnswer with JSON only, matching this JSON Schema:\n${JSON.stringify(schema)}`);
   }
+  track(cfg, data?.usageMetadata?.promptTokenCount, geminiOut(data?.usageMetadata));
   const cand = data?.candidates?.[0];
   if (!cand || GEMINI_BLOCKED.includes(cand.finishReason)) return null;
   return (cand.content?.parts ?? []).filter((p: any) => typeof p.text === "string" && !p.thought).map((p: any) => p.text).join("");
@@ -296,14 +315,14 @@ export async function listModels(provider: Provider, key: string): Promise<Model
 /** A sentence for the person, from an error any provider raised. */
 export function aiErrorMessage(e: unknown, cfg?: Pick<AiConfig, "provider" | "source">): string {
   const name = cfg ? PROVIDER_NAME[cfg.provider] : "AI";
-  const where = cfg?.source === "franchise" ? "Check it under AI assistant in the sidebar." : "";
+  const where = cfg?.source === "store" ? "Check this store's key on its AI tab." : cfg?.source === "franchise" ? "Check it under AI assistant in the sidebar." : "";
   let status: number | undefined, detail = "";
   if (e instanceof Anthropic.APIError) { status = e.status; detail = (e.error as any)?.error?.message ?? ""; }
   else if (e instanceof AiHttpError) { status = e.status; detail = e.message; }
   else return "Something went wrong with the assistant. Try again.";
   if (status === 401 || status === 403) return `The ${name} key isn't valid or doesn't have access. ${where}`.trim();
   if (status === 429) return `${name} says this key is out of credit or busy right now. Check the account's billing, or try again in a minute.`;
-  if (status === 404) return `${name} doesn't know the model chosen for this franchise. ${where || "Check AI_MODEL."}`.trim();
+  if (status === 404) return `${name} doesn't know the model chosen for this key. ${where || "Check AI_MODEL."}`.trim();
   if (status === 400) return `${name} couldn't take that request${detail ? `: ${detail.slice(0, 200)}` : "."}`;
   if (!status) return `Couldn't reach ${name} (${detail || "network"}). Try again.`;
   return `${name} had a problem (${status}). Try again.`;

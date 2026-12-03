@@ -15,11 +15,13 @@ const INFO: Record<Provider, { name: string; by: string; keyUrl: string; keyPlac
 };
 
 /**
- * Choose the franchise's AI service, paste its key, check it (which also lists the models the key can use) and save.
- * The key is sent to the server once, checked with the provider and stored encrypted; afterwards only its last
- * 4 characters are shown.
+ * Choose the AI service for a franchise's franchise-wide work, or for one store, paste its key, check it (which also
+ * lists the models the key can use) and save. The key is sent to the server once, checked with the provider and
+ * stored encrypted; afterwards only its last 4 characters are shown.
  */
-export function AiSettings({ orgId, orgName, initial }: { orgId: string; orgName: string; initial: AiStatus }) {
+export function AiSettings({ orgId, storeId, name, heading = "Now", initial }: { orgId: string; storeId?: string; name: string; heading?: string; initial: AiStatus }) {
+  const orgName = name;
+  const target = { orgId, storeId: storeId ?? null };
   const [status, setStatus] = useState(initial);
   const own = status.own;
   const [provider, setProvider] = useState<Provider>(own?.provider ?? "anthropic");
@@ -39,7 +41,7 @@ export function AiSettings({ orgId, orgName, initial }: { orgId: string; orgName
   async function check() {
     setBusy("check"); setError(""); setNotice("");
     try {
-      const res = await fetch("/api/ai/models", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ orgId, provider, key: key.trim() || undefined }) });
+      const res = await fetch("/api/ai/models", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ...target, provider, key: key.trim() || undefined }) });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "Couldn't check the key");
       setModels(data.models);
@@ -55,10 +57,10 @@ export function AiSettings({ orgId, orgName, initial }: { orgId: string; orgName
   async function save() {
     setBusy("save"); setError(""); setNotice("");
     try {
-      const res = await fetch("/api/ai/settings", { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ orgId, provider, model, key: key.trim() || undefined }) });
+      const res = await fetch("/api/ai/settings", { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ ...target, provider, model, key: key.trim() || undefined }) });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "Couldn't save");
-      setStatus(data); setKey(""); setNotice(`Saved. ${orgName}'s assistant now uses ${INFO[provider].name} (${model}).`);
+      setStatus(data); setKey(""); setNotice(`Saved. ${storeId ? orgName : `${orgName}'s franchise-wide work`} now uses ${INFO[provider].name} (${model}).`);
     } catch (e: any) {
       setError(e.message);
     } finally {
@@ -70,7 +72,7 @@ export function AiSettings({ orgId, orgName, initial }: { orgId: string; orgName
     if (!confirm(`Remove ${orgName}'s AI key?`)) return;
     setBusy("remove"); setError(""); setNotice("");
     try {
-      const res = await fetch("/api/ai/settings", { method: "DELETE", headers: { "content-type": "application/json" }, body: JSON.stringify({ orgId }) });
+      const res = await fetch("/api/ai/settings", { method: "DELETE", headers: { "content-type": "application/json" }, body: JSON.stringify(target) });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "Couldn't remove it");
       setStatus(data); setModels(null); setModel(""); setNotice("Key removed.");
@@ -84,21 +86,25 @@ export function AiSettings({ orgId, orgName, initial }: { orgId: string; orgName
     <div className="ai-settings">
       <section className="sec">
         <div className="sec-head"><div>
-          <h2>Now</h2>
+          <h2>{heading}</h2>
           <p>{own
             ? own.readable
               ? <>Using <b>{INFO[own.provider].name}</b> · {own.model} with {orgName}&apos;s own key ending <b>{own.keyHint}</b>.</>
               : <>A key was saved but can&apos;t be read on this server any more (its APP_SECRET changed). Paste the key again.</>
             : status.server
               ? <>Using the server&apos;s built-in assistant ({status.server.name} · {status.server.model}). Add {orgName}&apos;s own key below to use your own account instead.</>
-              : <>Off. Add a key below to switch on the assistant in the menu editor and on the Prices page.</>}</p>
+              : storeId
+                ? <>Off. {orgName} has no AI key, so the assistant is off for its own menus and its Prices tab. It never borrows another store&apos;s or the franchise&apos;s key.</>
+                : <>Off. Add a key below to switch on the assistant for franchise-wide menus and Franchise prices.</>}</p>
         </div></div>
       </section>
 
       <section className="sec">
         <div className="sec-head"><div>
           <h2>{own ? "Change the AI service or key" : "Connect an AI service"}</h2>
-          <p>Every store of {orgName} uses this key. Usage is billed by the provider to that key&apos;s account.</p>
+          <p>{storeId
+            ? <>Only {orgName} uses this key: the menu editor for its own menus and its Prices tab. The provider bills that key&apos;s account, so create it in the account (or project) you bill {orgName} from.</>
+            : <>Used for franchise-wide menus and Franchise prices. Each store&apos;s own work uses that store&apos;s key. The provider bills this key&apos;s account.</>}</p>
         </div></div>
 
         <div className="choices-v ai-providers" role="radiogroup" aria-label="AI service">

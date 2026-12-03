@@ -109,3 +109,35 @@ create table if not exists ai_settings (
   key_hint    text not null,
   updated_at  timestamptz not null default now()
 );
+
+-- A store's own AI key. Work for one store (its own menus, its Prices tab) only ever uses that store's key, so each
+-- store's usage is billed to its own provider account; the franchise key above is for franchise-wide work.
+create table if not exists store_ai_settings (
+  location_id uuid primary key references locations(id) on delete cascade,
+  org_id      uuid not null references organizations(id) on delete cascade,
+  provider    text not null check (provider in ('anthropic','openai','gemini')),
+  model       text not null,
+  key_enc     text not null,
+  key_hint    text not null,
+  updated_at  timestamptz not null default now()
+);
+
+-- One row per request to the assistant: whose key paid for it and how many tokens it used.
+create table if not exists ai_usage (
+  id            uuid primary key default gen_random_uuid(),
+  org_id        uuid not null references organizations(id) on delete cascade,
+  location_id   uuid references locations(id) on delete set null,
+  store_name    text not null default '',
+  user_id       uuid references users(id) on delete set null,
+  key_source    text not null,           -- store | franchise | server
+  key_hint      text not null default '',
+  provider      text not null,
+  model         text not null,
+  feature       text not null,           -- design | prices
+  calls         int not null default 0,  -- requests sent to the provider
+  input_tokens  bigint not null default 0,
+  output_tokens bigint not null default 0,
+  created_at    timestamptz not null default now()
+);
+create index if not exists ai_usage_org_idx on ai_usage(org_id, created_at);
+create index if not exists ai_usage_store_idx on ai_usage(location_id, created_at);

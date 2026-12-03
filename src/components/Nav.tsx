@@ -15,11 +15,13 @@ export interface NavItem { href: string; label: string; icon: keyof typeof icons
 
 export function Nav({ items }: { items: NavItem[] }) {
   const path = usePathname();
+  const hits = (i: NavItem) => { const base = i.match ?? i.href; return base === "/admin" ? path === "/admin" : path === base || path.startsWith(base + "/"); };
+  // the most specific item wins, e.g. a store's AI tab lights "AI assistant", not "My store"
+  const current = items.filter(hits).sort((a, b) => (b.match ?? b.href).length - (a.match ?? a.href).length)[0];
   return (
     <nav className="nav-list">
       {items.map((i) => {
-        const base = i.match ?? i.href;
-        const active = base === "/admin" ? path === "/admin" : path === base || path.startsWith(base + "/");
+        const active = i === current;
         return (
           <Link key={i.href + i.label} href={i.href} className={`nav${active ? " active" : ""}`} aria-current={active ? "page" : undefined}>
             <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden>{icons[i.icon]}</svg>

@@ -10,26 +10,30 @@ import { hashPassword } from "./crypto";
  */
 export interface Db {
   query<T = any>(sql: string, params?: unknown[]): Promise<T[]>;
+  /** runs several statements (the schema) */
+  exec(sql: string): Promise<void>;
 }
 
-const g = globalThis as unknown as { __boardlyDb?: Promise<Db> };
+const g = globalThis as unknown as { __boardlyDb?: Promise<Db>; __boardlySchemaAt?: number };
+const SCHEMA = () => path.join(process.cwd(), "db", "schema.sql");
 
 async function create(): Promise<Db> {
   let db: Db;
-  const schema = fs.readFileSync(path.join(process.cwd(), "db", "schema.sql"), "utf8");
+  g.__boardlySchemaAt = schemaTime();
+  const schema = fs.readFileSync(SCHEMA(), "utf8");
 
   if (process.env.DATABASE_URL) {
     const { Pool } = await import("pg");
     const pool = new Pool({ connectionString: process.env.DATABASE_URL });
     await pool.query(schema);
-    db = { query: async (sql, params) => (await pool.query(sql, params as any[])).rows };
+    db = { query: async (sql, params) => (await pool.query(sql, params as any[])).rows, exec: async (sql) => { await pool.query(sql); } };
   } else {
     const { PGlite } = await import("@electric-sql/pglite");
     const dir = process.env.PGLITE_DIR || path.join(process.cwd(), ".data", "pg");
     fs.mkdirSync(dir, { recursive: true });
     const pg = new PGlite(dir);
     await pg.exec(schema);
-    db = { query: async (sql, params) => (await pg.query(sql, params as any[])).rows as any[] };
+    db = { query: async (sql, params) => (await pg.query(sql, params as any[])).rows as any[], exec: async (sql) => { await pg.exec(sql); } };
   }
 
   await bootstrapAdmin(db);
@@ -53,8 +57,16 @@ async function bootstrapAdmin(db: Db) {
   console.log(`[boardly] Created platform admin ${email}`);
 }
 
+const schemaTime = () => { try { return fs.statSync(SCHEMA()).mtimeMs; } catch { return 0; } };
+
 export function getDb(): Promise<Db> {
   if (!g.__boardlyDb) g.__boardlyDb = create();
+  else if (process.env.NODE_ENV !== "production" && schemaTime() !== g.__boardlySchemaAt) {
+    // dev: schema.sql changed (e.g. after a git pull) while the server kept running — apply it again (it's idempotent)
+    g.__boardlySchemaAt = schemaTime();
+    const prev = g.__boardlyDb;
+    g.__boardlyDb = prev.then(async (db) => { if (typeof db.exec === "function") await db.exec(fs.readFileSync(SCHEMA(), "utf8")); return db; });
+  }
   return g.__boardlyDb;
 }
 

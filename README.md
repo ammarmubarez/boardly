@@ -65,7 +65,7 @@ Set `DATABASE_URL` to use a hosted Postgres instead (see Deploy). New columns ar
 
 ```bash
 npm run typecheck
-npm run e2e        # 82 API checks against the running server (BASE=http://localhost:3000)
+npm run e2e        # 86 API checks against the running server (BASE=http://localhost:3000)
 ```
 
 ## Deploy
@@ -146,12 +146,24 @@ Prices are found inside the designs themselves (price tables, price lists, custo
 
 ## AI assistant
 
-Each franchise brings its own AI: **AI assistant** in the sidebar (franchise owners and platform admins) picks
-**Claude** (Anthropic), **OpenAI** or **Gemini** (Google), takes the API key, checks it with the provider, lists the
-models that key can use (best first) and saves it encrypted (`APP_SECRET`). Only the key's last 4 characters are ever
-shown again, store managers can't see or change it, and usage is billed by the provider to that key's account. Every
-store of the franchise uses it. A franchise without a key uses the server's default key if one is set, otherwise the
-assistant is off and says how to switch it on.
+Every store brings its own AI key, so each store's usage is billed to that store and never mixes with another's.
+A key is **Claude** (Anthropic), **OpenAI** or **Gemini** (Google): paste it, Boardly checks it with the provider,
+lists the models it can use (best first) and saves it encrypted (`APP_SECRET`). Only its last 4 characters are ever
+shown again.
+
+- **Store → AI** (franchise owners and platform admins) sets that store's key. Work for one store, meaning the editor on
+  the store's own menus and the store's Prices tab, uses only that key. A store without one has no assistant; it
+  never borrows another store's, the franchise's or the server's key. Create each store's key in the provider account
+  (or project, e.g. one OpenAI project per store) you bill that store from, and the provider's bill for that key is
+  the store's bill.
+- **AI assistant** in the sidebar lists every store with its key and this month's requests and tokens, and holds the
+  **franchise key** for franchise-wide work (franchise menus, Franchise prices). Without one, franchise-wide work uses
+  the server's default key if set.
+- **Store managers** use the assistant at their store but can't see or change its key; their **AI assistant** link
+  opens the store's AI tab, which says whether it's on and shows the store's usage.
+
+Every request is logged in `ai_usage` against the key that paid for it (store, provider, model, provider calls,
+input and output tokens), and shown month by month on the store's AI tab, to check the provider's bill against.
 
 The assistant works in two places:
 
@@ -207,7 +219,7 @@ best on a logo with a transparent background.
 
 ## What's tested
 
-- `npm run e2e`: 82 checks — login, franchise/store creation, code pairing, tenant isolation between franchises,
+- `npm run e2e`: 86 checks — login, franchise/store creation, code pairing, tenant isolation between franchises,
   store-manager limits, menu inheritance and per-screen override, optimistic-locking conflicts, uploads and HTTP Range,
   screen revocation, code rotation, per-store prices reaching only that store's TVs, price permissions, custom boards. Passes on both the dev server and the production build.
 - Browser walkthrough (Playwright): admin flows, editor drag/resize/undo/save, TV pairing with a wrong then right code,

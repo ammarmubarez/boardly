@@ -23,7 +23,8 @@ interface Props {
   back: { href: string; label: string };
   /** name of the AI service this franchise uses, or null when none is set up */
   ai: string | null;
-  canSetUpAi: boolean;
+  /** where to set up the AI key for this menu (null if this user can't), and whose key it is */
+  aiSetup: { href: string | null; scope: string; store: boolean };
 }
 
 /** The Looks drawer: every look shown on the slide being edited; clicking one restyles the whole menu. */
@@ -48,7 +49,7 @@ function Looks({ slide, onPick }: { slide: Slide; onPick: (l: Look) => void }) {
   );
 }
 
-export default function MenuEditor({ menu, scopeLabel, back, ai, canSetUpAi }: Props) {
+export default function MenuEditor({ menu, scopeLabel, back, ai, aiSetup }: Props) {
   const [design, setDesign] = useState<Design>(menu.design);
   const designRef = useRef(design);
   /** what's saved on the server, so undoing back to it counts as no change */
@@ -397,7 +398,7 @@ export default function MenuEditor({ menu, scopeLabel, back, ai, canSetUpAi }: P
       </div>
       <div className="drawer">
         {tab === "assistant" && (
-          <Assistant menuId={menu.id} service={ai} canSetUp={canSetUpAi} getDesign={() => designRef.current}
+          <Assistant menuId={menu.id} service={ai} setup={aiSetup} getDesign={() => designRef.current}
             apply={(d) => {
               change(() => d);
               setSelectedId(null); setEditingId(null);

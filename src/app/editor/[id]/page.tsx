@@ -34,14 +34,19 @@ export default async function EditorPage({ params, searchParams }: { params: Pro
     back = { href: `/admin/orgs/${menu.org_id}`, label: org?.name ?? "Franchise" };
   }
 
-  const ai = await aiFor(menu.org_id);
+  // a store's own menu uses that store's AI key; a franchise-wide menu the franchise's
+  const ai = await aiFor(menu.org_id, menu.location_id);
   return (
     <MenuEditor
       menu={{ id: menu.id, name: menu.name, version: menu.version, design: menu.design, orgId: menu.org_id }}
       scopeLabel={loc ? `${org?.name} · ${loc.name} only` : `${org?.name} · all stores`}
       back={back}
       ai={ai ? PROVIDER_NAME[ai.provider] : null}
-      canSetUpAi={canManageAi(u, menu.org_id)}
+      aiSetup={{
+        href: canManageAi(u, menu.org_id) ? (menu.location_id ? `/admin/locations/${menu.location_id}/ai` : `/admin/ai?org=${menu.org_id}`) : null,
+        scope: loc ? loc.name : org?.name ?? "this franchise",
+        store: !!loc,
+      }}
     />
   );
 }

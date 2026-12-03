@@ -148,6 +148,12 @@ check("owner sees the franchise's AI settings (no key yet)", ai.status === 200 &
 check("assistant answers 503 when the franchise has no key and the server has none", ai.data.server !== null || (await owner.req("POST", "/api/ai/prices", { orgId: org.id, instruction: "x" })).status === 503);
 check("store manager can't see or change the AI key", (await mgr.req("GET", `/api/ai/settings?orgId=${org.id}`)).status === 403
   && (await mgr.req("PUT", "/api/ai/settings", { orgId: org.id, provider: "openai", model: "x", key: "sk-aaaaaaaaaaaaaaaaaaaaaaaa" })).status === 403);
+const storeAi = await owner.req("GET", `/api/ai/settings?orgId=${org.id}&storeId=${locB.id}`);
+check("a store without its own key has no assistant, never the franchise's or the server's", storeAi.status === 200 && storeAi.data.own === null && storeAi.data.server === null);
+const storeAsk = await mgr.req("POST", "/api/ai/prices", { orgId: org.id, storeId: locB.id, instruction: "raise lattes" });
+check("store's Prices assistant says the store needs its own key", storeAsk.status === 503 && storeAsk.data.error.includes("Airport T2"));
+check("store manager can't see their store's AI key", (await mgr.req("GET", `/api/ai/settings?orgId=${org.id}&storeId=${locB.id}`)).status === 403);
+check("a key can't be set for a store outside the franchise", (await owner.req("PUT", "/api/ai/settings", { orgId: org.id, storeId: "00000000-0000-0000-0000-000000000000", provider: "openai", model: "x", key: "sk-aaaaaaaaaaaaaaaaaaaaaaaa" })).status === 404);
 check("AI settings refuse an unknown provider", (await owner.req("PUT", "/api/ai/settings", { orgId: org.id, provider: "other", model: "x" })).status === 400);
 check("AI settings refuse something that isn't a key", (await owner.req("PUT", "/api/ai/settings", { orgId: org.id, provider: "openai", model: "gpt-5", key: "short" })).status === 400);
 check("checking models needs a key", (await owner.req("POST", "/api/ai/models", { orgId: org.id, provider: "gemini" })).status === 400);

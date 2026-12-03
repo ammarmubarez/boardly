@@ -1,10 +1,11 @@
 import Link from "next/link";
 
-/** Overview | Prices tabs under a store's page head. */
-export function StoreTabs({ id, on }: { id: string; on: "overview" | "prices" }) {
+/** Overview | Prices | AI tabs under a store's page head. */
+export function StoreTabs({ id, on }: { id: string; on: "overview" | "prices" | "ai" }) {
   const tabs = [
     { key: "overview", label: "Overview", href: `/admin/locations/${id}` },
     { key: "prices", label: "Prices", href: `/admin/locations/${id}/prices` },
+    { key: "ai", label: "AI", href: `/admin/locations/${id}/ai` },
   ];
   return (
     <nav className="tabs" aria-label="Store">

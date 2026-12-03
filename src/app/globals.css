@@ -448,6 +448,9 @@ ul.list li:last-child { border-bottom: 0; }
 
 /* ---------- AI assistant settings ---------- */
 .ai-settings { max-width: 720px; }
+.ai-state { margin: 0; line-height: 1.6; max-width: 720px; }
+.row-link { color: inherit; text-decoration: none; }
+.row-link:hover b { text-decoration: underline; }
 .ai-settings .ai-providers { margin-bottom: 16px; }
 .btnrow-inline { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 14px; }
 .btnrow-inline .model-pick { min-width: 260px; padding-top: 4px; padding-bottom: 4px; }

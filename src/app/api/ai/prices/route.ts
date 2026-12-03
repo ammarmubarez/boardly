@@ -2,9 +2,9 @@ import { route, body, json } from "@/lib/api";
 import { apiUser, HttpError } from "@/lib/auth";
 import { priceBook, type PriceBook } from "@/lib/queries";
 import { runPriceAgent, type PriceChange } from "@/lib/ai";
-import { aiFor } from "@/lib/ai-config";
+import { aiFor, recordUsage } from "@/lib/ai-config";
 import { aiErrorMessage } from "@/lib/ai-providers";
-import { NO_AI } from "@/lib/ai-access";
+import { noAi } from "@/lib/ai-access";
 
 export const maxDuration = 120;
 
@@ -33,8 +33,9 @@ export const POST = route(async (req) => {
   const b = await body(req);
   const book = await priceBook(u, String(b.orgId ?? ""), typeof b.storeId === "string" && b.storeId ? b.storeId : null);
   if (!book) throw new HttpError(404, "Not found");
-  const cfg = await aiFor(book.org.id);
-  if (!cfg) throw new HttpError(503, NO_AI);
+  // a store's Prices tab uses only that store's key, so its usage is billed to it
+  const cfg = await aiFor(book.org.id, book.store?.id);
+  if (!cfg) throw new HttpError(503, noAi(book.store?.name));
   const instruction = typeof b.instruction === "string" ? b.instruction.trim().slice(0, 2000) : "";
   if (!instruction) throw new HttpError(400, "Say what to change");
 
@@ -47,6 +48,8 @@ export const POST = route(async (req) => {
   } catch (e) {
     console.error("[ai/prices]", e);
     throw new HttpError(502, aiErrorMessage(e, cfg));
+  } finally {
+    await recordUsage(cfg, { orgId: book.org.id, storeId: book.store?.id, userId: u.id, feature: "prices" });
   }
   const stores = new Set(book.stores.map((s) => s.id));
   const changes = (result.changes ?? []).filter((c) => {

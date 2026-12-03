@@ -34,7 +34,7 @@ export default async function StorePricesPage({ params }: { params: Promise<{ id
       {!book.menus.some((m) => m.entries.length) ? (
         <Empty icon="menu" title="No prices yet" text="Add a price table or price list to a menu and its prices show up here." />
       ) : (
-        <PriceBoard book={book} ai={!!(await aiFor(book.org.id))} franchiseHref={franchiseHref} />
+        <PriceBoard book={book} ai={!!(await aiFor(book.org.id, loc.id))} franchiseHref={franchiseHref} />
       )}
     </>
   );
