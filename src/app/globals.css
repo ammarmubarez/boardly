@@ -434,6 +434,9 @@ ul.list li:last-child { border-bottom: 0; }
 .ai-msg.assistant { align-self: flex-start; background: var(--soft); border-bottom-left-radius: 4px; }
 .ai-msg.err { background: var(--bad-bg); color: var(--bad); }
 .ai-msg img { display: block; max-width: 100%; border-radius: 8px; margin-bottom: 6px; }
+.sync { padding-bottom: 14px; margin-bottom: 14px; border-bottom: 1px solid var(--line); }
+.sync-row { display: flex; gap: 8px; align-items: center; }
+.sync-row select { flex: 1; min-width: 0; }
 .ai-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
 .ai-head h3 { margin-bottom: 8px; }
 .ai-retry { margin-top: 8px; }

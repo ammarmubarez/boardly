@@ -6,7 +6,7 @@ import { SlideView } from "@/components/SlideView";
 import { Slideshow } from "@/components/Slideshow";
 import { EditableMenu, EditableTable, EditableText } from "@/components/InlineEdit";
 import { Assistant } from "./Assistant";
-import { LOOKS, applyLook, applyLookToSlide, currentLook, type Look } from "@/lib/looks";
+import { LOOKS, applyLook, applyLookToSlide, currentLook, syncStyle, type Look } from "@/lib/looks";
 
 type Handle = "move" | "n" | "s" | "e" | "w" | "ne" | "nw" | "se" | "sw";
 const HANDLES: { h: Handle; x: number; y: number; cursor: string }[] = [
@@ -25,6 +25,48 @@ interface Props {
   ai: string | null;
   /** where to set up the AI key for this menu (null if this user can't), and whose key it is */
   aiSetup: { href: string | null; scope: string; store: boolean };
+}
+
+/**
+ * "Match another menu": copies another menu's style (background, sparkles, table type and colours, title letters,
+ * divider lines, shines) onto this one, e.g. screen 2 dressed like screen 1. One undoable change; Save keeps it.
+ */
+function SyncStyle({ menuId, orgId, onSync }: { menuId: string; orgId: string; onSync: (source: Design, name: string) => void }) {
+  const [menus, setMenus] = useState<{ id: string; name: string }[] | null>(null);
+  const [from, setFrom] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  useEffect(() => {
+    fetch("/api/menus").then((r) => r.json()).then((all: { id: string; name: string; org_id: string }[]) => {
+      const others = all.filter((m) => m.org_id === orgId && m.id !== menuId);
+      setMenus(others);
+      // a "Screen 2" board suggests "Screen 1" to match
+      setFrom((f) => f || (others.find((m) => /screen\s*1\b|\btv\s*1\b|drink/i.test(m.name)) ?? others[0])?.id || "");
+    }).catch(() => setMenus([]));
+  }, [menuId, orgId]);
+  async function sync() {
+    setBusy(true); setError("");
+    try {
+      const r = await fetch(`/api/menus/${from}`);
+      const m = await r.json();
+      if (!r.ok) throw new Error(m.error || "Couldn't open that menu");
+      onSync(m.design, m.name);
+    } catch (e: any) { setError(e.message); } finally { setBusy(false); }
+  }
+  if (menus && !menus.length) return null;
+  return (
+    <div className="sync">
+      <h3>Match another menu</h3>
+      <p className="hint">Copy another menu&apos;s style onto this one: background, sparkles, fonts and colours, title letters, divider lines and shines. Layout, photos and prices stay.</p>
+      <div className="sync-row">
+        <select value={from} onChange={(e) => setFrom(e.target.value)} aria-label="Menu to copy the style from" disabled={!menus}>
+          {(menus ?? []).map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
+        </select>
+        <button className="primary sm" onClick={sync} disabled={!from || busy}>{busy ? "Syncing…" : "Sync style"}</button>
+      </div>
+      {error && <p className="hint err-text">{error}</p>}
+    </div>
+  );
 }
 
 /** The Looks drawer: every look shown on the slide being edited; clicking one restyles the whole menu. */
@@ -380,6 +422,7 @@ export default function MenuEditor({ menu, scopeLabel, back, ai, aiSetup }: Prop
           <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="m15 14 5-5-5-5" /><path d="M20 9H10a6 6 0 0 0 0 12h3" /></svg>
         </button>
         <span className="sep" />
+        <button className="secondary" onClick={() => setTab("looks")} title="Copy another menu's style (colours, fonts, shines) onto this one">Sync style</button>
         <button className="secondary" onClick={() => setPreview(true)}>
           <svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor" aria-hidden><path d="M7 4v16l13-8z" /></svg>
           Preview
@@ -407,12 +450,16 @@ export default function MenuEditor({ menu, scopeLabel, back, ai, aiSetup }: Prop
               flash("Assistant's changes applied — Undo to take them back");
             }} />
         </div>
-        {tab === "looks" && (
+        {tab === "looks" && (<>
+          <SyncStyle menuId={menu.id} orgId={menu.orgId} onSync={(source, from) => {
+            change((d) => syncStyle(d, source));
+            flash(`Style synced from “${from}” — Undo to go back, Save to keep it`);
+          }} />
           <Looks slide={slide} onPick={(l) => {
             change((d) => applyLook(d, l));
             flash(`“${l.name}” applied to every slide — Undo to go back`);
           }} />
-        )}
+        </>)}
         {tab === "elements" && (
           <>
             <h3>Text</h3>

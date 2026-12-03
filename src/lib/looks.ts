@@ -87,3 +87,91 @@ export const applyLook = (d: Design, l: Look): Design => ({ ...d, slides: d.slid
 
 /** The look a slide is wearing, if it matches one. */
 export const currentLook = (s: Slide) => LOOKS.find((l) => l.background === s.background && (l.effect?.color ?? "") === (s.effect?.color ?? ""));
+
+// ---------------------------------------------------------------- matching another menu's style
+
+type TableStyle = Pick<Extract<El, { type: "table" }>, "fontFamily" | "titleColor" | "titleGlow" | "headerColor" | "color" | "priceColor" | "uppercase">
+  & { titleBg?: string; titleLetters?: "outline" | "engraved" };
+
+/** The table style most of a board's rows wear (a board can have one odd section, e.g. Mokafé's peach seasonal drinks). */
+function mainTableStyle(d: Design): TableStyle | null {
+  const count = new Map<string, { style: TableStyle; rows: number }>();
+  for (const s of d.slides) for (const e of s.elements) {
+    if (e.type !== "table") continue;
+    const style: TableStyle = { fontFamily: e.fontFamily, titleColor: e.titleColor, titleGlow: e.titleGlow, headerColor: e.headerColor,
+      color: e.color, priceColor: e.priceColor, uppercase: e.uppercase, titleBg: e.titleBg ?? "", ...(e.titleLetters ? { titleLetters: e.titleLetters } : {}) };
+    const k = JSON.stringify(style);
+    const c = count.get(k) ?? { style, rows: 0 };
+    c.rows += e.rows.length + 1;
+    count.set(k, c);
+  }
+  return [...count.values()].sort((a, b) => b.rows - a.rows)[0]?.style ?? null;
+}
+
+const isLogoish = (e: El) => e.type === "image" && e.y < 260 && e.w / e.h > 1.8;
+const ratio = (e: El) => e.w / Math.max(1, e.h);
+
+/**
+ * `target` dressed in `source`'s style: slide background and moving backdrop, price tables' and lists' type and
+ * colours (title letters, badges), text colours and type, divider lines, and shines (on a logo, on headings). Layout,
+ * sizes, words, photos, custom HTML boards and every price stay as they are.
+ */
+export function syncStyle(target: Design, source: Design): Design {
+  const all = source.slides.flatMap((s) => s.elements);
+  const table = mainTableStyle(source);
+  const list = all.find((e): e is Extract<El, { type: "menu" }> => e.type === "menu");
+  const texts = all.filter((e): e is Extract<El, { type: "text" }> => e.type === "text");
+  const big = texts.find((t) => t.fontSize >= 60), small = texts.find((t) => t.fontSize < 60);
+  const rule = all.find((e): e is Extract<El, { type: "shape" }> => e.type === "shape" && (e.w <= 8 || e.h <= 8));
+  const shinyImages = all.filter((e): e is Extract<El, { type: "image" }> => e.type === "image" && !!e.shine);
+  const shinyText = texts.filter((t) => t.shine);
+
+  const imageShine = (e: Extract<El, { type: "image" }>) => {
+    // the same picture first (the logo uploaded once, used on both boards); else a logo-shaped picture near the top
+    const same = shinyImages.find((s) => s.assetId === e.assetId);
+    if (same) return same.shine;
+    if (!isLogoish(e)) return undefined;
+    return shinyImages.find((s) => isLogoish(s) && Math.abs(ratio(s) - ratio(e)) / ratio(s) < 0.35)?.shine;
+  };
+  const sourceHasLogo = all.some((e) => e.type === "image" && isLogoish(e));
+
+  const restyle = (e: El): El => {
+    switch (e.type) {
+      case "table": {
+        if (!table) return e;
+        const { titleLetters: _l, titleBg: _b, ...rest } = e;
+        return { ...rest, ...table, ...(table.titleBg ? { titleBg: table.titleBg } : {}) } as El;
+      }
+      case "menu":
+        if (list) return { ...e, fontFamily: list.fontFamily, titleColor: list.titleColor, color: list.color, priceColor: list.priceColor };
+        return table ? { ...e, fontFamily: table.fontFamily, titleColor: table.titleColor, color: table.color, priceColor: table.priceColor } : e;
+      case "text": {
+        const like = e.fontSize >= 60 ? big ?? small : small ?? big;
+        const shine = shinyText.find((t) => t.text.trim() === e.text.trim())?.shine ?? (e.fontSize >= 60 ? big?.shine : undefined);
+        const { shine: _s, ...rest } = e;
+        const color = like?.color ?? (table ? (e.fontSize >= 60 ? table.titleColor : table.color) : e.color);
+        return { ...rest, color, ...(like ? { fontFamily: like.fontFamily } : table ? { fontFamily: table.fontFamily } : {}),
+          ...(shine ? { shine: { ...shine } } : {}) };
+      }
+      case "shape":
+        return rule && (e.w <= 8 || e.h <= 8) ? { ...e, fill: rule.fill, opacity: rule.opacity } : e;
+      case "image": {
+        const shine = imageShine(e);
+        if (shine) return { ...e, shine: { ...shine } };
+        // a logo loses its shine only when the other board has a logo without one
+        if (e.shine && isLogoish(e) && sourceHasLogo) { const { shine: _s, ...rest } = e; return rest; }
+        return e;
+      }
+      default:
+        return e;
+    }
+  };
+  return {
+    ...target,
+    slides: target.slides.map((s, i) => {
+      const from = source.slides[Math.min(i, source.slides.length - 1)];
+      const { effect: _e, ...rest } = s;
+      return { ...rest, background: from.background, ...(from.effect ? { effect: { ...from.effect } } : {}), elements: s.elements.map(restyle) };
+    }),
+  };
+}

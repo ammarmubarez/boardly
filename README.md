@@ -223,6 +223,12 @@ Tables have three settings for matching a printed menu: *Title letters* (solid, 
 letters with fine diagonal lines), *Row height* and *Note size*. The fonts (Glacial Indifference, League Spartan,
 both SIL Open Font License) are served from `public/fonts/`.
 
+**Sync style** (editor toolbar, or the top of *Looks*) dresses the menu being edited like another menu of the
+franchise, e.g. screen 2 like screen 1: background and sparkles, the price tables' font, colours and title letters
+(the style most of that menu's rows wear), text colours, divider lines, and shines (a logo's shine goes to the same
+logo, or to the logo-shaped picture near the top). Layout, sizes, photos, custom boards and prices stay. It is one
+change: Undo takes it back, Save keeps it.
+
 **Looks** (editor → *Looks*) are one-click colour schemes for a whole menu, each shown on the board being edited:
 the Mokafé looks tried while designing its board (sign green with and without sparkles, deep forest, near-black green
 with sign badges or sage titles, navy with green badges, the original navy) and starting points for other brands
