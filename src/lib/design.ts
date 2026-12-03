@@ -22,6 +22,13 @@ interface Base {
   h: number;
 }
 
+/**
+ * A highlight that sweeps across the element every `seconds` (modelled on the ThobeWear logo sheen):
+ * a colour band masked to the artwork (images) or to the letters (text). Plays on the TVs and in the editor.
+ */
+export interface Shine { color: string; seconds: number }
+export const DEFAULT_SHINE: Shine = { color: "#8dbf45", seconds: 6 };
+
 export interface TextEl extends Base {
   type: "text";
   text: string;
@@ -30,6 +37,7 @@ export interface TextEl extends Base {
   fontFamily: string;
   color: string;
   align: "left" | "center" | "right";
+  shine?: Shine;
 }
 export interface ShapeEl extends Base {
   type: "shape";
@@ -42,6 +50,7 @@ export interface ImageEl extends Base {
   assetId: string;
   fit: "cover" | "contain";
   radius: number;
+  shine?: Shine;
 }
 export interface VideoEl extends Base {
   type: "video";

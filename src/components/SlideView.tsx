@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
-import { CANVAS_H, CANVAS_W, tableMetrics, type El, type MenuEl, type Slide, type TableEl } from "@/lib/design";
+import { CANVAS_H, CANVAS_W, tableMetrics, type El, type MenuEl, type Shine, type Slide, type TableEl } from "@/lib/design";
 
 const useIsoLayoutEffect = typeof window !== "undefined" ? useLayoutEffect : useEffect;
 
@@ -88,6 +88,9 @@ function TableBlock({ el }: { el: TableEl }) {
 
 export const assetUrl = (id: string) => `/api/assets/${id}`;
 
+const shineVars = (sh: Shine, base?: string) =>
+  ({ "--shine": sh.color, "--shine-base": base, "--shine-s": `${Math.max(1, sh.seconds || 6)}s` }) as CSSProperties;
+
 function MenuBlock({ el }: { el: MenuEl }) {
   return (
     <div style={{ width: "100%", height: "100%", overflow: "hidden", fontFamily: el.fontFamily, color: el.color }}>
@@ -123,17 +126,28 @@ export function ElementContent({ el, playVideo = true }: { el: El; playVideo?: b
             fontSize: el.fontSize, fontWeight: el.fontWeight, fontFamily: el.fontFamily, color: el.color, textAlign: el.align,
           }}
         >
-          {el.text}
+          {el.shine ? <span className="bd-shine-text" style={shineVars(el.shine, el.color)}>{el.text}</span> : el.text}
         </div>
       );
     case "shape":
       return <div style={{ width: "100%", height: "100%", background: el.fill, borderRadius: el.radius, opacity: el.opacity }} />;
-    case "image":
-      return (
+    case "image": {
+      const src = assetUrl(el.assetId);
+      const img = (
         // eslint-disable-next-line @next/next/no-img-element
-        <img src={assetUrl(el.assetId)} alt="" draggable={false}
+        <img src={src} alt="" draggable={false}
           style={{ width: "100%", height: "100%", objectFit: el.fit, borderRadius: el.radius, display: "block" }} />
       );
+      if (!el.shine) return img;
+      // the band is masked by the image itself, so only the artwork's own pixels light up
+      const mask = `url("${src}") center / ${el.fit} no-repeat`;
+      return (
+        <div style={{ position: "relative", width: "100%", height: "100%" }}>
+          {img}
+          <div className="bd-shine" style={{ ...shineVars(el.shine), WebkitMask: mask, mask }} />
+        </div>
+      );
+    }
     case "video":
       return playVideo ? (
         <video src={assetUrl(el.assetId)} autoPlay muted loop playsInline style={{ width: "100%", height: "100%", objectFit: el.fit, display: "block" }} />

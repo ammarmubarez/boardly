@@ -1,7 +1,7 @@
 "use client";
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { CANVAS_H, CANVAS_W, FONTS, blankSlide, tableHeight, uid, type Design, type El, type MenuEl, type Slide, type TableEl, type TextEl } from "@/lib/design";
+import { CANVAS_H, CANVAS_W, DEFAULT_SHINE, FONTS, blankSlide, tableHeight, uid, type Design, type El, type ImageEl, type MenuEl, type Slide, type TableEl, type TextEl } from "@/lib/design";
 import { SlideView } from "@/components/SlideView";
 import { Slideshow } from "@/components/Slideshow";
 import { EditableMenu, EditableTable, EditableText } from "@/components/InlineEdit";
@@ -544,6 +544,10 @@ function FloatingBar({ el, scale, editing, patch, onEdit, onDone, onDuplicate, o
       {(el.type === "image" || el.type === "video") && (
         <button className="wide" onClick={() => patch({ x: 0, y: 0, w: CANVAS_W, h: CANVAS_H, fit: "cover" }, "fill")}>Fill slide</button>
       )}
+      {(el.type === "image" || el.type === "text") && (
+        <button className={`wide${el.shine ? " on" : ""}`} title="A highlight sweeps across every few seconds"
+          onClick={() => patch({ shine: el.shine ? undefined : { ...DEFAULT_SHINE } })}>✦ Shine</button>
+      )}
       <span className="sepv" />
       <button onClick={onFront} title="Bring to front" aria-label="Bring to front">⇪</button>
       <button onClick={onDuplicate} title="Duplicate (Ctrl+D)" aria-label="Duplicate">⧉</button>
@@ -596,6 +600,7 @@ function ElementPanel({ el, patch, onDelete, onDuplicate, onFront, onBack, onRep
             {el.type === "image" && <Num label="Corner radius" value={el.radius} min={0} onChange={(n) => patch({ radius: n })} />}
           </div>
           <div className="btnrow"><button onClick={() => patch({ x: 0, y: 0, w: CANVAS_W, h: CANVAS_H, fit: "cover" }, "fill")}>Fill whole slide</button></div>
+          {el.type === "image" && <ShineProps el={el} patch={patch} hint="Works best on a logo with a transparent background." />}
           <p className="hint">To swap the file, upload a new one and delete this.</p>
           <button onClick={onReplace}>⬆ Upload another</button>
         </>
@@ -640,6 +645,26 @@ function TextProps({ el, patch }: { el: TextEl; patch: (p: Record<string, unknow
             <option value="left">Left</option><option value="center">Center</option><option value="right">Right</option>
           </select></div>
       </div>
+      <ShineProps el={el} patch={patch} />
+    </>
+  );
+}
+
+/** On/off + colour + rhythm for the sweeping highlight. */
+function ShineProps({ el, patch, hint }: { el: TextEl | ImageEl; patch: (p: Record<string, unknown>) => void; hint?: string }) {
+  const sh = el.shine;
+  return (
+    <>
+      <h3>Shine</h3>
+      <label className="check"><input type="checkbox" checked={!!sh} onChange={(e) => patch({ shine: e.target.checked ? { ...DEFAULT_SHINE } : undefined })} />
+        A highlight sweeps across it every few seconds</label>
+      {sh && (
+        <div className="two">
+          <div><label>Shine color</label><input type="color" value={sh.color} onChange={(e) => patch({ shine: { ...sh, color: e.target.value } })} /></div>
+          <Num label="Every (seconds)" value={sh.seconds} min={2} onChange={(n) => patch({ shine: { ...sh, seconds: Math.max(2, Math.min(60, n)) } })} />
+        </div>
+      )}
+      {sh && hint && <p className="hint">{hint}</p>}
     </>
   );
 }

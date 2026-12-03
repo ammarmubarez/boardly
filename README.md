@@ -121,6 +121,15 @@ running, `npm run seed:mokafe` creates the franchise, a store, uploads the image
 (`src/lib/mokafe.ts`) and prints the store code to type on the TV. It works against any deployment
 (`BASE=... ADMIN_EMAIL=... ADMIN_PASSWORD=...`) and refuses to run twice.
 
+Branding: Mokafé's signature green is the logo's `#38570a`. Category titles use a brighter tint of it (`#8dbf45`) with
+a deep-green glow so they read on the dark board, and the logo has a **shine**: a green band sweeps across it every
+6 seconds, the same effect as the ThobeWear logo. To apply this to Mokafé menus created before, run
+`npm run mokafe:green` (safe to run again).
+
+**Shine** is available on any image or text in the editor: select it and click *✦ Shine* in the floating toolbar, or
+use the Shine section in the right panel to pick the colour and how often it sweeps. On images it lights up only the
+artwork's own pixels, so it works best on a logo with a transparent background.
+
 ## What's tested
 
 - `npm run e2e`: 39 checks — login, franchise/store creation, code pairing, tenant isolation between franchises,

@@ -7,8 +7,13 @@ import { tableMetrics, uid, type Design, type El, type ImageEl, type ShapeEl, ty
  */
 const FONT = "Helvetica, Arial, sans-serif";
 const BG = "#060c18";
-const TITLE = "#6f93e6";
-const GLOW = "#2f4fd0";
+// Mokafé's signature green is the logo's #38570a. That olive is too dark to read on the navy board, so
+// category titles use a brighter tint of the same hue, with the deep brand green as their glow.
+export const MOKAFE_GREEN = "#38570a";
+export const TITLE = "#8dbf45";
+export const GLOW = "#4f7d14";
+/** Logo sheen (ThobeWear-style): a green band sweeps across the wordmark every 6 s. */
+export const LOGO_SHINE = { color: "#7fb83a", seconds: 6 };
 const TEXT = "#e0e8f8";
 const RULE = "#c4cad5";
 
@@ -47,7 +52,7 @@ function table(s: Spec): TableEl {
 
 const rows = (list: [string, ...string[]][]): TableRow[] => list.map(([name, ...prices]) => ({ name, prices }));
 const rule = (x: number, y: number, h: number): ShapeEl => ({ id: uid(), type: "shape", x, y, w: 2, h, fill: RULE, radius: 0, opacity: 0.9 });
-const image = (assetId: string, x: number, y: number, w: number, h: number): ImageEl => ({ id: uid(), type: "image", x, y, w, h, assetId, fit: "contain", radius: 0 });
+const image = (assetId: string, x: number, y: number, w: number, h: number, extra: Partial<ImageEl> = {}): ImageEl => ({ id: uid(), type: "image", x, y, w, h, assetId, fit: "contain", radius: 0, ...extra });
 
 // price columns
 const SIZE_2: TableColumn[] = [{ label: "12 oz" }, { label: "16 oz" }];
@@ -66,7 +71,7 @@ export function mokafeDesign(assets: { logo: string; cups: string; refresher: st
   const right = { x: 1265, w: 582, colWidth: 70, columns: COLD_2 };
 
   const elements: El[] = [
-    image(assets.logo, 80, 30, 380, 122),
+    image(assets.logo, 80, 30, 380, 122, { shine: { ...LOGO_SHINE } }),
 
     // ---- left column
     table({ ...left, title: "Hot Beverages", columns: SIZE_2, headerY: 224, firstRowY: 264, rows: rows([

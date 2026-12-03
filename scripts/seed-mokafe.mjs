@@ -32,7 +32,7 @@ async function call(method, url, body) {
 
 await call("POST", "/api/auth/login", ADMIN);
 
-const existing = (await call("GET", "/api/orgs")).find((o) => o.slug === "mokafe-coffee-house");
+const existing = (await call("GET", "/api/orgs")).find((o) => o.name === "Mokafé Coffee House" || o.slug === "mokafe-coffee-house");
 if (existing) {
   console.error(`"${ORG_NAME}" already exists (${BASE}/admin/orgs/${existing.id}). Edit its menu in the editor, or delete the franchise first to re-seed.`);
   process.exit(1);
