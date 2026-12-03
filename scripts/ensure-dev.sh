@@ -4,8 +4,13 @@
 # server hot-reloads, so once it's running each change shows up by itself.
 cd "$(dirname "$0")/.." || exit 0
 PORT="${PORT:-3000}"
+# Install packages added since the last install (e.g. after a git pull). If a server is already running on the old
+# packages it is restarted, because Next keeps reporting "Module not found" until it is.
+if [ ! -f node_modules/.package-lock.json ] || [ package-lock.json -nt node_modules/.package-lock.json ]; then
+  npm install --no-audit --no-fund --silent >/dev/null 2>&1
+  pkill -f "next dev -p $PORT" 2>/dev/null && sleep 1
+fi
 if curl -s -o /dev/null --max-time 2 "http://localhost:$PORT/login"; then exit 0; fi
-[ -d node_modules ] || npm install --silent >/dev/null 2>&1
 nohup npx next dev -p "$PORT" >/tmp/boardly-dev.log 2>&1 &
 disown
 for _ in $(seq 1 30); do
