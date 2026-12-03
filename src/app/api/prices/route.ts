@@ -4,12 +4,13 @@ import { apiUser, getLocationFor, getMenuFor, HttpError } from "@/lib/auth";
 import { applyPrices, extractPrices } from "@/lib/prices";
 import { priceBook } from "@/lib/queries";
 
-/** GET /api/prices?org=<id> — the price book for one franchise (see priceBook). */
+/** GET /api/prices?org=<id>[&store=<id>] — one store's prices, or the franchise's prices (see priceBook). */
 export const GET = route(async (req) => {
   const u = await apiUser();
-  const org = new URL(req.url).searchParams.get("org") || u.org_id;
-  const book = org && (await priceBook(u, org));
-  if (!book) throw new HttpError(404, "Franchise not found");
+  const sp = new URL(req.url).searchParams;
+  const org = sp.get("org") || u.org_id;
+  const book = org && (await priceBook(u, org, sp.get("store")));
+  if (!book) throw new HttpError(404, "Not found");
   return json(book);
 });
 

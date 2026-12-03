@@ -7,6 +7,7 @@ import { MenusTable } from "@/components/MenusTable";
 import { AddLoginButton, AddScreenButton, CreateMenuButton, EditLocationButton, RotateCode, ScreenRow } from "@/components/forms";
 import { TIMEZONES } from "@/lib/stores";
 import { Empty, PageHead, Section } from "@/components/page";
+import { StoreTabs } from "@/components/StoreTabs";
 
 export default async function LocationPage({ params }: { params: Promise<{ id: string }> }) {
   const u = await requireUser();
@@ -60,6 +61,7 @@ export default async function LocationPage({ params }: { params: Promise<{ id: s
           <AddScreenButton locationId={loc.id} menus={menus} />
         </>}
       />
+      <StoreTabs id={loc.id} on="overview" />
 
       {stepsDone < steps.length && (
         <section className="setup" aria-label="Store setup">

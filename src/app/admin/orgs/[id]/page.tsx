@@ -45,7 +45,7 @@ export default async function OrgPage({ params }: { params: Promise<{ id: string
       </Section>
 
       <Section title="Menus" sub="Franchise-wide menus can go on any store's screens. You can edit any of them on the owner's behalf."
-        aside={menus.length > 0 && createMenu}>
+        aside={<><Link className="link" href={`/admin/prices?org=${org.id}`}>Franchise prices</Link>{menus.length > 0 && createMenu}</>}>
         <MenusTable rows={menus} from={here} canDelete={() => true} emptyAction={createMenu} />
       </Section>
 

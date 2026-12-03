@@ -65,7 +65,7 @@ Set `DATABASE_URL` to use a hosted Postgres instead (see Deploy). New columns ar
 
 ```bash
 npm run typecheck
-npm run e2e        # 78 API checks against the running server (BASE=http://localhost:3000)
+npm run e2e        # 82 API checks against the running server (BASE=http://localhost:3000)
 ```
 
 ## Deploy
@@ -116,7 +116,7 @@ and TV always agree; names that are too wide for their column are squeezed to fi
 **Custom boards (HTML)** (`+ Custom board`) are for anything the blocks above can't do: any layout, type, gradients,
 SVG, CSS animation. The markup is drawn in a locked-down frame on the TV (no scripts, nothing loaded from other sites
 except Google Fonts). Prices are never typed into the markup: each is a slot (`{{price:p1}}`) listed in the right
-panel, so a custom board's prices still show on the Prices page and can differ per store. `{{asset:ID}}` is the URL of
+panel, so a custom board's prices still show on the Prices pages and can differ per store. `{{asset:ID}}` is the URL of
 an uploaded image.
 
 **TVs draw text sharp.** The player lays each slide out at the screen's real size (CSS `zoom`) rather than shrinking a
@@ -124,12 +124,22 @@ an uploaded image.
 
 ## Prices across stores
 
-**Prices** in the sidebar lists every price on every menu of a franchise: one row per item and size, one column for
-the menu's price, and one column per store for franchise-wide menus. An empty store cell means "same as the menu";
-typing a price there gives that store its own price, which only that store's TVs show (TVs pick it up within a
-minute). Search narrows the list, and *Change shown prices by* adds an amount or a percentage to everything shown, for
-the menu price or one store. Nothing is saved until *Save prices*. Store managers see their own store and can set only
-their store's prices on franchise-wide menus.
+Prices live with the store they're charged at, so the page stays the same size however many stores a franchise has.
+
+- **Store → Prices** (a tab on every store) shows what that store's TVs charge, one row per item and size. Menus on
+  the store's TVs come first; other franchise menus sit folded underneath, so a price can be set before a TV starts
+  showing one. On a franchise-wide menu an empty cell means "the franchise price" (shown in grey beside it); typing a
+  price gives this store its own, which only its TVs show (within a minute), and clearing it goes back to the
+  franchise price. Menus made just for this store have one plain price column. Store managers see only this page,
+  for their own store.
+- **Franchise prices** (owners and admins: *Franchise prices* on Home, on the franchise page, and linked from every
+  store's Prices tab) sets the price every store charges unless it has its own. In place of a column per store,
+  *Stores with their own price* names the stores that differ (a few by name, then "and N more"), each a link to that
+  store's Prices tab.
+
+On both, search narrows the list, *Change all prices by* adds an amount or a percentage to everything shown (at this
+store, or for every store), and nothing is saved until *Save prices*. The AI assistant on each page works within it:
+asked from a store it only changes that store's prices, asked from Franchise prices only the franchise price.
 
 Prices are found inside the designs themselves (price tables, price lists, custom-board slots) and keyed by
 `category|item|size` (`src/lib/prices.ts`), so there is no second copy of the menu to keep in sync.
@@ -149,7 +159,7 @@ The assistant works in two places:
   menu to have it rebuilt as an editable board, or have it design a custom board. It edits the menu with tools
   (add/update/delete elements, slides, prices: `src/lib/ai-tools.ts`) and streams its progress; the result lands as
   one change that **Undo** takes back, and nothing reaches the TVs until **Save**.
-- **Prices → Ask the assistant.** "Raise every latte 25¢ at Dearborn", "+5% on iced drinks". The answer appears as
+- **Prices → Ask the assistant** (a store's Prices tab, or Franchise prices). "Raise every latte 25¢ here", "+5% on iced drinks". The answer appears as
   highlighted, unsaved edits to review, then *Save prices*.
 
 Keys stay on the server. `src/lib/ai.ts` holds the instructions and tools; `src/lib/ai-providers.ts` speaks each
@@ -197,7 +207,7 @@ best on a logo with a transparent background.
 
 ## What's tested
 
-- `npm run e2e`: 78 checks — login, franchise/store creation, code pairing, tenant isolation between franchises,
+- `npm run e2e`: 82 checks — login, franchise/store creation, code pairing, tenant isolation between franchises,
   store-manager limits, menu inheritance and per-screen override, optimistic-locking conflicts, uploads and HTTP Range,
   screen revocation, code rotation, per-store prices reaching only that store's TVs, price permissions, custom boards. Passes on both the dev server and the production build.
 - Browser walkthrough (Playwright): admin flows, editor drag/resize/undo/save, TV pairing with a wrong then right code,

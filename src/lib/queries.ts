@@ -110,6 +110,9 @@ export async function storeFormOrgs(u: User, orgId?: string): Promise<StoreFormO
 
 export interface PriceBook {
   org: { id: string; name: string };
+  /** set when this is one store's prices; null for the franchise's prices (every store at once) */
+  store: { id: string; name: string } | null;
+  /** the stores whose own prices are included: just `store`, or every store of the franchise */
   stores: { id: string; name: string }[];
   menus: PriceBookMenu[];
 }
@@ -117,43 +120,61 @@ export interface PriceBookMenu {
   id: string;
   name: string;
   version: number;
-  /** null = franchise-wide (every store shows it; stores can have their own prices) */
+  /** null = franchise-wide (every store can show it; stores can have their own prices) */
   storeId: string | null;
   storeName: string | null;
   /** the signed-in user may change the menu's own prices (franchise price, or the price of a store-only menu) */
   canEditBase: boolean;
+  /** one store's prices: the menu is on one of that store's TVs (or is its default menu) */
+  onTv: boolean;
   entries: PriceEntry[];
   /** storeId -> key -> that store's own price */
   overrides: Record<string, Record<string, string>>;
 }
 
-/** Everything the Prices page shows for one franchise, limited to what this user may see. */
-export async function priceBook(u: User, orgId: string): Promise<PriceBook | null> {
+/**
+ * Prices for one store (`storeId`): that store's own menus plus the franchise-wide menus, with that store's own
+ * prices. Or, without `storeId`, the franchise's prices: franchise-wide menus with every store's own prices
+ * (for owners and platform admins). Null when the user may not see it.
+ */
+export async function priceBook(u: User, orgId: string, storeId?: string | null): Promise<PriceBook | null> {
   if (u.role !== "platform_admin" && u.org_id !== orgId) return null;
   const org = await q1<{ id: string; name: string }>("select id, name from organizations where id = $1", [orgId]);
   if (!org) return null;
-  const mine = u.role === "location_manager" ? u.location_id : null;
-  const stores = await q<{ id: string; name: string }>(
-    `select id, name from locations where org_id = $1 ${mine ? "and id = $2" : ""} order by name`, mine ? [orgId, mine] : [orgId]);
+  let store: { id: string; name: string; default_menu_id: string | null } | null = null;
+  if (storeId) {
+    if (u.role === "location_manager" && u.location_id !== storeId) return null;
+    store = await q1("select id, name, default_menu_id from locations where id = $1 and org_id = $2", [storeId, orgId]);
+    if (!store) return null;
+  } else if (u.role === "location_manager") {
+    return null; // a store manager sees their own store's prices only
+  }
+  const stores = store ? [{ id: store.id, name: store.name }]
+    : await q<{ id: string; name: string }>("select id, name from locations where org_id = $1 order by name", [orgId]);
   const menus = await q<any>(
     `select m.id, m.name, m.version, m.design, m.location_id, l.name as store_name
        from menus m left join locations l on l.id = m.location_id
-      where m.org_id = $1 ${mine ? "and (m.location_id is null or m.location_id = $2)" : ""}
-      order by m.location_id nulls first, l.name, m.name`, mine ? [orgId, mine] : [orgId]);
+      where m.org_id = $1 and ${store ? "(m.location_id is null or m.location_id = $2)" : "m.location_id is null"}
+      order by m.location_id nulls last, m.name`, store ? [orgId, store.id] : [orgId]);
   const ov = await q<{ location_id: string; menu_id: string; key: string; price: string }>(
     `select o.location_id, o.menu_id, o.key, o.price from price_overrides o join menus m on m.id = o.menu_id
-      where m.org_id = $1 ${mine ? "and o.location_id = $2" : ""}`, mine ? [orgId, mine] : [orgId]);
-  return {
-    org,
-    stores,
-    menus: menus.map((m) => {
-      const overrides: Record<string, Record<string, string>> = {};
-      for (const o of ov) if (o.menu_id === m.id) (overrides[o.location_id] ??= {})[o.key] = o.price;
-      return {
-        id: m.id, name: m.name, version: m.version, storeId: m.location_id, storeName: m.store_name,
-        canEditBase: u.role !== "location_manager" || m.location_id === u.location_id,
-        entries: extractPrices(m.design), overrides,
-      };
-    }),
-  };
+      where m.org_id = $1 ${store ? "and o.location_id = $2" : ""}`, store ? [orgId, store.id] : [orgId]);
+  const onTv = new Set<string>();
+  if (store) {
+    if (store.default_menu_id) onTv.add(store.default_menu_id);
+    for (const r of await q<{ menu_id: string }>("select menu_id from screens where location_id = $1 and menu_id is not null", [store.id])) onTv.add(r.menu_id);
+  }
+  const list = menus.map((m): PriceBookMenu => {
+    const overrides: Record<string, Record<string, string>> = {};
+    for (const o of ov) if (o.menu_id === m.id) (overrides[o.location_id] ??= {})[o.key] = o.price;
+    return {
+      id: m.id, name: m.name, version: m.version, storeId: m.location_id, storeName: m.store_name,
+      canEditBase: u.role !== "location_manager" || m.location_id === u.location_id,
+      onTv: !!store && (onTv.has(m.id) || m.location_id === store.id),
+      entries: extractPrices(m.design), overrides,
+    };
+  });
+  // one store: what's on its TVs first
+  if (store) list.sort((a, b) => Number(b.onTv) - Number(a.onTv));
+  return { org, store: store && { id: store.id, name: store.name }, stores, menus: list };
 }

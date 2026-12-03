@@ -67,7 +67,7 @@ export default async function Overview() {
           )}
         </Section>
       ) : (
-        <Section title="Stores">
+        <Section title="Stores" sub="Open a store to change what its TVs charge." aside={<Link className="link" href="/admin/prices">Franchise prices</Link>}>
           <LocationsTable rows={locations} showOrg={false} search={false} emptyAction={<CreateLocationButton orgs={formOrgs} secondary />} />
         </Section>
       )}

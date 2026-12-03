@@ -10,7 +10,7 @@ export const maxDuration = 120;
 
 /** The price book as compact text for the model: ids, names, and "key = price [Store: own price]". */
 function bookText(book: PriceBook): string {
-  const lines = [`Brand: ${book.org.name}`, "Stores:", ...book.stores.map((s) => `  ${s.id}  ${s.name}`)];
+  const lines = [`Brand: ${book.org.name}`, book.store ? "Store:" : "Stores:", ...book.stores.map((s) => `  ${s.id}  ${s.name}`)];
   const storeName = new Map(book.stores.map((s) => [s.id, s.name]));
   for (const m of book.menus) {
     lines.push("", `Menu ${m.id}  "${m.name}"  ${m.storeId ? `(only at ${m.storeName}, store ${m.storeId})` : "(franchise-wide)"}${m.canEditBase ? "" : " (read-only menu price)"}`);
@@ -23,14 +23,16 @@ function bookText(book: PriceBook): string {
 }
 
 /**
- * POST /api/ai/prices — { orgId, instruction } -> { summary, changes } for the Prices page to show as unsaved
- * edits. Changes the user isn't allowed to make, or that name unknown items, are dropped here.
+ * POST /api/ai/prices — { orgId, storeId?, instruction } -> { summary, changes } for a Prices page to show as unsaved
+ * edits. With storeId, only that store's prices change (its own price on franchise menus, the menu price on its own
+ * menus); without, only franchise prices. Changes outside that, that the user isn't allowed to make, or that name
+ * unknown items, are dropped here.
  */
 export const POST = route(async (req) => {
   const u = await apiUser();
   const b = await body(req);
-  const book = await priceBook(u, String(b.orgId ?? ""));
-  if (!book) throw new HttpError(404, "Franchise not found");
+  const book = await priceBook(u, String(b.orgId ?? ""), typeof b.storeId === "string" && b.storeId ? b.storeId : null);
+  if (!book) throw new HttpError(404, "Not found");
   const cfg = await aiFor(book.org.id);
   if (!cfg) throw new HttpError(503, NO_AI);
   const instruction = typeof b.instruction === "string" ? b.instruction.trim().slice(0, 2000) : "";
@@ -38,7 +40,10 @@ export const POST = route(async (req) => {
 
   let result: { summary: string; changes: PriceChange[] };
   try {
-    result = await runPriceAgent(cfg, { book: bookText(book), instruction });
+    const scope = book.store
+      ? `(You are on ${book.store.name}'s prices page: change only prices at this store — storeId "${book.store.id}" on franchise-wide menus, storeId "" on menus that belong only to this store.)`
+      : `(You are on the franchise prices page: change only franchise prices, storeId "", which every store without its own price shows.)`;
+    result = await runPriceAgent(cfg, { book: bookText(book), instruction: `${instruction}\n\n${scope}` });
   } catch (e) {
     console.error("[ai/prices]", e);
     throw new HttpError(502, aiErrorMessage(e, cfg));
@@ -47,8 +52,11 @@ export const POST = route(async (req) => {
   const changes = (result.changes ?? []).filter((c) => {
     const m = book.menus.find((x) => x.id === c.menuId);
     if (!m || !m.entries.some((e) => e.key === c.key) || typeof c.price !== "string") return false;
-    if (!c.storeId) return m.canEditBase && !!c.price.trim();
-    return !m.storeId && stores.has(c.storeId);
+    if (book.store) {
+      // one store: its own price on franchise menus; the menu price on its own menus
+      return m.storeId ? !c.storeId && m.canEditBase && !!c.price.trim() : c.storeId === book.store.id;
+    }
+    return !c.storeId && m.canEditBase && !!c.price.trim();
   });
   return json({ summary: result.summary, changes });
 });

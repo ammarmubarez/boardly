@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { redirect } from "next/navigation";
 import { requireUser } from "@/lib/auth";
 import { q } from "@/lib/db";
 import { priceBook } from "@/lib/queries";
@@ -6,8 +7,10 @@ import { aiFor } from "@/lib/ai-config";
 import { PageHead, Empty } from "@/components/page";
 import { OrgPicker, PriceBoard } from "@/components/PriceBoard";
 
-export default async function PricesPage({ searchParams }: { searchParams: Promise<{ org?: string }> }) {
+/** Franchise prices: the price every store charges unless it sets its own. One store's prices live on that store. */
+export default async function FranchisePricesPage({ searchParams }: { searchParams: Promise<{ org?: string }> }) {
   const u = await requireUser();
+  if (u.role === "location_manager") redirect(`/admin/locations/${u.location_id}/prices`);
   const orgs = u.role === "platform_admin"
     ? await q<{ id: string; name: string }>("select id, name from organizations order by name")
     : [];
@@ -21,12 +24,18 @@ export default async function PricesPage({ searchParams }: { searchParams: Promi
   ) : <OrgPicker orgs={orgs} current={orgId!} />);
   return (
     <>
-      <PageHead title="Prices" sub={book ? `Every price on ${book.org.name}'s menus, store by store` : undefined} actions={orgs.length > 5 ? switcher : undefined} />
+      <PageHead
+        crumb={u.role === "platform_admin" && book
+          ? <><Link href="/admin">Home</Link><i>/</i><Link href={`/admin/orgs/${book.org.id}`}>{book.org.name}</Link><i>/</i><span>Prices</span></>
+          : <><Link href="/admin">Home</Link><i>/</i><span>Franchise prices</span></>}
+        title="Franchise prices"
+        sub={book ? `What every ${book.org.name} store charges, unless a store sets its own` : undefined}
+        actions={orgs.length > 5 ? switcher : undefined} />
       {orgs.length <= 5 && switcher}
       {!book ? (
         <Empty title="No franchise yet" text="Create a franchise and a menu, and its prices show up here." />
       ) : !book.menus.some((m) => m.entries.length) ? (
-        <Empty title="No prices yet" text="Add a price table or price list to a menu and its prices show up here, ready to change for every store at once." />
+        <Empty icon="menu" title="No franchise prices yet" text="Add a price table or price list to a franchise menu and its prices show up here, ready to change for every store at once. Menus made for one store are priced on that store's Prices tab." />
       ) : (
         <PriceBoard book={book} ai={!!(await aiFor(book.org.id))} />
       )}
