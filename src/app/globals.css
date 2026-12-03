@@ -167,6 +167,7 @@ select.ghost { background-color: transparent; }
 .tbl th:first-child, .tbl td:first-child { padding-left: 8px; }
 .tbl td { padding: 11px 12px; border-bottom: 1px solid var(--line); vertical-align: middle; font-size: 13.5px; }
 .tbl tbody tr:hover td { background: #fafafa; }
+.tbl tr.clickable { cursor: pointer; }
 .tbl .rowlink { font-weight: 600; text-decoration: none; }
 .tbl .rowlink:hover { text-decoration: underline; }
 .tbl .withthumb { display: inline-flex; align-items: center; gap: 12px; }

@@ -81,7 +81,7 @@ export default async function LocationPage({ params }: { params: Promise<{ id: s
         </section>
       )}
 
-      <Section title="Screens" sub={screens.length === 0 ? undefined : `${claimed} TV${claimed === 1 ? "" : "s"} connected · ${online} online`}>
+      <Section title="Screens" sub={screens.length === 0 ? undefined : `${claimed} TV${claimed === 1 ? "" : "s"} connected · ${online} online · Choose what each TV shows under “Showing”. TVs update within 30 seconds.`}>
         {screens.length === 0 ? (
           <Empty icon="screen" title="No screens yet" text="Add a screen for each TV, or just connect a TV with the store code and it shows up here."
             action={<AddScreenButton locationId={loc.id} menus={menus} secondary />} />
