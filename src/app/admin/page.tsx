@@ -2,7 +2,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { requireUser } from "@/lib/auth";
 import { q } from "@/lib/db";
-import { listLocations, listMenus } from "@/lib/queries";
+import { listLocations, listMenus, storeFormOrgs } from "@/lib/queries";
 import { CreateLocationButton, CreateOrgButton } from "@/components/forms";
 import { LocationsTable } from "@/components/LocationsTable";
 import { Empty, PageHead, Section, Tile, Tiles } from "@/components/page";
@@ -16,6 +16,7 @@ export default async function Overview() {
   const screens = locations.reduce((a, l) => a + l.screens, 0);
   const online = locations.reduce((a, l) => a + l.online, 0);
   const admin = u.role === "platform_admin";
+  const formOrgs = await storeFormOrgs(u);
 
   const orgs = admin
     ? await q<{ id: string; name: string; stores: number; screens: number; online: number; owners: string | null }>(
@@ -35,7 +36,7 @@ export default async function Overview() {
     <>
       <PageHead title={admin ? greeting : `${greeting}${u.name ? `, ${u.name.split(" ")[0]}` : ""}`}
         sub={admin ? "Every franchise and store on Boardly." : "Here's how your stores are doing."}
-        actions={admin ? <CreateOrgButton /> : <CreateLocationButton />} />
+        actions={admin ? <><CreateLocationButton orgs={formOrgs} secondary /><CreateOrgButton /></> : <CreateLocationButton orgs={formOrgs} />} />
 
       <Tiles>
         {admin && <Tile label="Franchises" value={orgs.length} />}
@@ -67,7 +68,7 @@ export default async function Overview() {
         </Section>
       ) : (
         <Section title="Stores">
-          <LocationsTable rows={locations} showOrg={false} search={false} emptyAction={<CreateLocationButton />} />
+          <LocationsTable rows={locations} showOrg={false} search={false} emptyAction={<CreateLocationButton orgs={formOrgs} secondary />} />
         </Section>
       )}
     </>

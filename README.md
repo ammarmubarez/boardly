@@ -27,11 +27,12 @@ on Fire TV Sticks / onn devices. You keep a central database of every franchise,
 | **Store manager** | their one store | edit their store's menus, manage their screens |
 
 A menu is either **franchise-wide** (owner designs once, any store can show it) or **store-only**.
+Menus are managed on each store's page and on the franchise page (there is no separate Menus page).
 A store has a *default menu*; any single screen can override it.
 
 ## How a store gets connected
 
-1. You create the franchise (and owner login) in **Overview → Add a franchise**, then add its stores.
+1. You create the franchise (and owner login) with **Home → Create franchise**. Then click **Add store** (on Home, Stores or the franchise page). One dialog takes the store's name, address, phone and time zone, and which menu its TVs show: a franchise-wide menu, a copy of another location's menu, a new menu from a template, or "later". **Save & add another** keeps the dialog open for brands with many locations. A new store page shows a setup checklist until it has details, a menu, a screen and a connected TV.
 2. Each store has an **8-digit code** (Store page → *Store code*). Give it to the store.
 3. Optionally define the store's **screens** ahead of time (Store page → *Add a screen*, e.g. "TV 1 – Drinks", "TV 2 – Food"), each with its own menu.
 4. On each TV, they open the Boardly app and type the code with the remote. If the store has unpaired screens, the TV asks **"Which screen is this?"** and the person picks one (or *Add as a new screen*). With no screens defined, the TV just appears as "Screen N".
@@ -48,11 +49,22 @@ npm run dev        # http://localhost:3000
 ```
 
 Dev uses an embedded Postgres (PGlite) stored in `.data/`, and a seeded admin: `admin@boardly.local` / `admin1234`
-(only outside production). Open `/player` in another browser tab to act as a TV.
+(only outside production). All data lives in that database, in these tables (see `db/schema.sql`):
+
+| Table | Holds |
+|---|---|
+| `organizations` | franchises / brands |
+| `locations` | stores: name, address, city, state, ZIP, phone, time zone, 8-digit code, default menu |
+| `screens` | each TV: name, its menu, the device's login token (stored hashed), device info, last seen |
+| `menus` | menu designs (franchise-wide or store-only) |
+| `users`, `sessions` | dashboard logins and their sign-in sessions |
+| `assets` | uploaded images and videos |
+
+Set `DATABASE_URL` to use a hosted Postgres instead (see Deploy). New columns are added automatically at startup, so restart the server after pulling. Open `/player` in another browser tab to act as a TV.
 
 ```bash
 npm run typecheck
-npm run e2e        # 39 API checks against the running server (BASE=http://localhost:3000)
+npm run e2e        # 59 API checks against the running server (BASE=http://localhost:3000)
 ```
 
 ## Deploy

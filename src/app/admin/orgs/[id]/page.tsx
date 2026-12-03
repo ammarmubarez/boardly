@@ -2,7 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { requireUser } from "@/lib/auth";
 import { q, q1 } from "@/lib/db";
-import { listLocations, menusFor } from "@/lib/queries";
+import { listLocations, menusFor, storeFormOrgs } from "@/lib/queries";
 import { MenusTable } from "@/components/MenusTable";
 import { LocationsTable } from "@/components/LocationsTable";
 import { AddLoginButton, CreateLocationButton, CreateMenuButton, OrgActions } from "@/components/forms";
@@ -19,6 +19,7 @@ export default async function OrgPage({ params }: { params: Promise<{ id: string
   const locations = await listLocations(u, id);
   const owners = await q<{ id: string; email: string; name: string }>("select id, email, name from users where org_id = $1 and role = 'org_owner' order by email", [id]);
   const menus = await menusFor(id);
+  const formOrgs = await storeFormOrgs(u, id);
   const here = `/admin/orgs/${id}`;
   const createMenu = <CreateMenuButton orgId={org.id} orgName={org.name} locations={locations.map((l) => ({ id: l.id, name: l.name }))} from={here} secondary />;
   const screens = locations.reduce((a, l) => a + l.screens, 0);
@@ -30,7 +31,7 @@ export default async function OrgPage({ params }: { params: Promise<{ id: string
         crumb={<><Link href="/admin">Home</Link><i>/</i><span>{org.name}</span></>}
         title={org.name}
         sub={`Customer since ${new Date(org.created_at).toLocaleDateString("en-US", { month: "long", year: "numeric" })}`}
-        actions={<><OrgActions org={org} /><CreateLocationButton orgId={org.id} /></>}
+        actions={<><OrgActions org={org} /><CreateLocationButton orgs={formOrgs} /></>}
       />
       <Tiles>
         <Tile label="Stores" value={locations.length} />
@@ -40,7 +41,7 @@ export default async function OrgPage({ params }: { params: Promise<{ id: string
       </Tiles>
 
       <Section title="Stores">
-        <LocationsTable rows={locations} showOrg={false} search={locations.length > 6} emptyAction={<CreateLocationButton orgId={org.id} />} />
+        <LocationsTable rows={locations} showOrg={false} search={locations.length > 6} emptyAction={<CreateLocationButton orgs={formOrgs} secondary />} />
       </Section>
 
       <Section title="Menus" sub="Franchise-wide menus can go on any store's screens. You can edit any of them on the owner's behalf."

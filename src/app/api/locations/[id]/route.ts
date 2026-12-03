@@ -17,7 +17,7 @@ export const PATCH = route<Ctx>(async (req, { params }) => {
   }
   const updated = (
     await q<any>(
-      `update locations set name=$2, address=$3, city=$4, state=$5, timezone=$6, default_menu_id=$7 where id=$1 returning *`,
+      `update locations set name=$2, address=$3, city=$4, state=$5, timezone=$6, default_menu_id=$7, zip=$8, phone=$9 where id=$1 returning *`,
       [
         loc.id,
         "name" in b ? str(b.name, "name") : loc.name,
@@ -26,6 +26,8 @@ export const PATCH = route<Ctx>(async (req, { params }) => {
         "state" in b ? str(b.state, "state", 50, false) : loc.state,
         "timezone" in b ? str(b.timezone, "timezone", 64) : loc.timezone,
         defaultMenuId,
+        "zip" in b ? str(b.zip, "zip", 20, false) : loc.zip,
+        "phone" in b ? str(b.phone, "phone", 40, false) : loc.phone,
       ],
     )
   )[0];

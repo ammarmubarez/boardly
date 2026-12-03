@@ -86,3 +86,21 @@ export function menusFor(orgId: string, locationId?: string) {
     params,
   );
 }
+
+export interface StoreFormOrg { id: string; name: string; menus: { id: string; name: string }[]; storeMenus: { id: string; name: string; store: string }[] }
+
+/** Franchises the user can add stores to, each with its franchise-wide menus (for the "Add store" dialog). */
+export async function storeFormOrgs(u: User, orgId?: string): Promise<StoreFormOrg[]> {
+  if (u.role === "location_manager") return [];
+  const id = u.role === "org_owner" ? u.org_id : orgId;
+  const orgs = await q<{ id: string; name: string }>(
+    id ? "select id, name from organizations where id = $1" : "select id, name from organizations order by name", id ? [id] : []);
+  const menus = await q<{ id: string; name: string; org_id: string; store: string | null }>(
+    `select m.id, m.name, m.org_id, l.name as store from menus m left join locations l on l.id = m.location_id
+      ${id ? "where m.org_id = $1" : ""} order by l.name nulls first, m.name`, id ? [id] : []);
+  return orgs.map((o) => ({
+    ...o,
+    menus: menus.filter((m) => m.org_id === o.id && !m.store).map(({ id, name }) => ({ id, name })),
+    storeMenus: menus.filter((m) => m.org_id === o.id && m.store).map(({ id, name, store }) => ({ id, name, store: store! })),
+  }));
+}

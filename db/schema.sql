@@ -25,6 +25,9 @@ create table if not exists locations (
   created_at       timestamptz not null default now()
 );
 create index if not exists locations_org_idx on locations(org_id);
+-- store contact details (added later; safe to re-run)
+alter table locations add column if not exists zip text not null default '';
+alter table locations add column if not exists phone text not null default '';
 
 create table if not exists menus (
   id          uuid primary key default gen_random_uuid(),

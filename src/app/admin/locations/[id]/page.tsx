@@ -5,6 +5,7 @@ import { q, q1 } from "@/lib/db";
 import { assignableMenus, menusFor, ONLINE_SECONDS } from "@/lib/queries";
 import { MenusTable } from "@/components/MenusTable";
 import { AddLoginButton, AddScreenButton, CreateMenuButton, EditLocationButton, RotateCode, ScreenRow } from "@/components/forms";
+import { TIMEZONES } from "@/lib/stores";
 import { Empty, PageHead, Section } from "@/components/page";
 
 export default async function LocationPage({ params }: { params: Promise<{ id: string }> }) {
@@ -27,10 +28,22 @@ export default async function LocationPage({ params }: { params: Promise<{ id: s
   const canManage = u.role !== "location_manager";
   const menuRows = await menusFor(loc.org_id, loc.id);
   const here = `/admin/locations/${loc.id}`;
-  const createMenu = (secondary?: boolean) => (
+  const createMenuBtn = (secondary?: boolean) => (
     <CreateMenuButton orgId={loc.org_id} orgName={org.name} locations={[{ id: loc.id, name: loc.name }]} defaultLocationId={loc.id}
       lockedLocationId={canManage ? undefined : loc.id} from={here} secondary={secondary} />
   );
+  const redirectTo = u.role === "platform_admin" ? `/admin/orgs/${loc.org_id}` : "/admin/locations";
+  const steps = [
+    { done: !!(loc.address && loc.city), title: "Add the store's address and phone", text: "So your team can tell locations apart.",
+      action: canManage && <EditLocationButton loc={loc} menus={menus} canDelete={false} redirect={redirectTo} label="Add details" /> },
+    { done: !!loc.default_menu_id || screens.some((s: any) => s.menu_id), title: "Choose a menu", text: "Pick a franchise menu as the store default, or create one just for this store.",
+      action: <>{canManage && menus.length > 0 && <EditLocationButton loc={loc} menus={menus} canDelete={false} redirect={redirectTo} label="Pick a menu" />} {createMenuBtn(true)}</> },
+    { done: screens.length > 0, title: "Add a screen for each TV", text: "For example “TV 1 – Drinks” and “TV 2 – Food”.",
+      action: <AddScreenButton locationId={loc.id} menus={menus} secondary /> },
+    { done: claimed > 0, title: "Connect a TV", text: `Open the Boardly app on the TV and enter ${loc.enroll_code.slice(0, 4)} ${loc.enroll_code.slice(4)}.` },
+  ];
+  const stepsDone = steps.filter((x) => x.done).length;
+  const createMenu = createMenuBtn;
 
   return (
     <>
@@ -43,10 +56,28 @@ export default async function LocationPage({ params }: { params: Promise<{ id: s
         title={loc.name}
         sub={[org.name, [loc.address, loc.city, loc.state].filter(Boolean).join(", ")].filter(Boolean).join(" · ")}
         actions={<>
-          {canManage && <EditLocationButton loc={loc} menus={menus} canDelete redirect={u.role === "platform_admin" ? `/admin/orgs/${loc.org_id}` : "/admin/locations"} />}
+          {canManage && <EditLocationButton loc={loc} menus={menus} canDelete redirect={redirectTo} />}
           <AddScreenButton locationId={loc.id} menus={menus} />
         </>}
       />
+
+      {stepsDone < steps.length && (
+        <section className="setup" aria-label="Store setup">
+          <div className="setup-head">
+            <div><h2>Set up {loc.name}</h2><p>{stepsDone} of {steps.length} done</p></div>
+            <div className="meter" aria-hidden><i style={{ width: `${(stepsDone / steps.length) * 100}%` }} /></div>
+          </div>
+          <ol className="setup-steps">
+            {steps.map((st, i) => (
+              <li key={i} className={st.done ? "done" : ""}>
+                <span className="tick" aria-hidden>{st.done ? "✓" : i + 1}</span>
+                <div><b>{st.title}</b>{!st.done && <p>{st.text}</p>}</div>
+                {!st.done && st.action && <div className="setup-act">{st.action}</div>}
+              </li>
+            ))}
+          </ol>
+        </section>
+      )}
 
       <Section title="Screens" sub={screens.length === 0 ? undefined : `${claimed} TV${claimed === 1 ? "" : "s"} connected · ${online} online`}>
         {screens.length === 0 ? (
@@ -75,10 +106,12 @@ export default async function LocationPage({ params }: { params: Promise<{ id: s
           </ol>
         </Section>
 
-        <Section title="Details" aside={canManage && <EditLocationButton loc={loc} menus={menus} canDelete redirect={u.role === "platform_admin" ? `/admin/orgs/${loc.org_id}` : "/admin/locations"} />}>
+        <Section title="Details" aside={canManage && <EditLocationButton loc={loc} menus={menus} canDelete redirect={redirectTo} />}>
           <dl className="kv">
             <dt>Franchise</dt><dd>{org.name}</dd>
-            <dt>Address</dt><dd>{[loc.address, [loc.city, loc.state].filter(Boolean).join(", ")].filter(Boolean).join(", ") || <span className="muted">Not set</span>}</dd>
+            <dt>Address</dt><dd>{[loc.address, [loc.city, [loc.state, loc.zip].filter(Boolean).join(" ")].filter(Boolean).join(", ")].filter(Boolean).join(", ") || <span className="muted">Not set</span>}</dd>
+            <dt>Phone</dt><dd>{loc.phone || <span className="muted">Not set</span>}</dd>
+            <dt>Time zone</dt><dd>{TIMEZONES.find(([v]) => v === loc.timezone)?.[1] ?? loc.timezone}</dd>
             <dt>Default menu</dt><dd>{defaultMenu ? <Link className="link" href={`/editor/${defaultMenu.id}?from=${encodeURIComponent(here)}`}>{defaultMenu.name}</Link> : <span className="muted">None</span>}</dd>
             <dt>Managers</dt>
             <dd>

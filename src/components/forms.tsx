@@ -8,6 +8,8 @@ import { useRouter } from "next/navigation";
 import { api } from "@/lib/client";
 import { TEMPLATES } from "@/lib/design";
 import { ActionsMenu, Field, Kebab, Modal } from "./ui";
+import type { StoreFormOrg } from "@/lib/queries";
+import { TIMEZONES } from "@/lib/stores";
 
 /** Runs an async action, surfaces errors, refreshes server data on success. */
 function useAction() {
@@ -86,60 +88,155 @@ export function OrgActions({ org }: { org: { id: string; name: string } }) {
 
 // ---------------------------------------------------------------- stores
 
-export function CreateLocationButton({ orgId, orgs }: { orgId?: string; orgs?: { id: string; name: string }[] }) {
-  const { busy, error, run, router, setError } = useAction();
-  const [open, setOpen] = useState(false);
-  const [f, setF] = useState({ name: "", address: "", city: "", state: "", orgId: orgId ?? orgs?.[0]?.id ?? "" });
-  const set = (k: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => setF({ ...f, [k]: e.target.value });
-  const close = () => { setOpen(false); setError(""); };
+interface StoreFields { name: string; address: string; city: string; state: string; zip: string; phone: string; timezone: string }
+const blankStore = (timezone = "America/New_York"): StoreFields => ({ name: "", address: "", city: "", state: "", zip: "", phone: "", timezone });
+
+/** The address / contact block shared by "Add store" and "Edit store". */
+function StoreFieldset({ f, set, autoFocus }: { f: StoreFields; set: (k: keyof StoreFields) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => void; autoFocus?: boolean }) {
+  const tz = TIMEZONES.some(([v]) => v === f.timezone) ? TIMEZONES : [[f.timezone, f.timezone] as const, ...TIMEZONES];
   return (
     <>
-      <button type="button" className="primary" onClick={() => setOpen(true)}>Add store</button>
-      <Modal open={open} onClose={close} title="Add store">
-        <form onSubmit={(e) => { e.preventDefault(); run(async () => {
-          const loc = await api("POST", "/api/locations", { name: f.name, address: f.address, city: f.city, state: f.state, orgId: f.orgId || undefined });
-          router.push(`/admin/locations/${loc.id}`);
-        }); }}>
-          {orgs && orgs.length > 0 && (
-            <Field label="Franchise"><select value={f.orgId} onChange={set("orgId")}>{orgs.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}</select></Field>
+      <Field label="Store name"><input value={f.name} onChange={set("name")} required autoFocus={autoFocus} placeholder="Mokafé – Downtown" /></Field>
+      <Field label="Street address"><input value={f.address} onChange={set("address")} autoComplete="street-address" placeholder="123 Main St" /></Field>
+      <div className="fld-row three">
+        <Field label="City"><input value={f.city} onChange={set("city")} autoComplete="address-level2" /></Field>
+        <Field label="State"><input value={f.state} onChange={set("state")} maxLength={20} autoComplete="address-level1" /></Field>
+        <Field label="ZIP"><input value={f.zip} onChange={set("zip")} maxLength={20} autoComplete="postal-code" /></Field>
+      </div>
+      <div className="fld-row even">
+        <Field label="Phone"><input type="tel" value={f.phone} onChange={set("phone")} autoComplete="tel" /></Field>
+        <Field label="Time zone">
+          <select value={f.timezone} onChange={set("timezone")}>{tz.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>
+        </Field>
+      </div>
+    </>
+  );
+}
+
+type MenuChoice = "existing" | "copy" | "new" | "later";
+
+/**
+ * One dialog to add a store: franchise, address, contact, and which menu its screens show.
+ * "Save & add another" keeps the dialog open (same franchise) for brands with many locations.
+ */
+export function CreateLocationButton({ orgs, label = "Add store", secondary }: { orgs: StoreFormOrg[]; label?: string; secondary?: boolean }) {
+  const { busy, error, run, router, setError } = useAction();
+  const [open, setOpen] = useState(false);
+  const [orgId, setOrgId] = useState(orgs[0]?.id ?? "");
+  const [f, setF] = useState<StoreFields>(blankStore());
+  const org = orgs.find((o) => o.id === orgId);
+  const franchiseMenus = org?.menus ?? [];
+  const storeMenus = org?.storeMenus ?? [];
+  const firstChoice = (o?: StoreFormOrg): MenuChoice => (o?.menus.length ? "existing" : o?.storeMenus.length ? "copy" : "new");
+  const [choice, setChoice] = useState<MenuChoice>(firstChoice(org));
+  const [menuId, setMenuId] = useState(franchiseMenus[0]?.id ?? "");
+  const [copyFrom, setCopyFrom] = useState(storeMenus[0]?.id ?? "");
+  const [template, setTemplate] = useState("cafe");
+  const [added, setAdded] = useState<string[]>([]);
+  const set = (k: keyof StoreFields) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => setF({ ...f, [k]: e.target.value });
+  const pickOrg = (id: string) => {
+    setOrgId(id);
+    const o = orgs.find((x) => x.id === id);
+    setMenuId(o?.menus[0]?.id ?? ""); setCopyFrom(o?.storeMenus[0]?.id ?? ""); setChoice(firstChoice(o));
+  };
+  const close = () => { setOpen(false); setError(""); if (added.length) router.refresh(); setAdded([]); };
+  const submit = (another: boolean) => run(async () => {
+    const menu = choice === "existing" && menuId ? { menuId }
+      : choice === "copy" && copyFrom ? { copyFrom }
+      : choice === "new" ? { template, name: `${f.name} menu` } : undefined;
+    const loc = await api("POST", "/api/locations", { ...f, orgId, menu });
+    if (another) { setAdded((a) => [...a, f.name]); setF(blankStore(f.timezone)); document.getElementById("store-name-first")?.focus(); }
+    else router.push(`/admin/locations/${loc.id}`);
+  });
+
+  if (orgs.length === 0) return null;
+  return (
+    <>
+      <button type="button" className={secondary ? "secondary" : "primary"} onClick={() => setOpen(true)}>{label}</button>
+      <Modal open={open} onClose={close} title="Add store" width={560}>
+        <form onSubmit={(e) => { e.preventDefault(); submit(false); }}>
+          {added.length > 0 && <div className="notice ok">Added {added.join(", ")}. Add the next location below.</div>}
+          {orgs.length > 1 && (
+            <Field label="Franchise"><select value={orgId} onChange={(e) => pickOrg(e.target.value)}>{orgs.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}</select></Field>
           )}
-          <Field label="Store name"><input value={f.name} onChange={set("name")} required autoFocus placeholder="Downtown" /></Field>
-          <Field label="Address"><input value={f.address} onChange={set("address")} /></Field>
-          <div className="fld-row">
-            <Field label="City"><input value={f.city} onChange={set("city")} /></Field>
-            <Field label="State" className="narrow"><input value={f.state} onChange={set("state")} maxLength={20} /></Field>
+          <div id="store-name-first" tabIndex={-1} />
+          <StoreFieldset f={f} set={set} autoFocus />
+
+          <div className="fld-group">
+            <div className="fld-group-title">Menu on this store's TVs</div>
+            <div className="choices-v">
+              {franchiseMenus.length > 0 && (
+                <label className={`opt${choice === "existing" ? " on" : ""}`}>
+                  <input type="radio" name="menuchoice" checked={choice === "existing"} onChange={() => setChoice("existing")} />
+                  <span><b>Use a {org?.name} menu</b><small>Same menu as the other locations. Edit it once, every store updates.</small></span>
+                </label>
+              )}
+              {choice === "existing" && franchiseMenus.length > 0 && (
+                <Field label="Menu" className="indent">
+                  <select value={menuId} onChange={(e) => setMenuId(e.target.value)}>{franchiseMenus.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}</select>
+                </Field>
+              )}
+              {storeMenus.length > 0 && (
+                <label className={`opt${choice === "copy" ? " on" : ""}`}>
+                  <input type="radio" name="menuchoice" checked={choice === "copy"} onChange={() => setChoice("copy")} />
+                  <span><b>Copy a menu from another location</b><small>Same design, but this store gets its own copy so prices can differ.</small></span>
+                </label>
+              )}
+              {choice === "copy" && storeMenus.length > 0 && (
+                <Field label="Copy from" className="indent">
+                  <select value={copyFrom} onChange={(e) => setCopyFrom(e.target.value)}>{storeMenus.map((m) => <option key={m.id} value={m.id}>{m.name} · {m.store}</option>)}</select>
+                </Field>
+              )}
+              <label className={`opt${choice === "new" ? " on" : ""}`}>
+                <input type="radio" name="menuchoice" checked={choice === "new"} onChange={() => setChoice("new")} />
+                <span><b>Start a new menu for this store</b><small>Opens from a template; you can edit it right after.</small></span>
+              </label>
+              {choice === "new" && (
+                <Field label="Template" className="indent">
+                  <select value={template} onChange={(e) => setTemplate(e.target.value)}>
+                    {Object.entries(TEMPLATES).map(([k, t]) => <option key={k} value={k}>{t.label}</option>)}
+                  </select>
+                </Field>
+              )}
+              <label className={`opt${choice === "later" ? " on" : ""}`}>
+                <input type="radio" name="menuchoice" checked={choice === "later"} onChange={() => setChoice("later")} />
+                <span><b>Set up later</b></span>
+              </label>
+            </div>
           </div>
+
           {error && <div className="err">{error}</div>}
-          <div className="dialog-foot inner"><Footer busy={busy} onCancel={close} submit="Add store" /></div>
+          <div className="dialog-foot inner">
+            <button type="button" className="secondary" disabled={busy || !f.name.trim()} onClick={() => submit(true)}>Save &amp; add another</button>
+            <span className="sp" />
+            <button type="button" className="secondary" onClick={close}>Cancel</button>
+            <button type="submit" className="primary" disabled={busy}>{busy ? "Saving…" : "Add store"}</button>
+          </div>
         </form>
       </Modal>
     </>
   );
 }
 
-export function EditLocationButton({ loc, menus, canDelete, redirect }: {
-  loc: { id: string; name: string; address: string; city: string; state: string; default_menu_id: string | null };
+export function EditLocationButton({ loc, menus, canDelete, redirect, label = "Edit store" }: {
+  loc: { id: string; name: string; address: string; city: string; state: string; zip: string; phone: string; timezone: string; default_menu_id: string | null };
   menus: { id: string; name: string; location_id: string | null }[];
-  canDelete: boolean; redirect: string;
+  canDelete: boolean; redirect: string; label?: string;
 }) {
   const { busy, error, run, router, setError } = useAction();
   const [open, setOpen] = useState(false);
-  const [f, setF] = useState({ name: loc.name, address: loc.address, city: loc.city, state: loc.state, defaultMenuId: loc.default_menu_id ?? "" });
-  const set = (k: keyof typeof f) => (e: React.ChangeEvent<any>) => setF({ ...f, [k]: e.target.value });
+  const [f, setF] = useState<StoreFields>({ name: loc.name, address: loc.address, city: loc.city, state: loc.state, zip: loc.zip ?? "", phone: loc.phone ?? "", timezone: loc.timezone });
+  const [defaultMenuId, setDefaultMenuId] = useState(loc.default_menu_id ?? "");
+  const set = (k: keyof StoreFields) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => setF({ ...f, [k]: e.target.value });
   const close = () => { setOpen(false); setError(""); };
   return (
     <>
-      <button type="button" className="secondary" onClick={() => setOpen(true)}>Edit store</button>
-      <Modal open={open} onClose={close} title="Edit store">
-        <form onSubmit={(e) => { e.preventDefault(); run(() => api("PATCH", `/api/locations/${loc.id}`, { ...f, defaultMenuId: f.defaultMenuId || null }), close); }}>
-          <Field label="Store name"><input value={f.name} onChange={set("name")} required autoFocus /></Field>
-          <Field label="Address"><input value={f.address} onChange={set("address")} /></Field>
-          <div className="fld-row">
-            <Field label="City"><input value={f.city} onChange={set("city")} /></Field>
-            <Field label="State" className="narrow"><input value={f.state} onChange={set("state")} maxLength={20} /></Field>
-          </div>
+      <button type="button" className="secondary" onClick={() => setOpen(true)}>{label}</button>
+      <Modal open={open} onClose={close} title="Edit store" width={560}>
+        <form onSubmit={(e) => { e.preventDefault(); run(() => api("PATCH", `/api/locations/${loc.id}`, { ...f, defaultMenuId: defaultMenuId || null }), close); }}>
+          <StoreFieldset f={f} set={set} autoFocus />
           <Field label="Default menu" hint="Shown on every screen that has no menu of its own.">
-            <select value={f.defaultMenuId} onChange={set("defaultMenuId")}>
+            <select value={defaultMenuId} onChange={(e) => setDefaultMenuId(e.target.value)}>
               <option value="">None</option>
               {menus.map((m) => <option key={m.id} value={m.id}>{m.name}{m.location_id ? "" : " (franchise-wide)"}</option>)}
             </select>
