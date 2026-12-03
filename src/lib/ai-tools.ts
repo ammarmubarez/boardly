@@ -14,6 +14,11 @@ export class ToolError extends Error {}
 const num = (v: unknown, d: number, min = -10_000, max = 10_000) => (typeof v === "number" && Number.isFinite(v) ? Math.min(max, Math.max(min, v)) : d);
 const s = (v: unknown, d: string, max = 2_000) => (typeof v === "string" ? v.slice(0, max) : d);
 const color = (v: unknown, d: string) => (typeof v === "string" && v.length <= 60 ? v : d);
+/** A shine the model wrote: sweep = seconds one pass takes, pause = seconds between passes. */
+const shineFrom = (r: Record<string, any>) => {
+  const sweep = num(r.sweep, 3, 0.5, 30), pause = num(r.pause, 4, 0, 120);
+  return { color: color(r.color, "#ffffff"), sweep, pause, seconds: sweep + pause };
+};
 const isObj = (v: unknown): v is Record<string, any> => !!v && typeof v === "object" && !Array.isArray(v);
 
 /** Fill in defaults and coerce an element the model wrote into one every renderer can draw. */
@@ -31,7 +36,7 @@ export function normalizeElement(raw: Record<string, any>, assetIds: Set<string>
       return { ...box, type, text: s(raw.text, ""), fontSize: num(raw.fontSize, 48, 8, 600), fontFamily: font,
         fontWeight: ([400, 700, 900] as const).find((w) => w === raw.fontWeight) ?? (num(raw.fontWeight, 700) >= 800 ? 900 : num(raw.fontWeight, 700) >= 600 ? 700 : 400),
         color: color(raw.color, "#ffffff"), align: (["left", "center", "right"] as const).find((a) => a === raw.align) ?? "left",
-        ...(isObj(raw.shine) ? { shine: { color: color(raw.shine.color, "#ffffff"), seconds: num(raw.shine.seconds, 6, 1, 120) } } : {}) };
+        ...(isObj(raw.shine) ? { shine: shineFrom(raw.shine) } : {}) };
     case "shape":
       return { ...box, type, fill: color(raw.fill, "#333333"), radius: num(raw.radius, 0, 0, 2000), opacity: num(raw.opacity, 1, 0, 1) };
     case "image":
@@ -40,7 +45,7 @@ export function normalizeElement(raw: Record<string, any>, assetIds: Set<string>
       const fit = raw.fit === "cover" ? "cover" : "contain";
       return type === "image"
         ? { ...box, type, assetId: raw.assetId, fit, radius: num(raw.radius, 0, 0, 2000), ...(raw.blend === "screen" ? { blend: "screen" as const } : {}),
-            ...(isObj(raw.shine) ? { shine: { color: color(raw.shine.color, "#ffffff"), seconds: num(raw.shine.seconds, 6, 1, 120) } } : {}) }
+            ...(isObj(raw.shine) ? { shine: shineFrom(raw.shine) } : {}) }
         : { ...box, type, assetId: raw.assetId, fit };
     }
     case "menu":

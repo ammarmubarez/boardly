@@ -15,8 +15,8 @@ export const TITLE = "#ffffff";
 export const TEXT = "#f4f1e6";
 export const HEADER = "#d5e3d6";
 export const RULE = "#6f9a7c";
-/** Logo sheen (ThobeWear-style): a band of white sweeps across the wordmark every 6 s. */
-export const LOGO_SHINE = { color: "#ffffff", seconds: 6 };
+/** Logo sheen (ThobeWear-style): a band of white takes 4 s to cross the wordmark, then waits 5 s. */
+export const LOGO_SHINE = { color: "#ffffff", sweep: 4, pause: 5, seconds: 9 };
 /** Slow green dust drifting behind the board, after the gold sparkles on thobewear.com. Gentle, so prices stay easy to read. */
 export const SPARKLES: SlideEffect = { type: "sparkles", color: "#6fc48a", highlight: "#f2fff5", strength: 0.7 };
 

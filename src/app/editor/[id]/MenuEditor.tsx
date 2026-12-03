@@ -1,7 +1,7 @@
 "use client";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { CANVAS_H, CANVAS_W, DEFAULT_SHINE, FONTS, blankSlide, tableHeight, uid, type Design, type El, type HtmlEl, type ImageEl, type MenuEl, type Slide, type TableEl, type TextEl } from "@/lib/design";
+import { CANVAS_H, CANVAS_W, DEFAULT_SHINE, shineTiming, FONTS, blankSlide, tableHeight, uid, type Design, type El, type HtmlEl, type ImageEl, type MenuEl, type Slide, type TableEl, type TextEl } from "@/lib/design";
 import { SlideView } from "@/components/SlideView";
 import { Slideshow } from "@/components/Slideshow";
 import { EditableMenu, EditableTable, EditableText } from "@/components/InlineEdit";
@@ -734,19 +734,29 @@ function TextProps({ el, patch }: { el: TextEl; patch: (p: Record<string, unknow
 }
 
 /** On/off + colour + rhythm for the sweeping highlight. */
-function ShineProps({ el, patch, hint }: { el: TextEl | ImageEl; patch: (p: Record<string, unknown>) => void; hint?: string }) {
+function ShineProps({ el, patch, hint }: { el: TextEl | ImageEl; patch: (p: Record<string, unknown>, key?: string) => void; hint?: string }) {
   const sh = el.shine;
   return (
     <>
       <h3>Shine</h3>
       <label className="check"><input type="checkbox" checked={!!sh} onChange={(e) => patch({ shine: e.target.checked ? { ...DEFAULT_SHINE } : undefined })} />
-        A highlight sweeps across it every few seconds</label>
-      {sh && (
-        <div className="two">
-          <div><label>Shine color</label><input type="color" value={sh.color} onChange={(e) => patch({ shine: { ...sh, color: e.target.value } })} /></div>
-          <Num label="Every (seconds)" value={sh.seconds} min={2} onChange={(n) => patch({ shine: { ...sh, seconds: Math.max(2, Math.min(60, n)) } })} />
-        </div>
-      )}
+        A band of light sweeps across it, then waits and sweeps again</label>
+      {sh && (() => {
+        const t = shineTiming(sh);
+        const set = (p: Partial<{ sweep: number; pause: number }>) => {
+          const next = { ...t, ...p };
+          patch({ shine: { ...sh, ...next, seconds: next.sweep + next.pause } }, `shine:${el.id}:${Object.keys(p)[0]}`);
+        };
+        return (
+          <>
+            <div className="stack"><label>Shine color</label><input type="color" value={sh.color} onChange={(e) => patch({ shine: { ...sh, color: e.target.value } }, `shine:${el.id}:c`)} /></div>
+            <div className="stack"><label>Sweep lasts <b className="val">{t.sweep} s</b></label>
+              <input type="range" min={0.5} max={15} step={0.5} value={t.sweep} onChange={(e) => set({ sweep: +e.target.value })} aria-label="How long the sweep lasts, in seconds" /></div>
+            <div className="stack"><label>Wait between sweeps <b className="val">{t.pause} s</b></label>
+              <input type="range" min={0} max={60} step={0.5} value={t.pause} onChange={(e) => set({ pause: +e.target.value })} aria-label="Seconds between sweeps" /></div>
+          </>
+        );
+      })()}
       {sh && hint && <p className="hint">{hint}</p>}
     </>
   );

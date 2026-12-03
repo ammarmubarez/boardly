@@ -171,7 +171,7 @@ running, `npm run seed:mokafe` creates the franchise, a store, uploads the image
 
 Branding: the Mokafé board is its store sign. The whole background is the sign's forest green (`#1f5a33`, deepening
 towards one corner) with white lettering, the drink photos sit on it without their black boxes, the logo has a
-**shine** (a band of white sweeps across it every 6 seconds, the same effect as the ThobeWear logo), and green
+**shine** (a band of white takes 4 seconds to cross it, then waits 5, the same effect as the ThobeWear logo), and green
 **sparkles** drift slowly behind everything. No glows: they looked blurry on TVs. To give Mokafé menus created before
 this look, run `npm run mokafe:green` (safe to run again).
 
@@ -191,8 +191,9 @@ strength low behind prices.
 it sits on a coloured board without a black box around it.
 
 **Shine** is available on any image or text in the editor: select it and click *✦ Shine* in the floating toolbar, or
-use the Shine section in the right panel to pick the colour and how often it sweeps. On images it lights up only the
-artwork's own pixels, so it works best on a logo with a transparent background.
+use the Shine section in the right panel to pick the colour, how long the band takes to cross (*Sweep lasts*) and the
+wait before the next pass (*Wait between sweeps*). On images it lights up only the artwork's own pixels, so it works
+best on a logo with a transparent background.
 
 ## What's tested
 

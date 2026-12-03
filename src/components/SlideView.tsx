@@ -2,7 +2,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import { htmlBoardDoc } from "@/lib/prices";
 import { Sparkles } from "./Sparkles";
-import { CANVAS_H, CANVAS_W, tableMetrics, type El, type HtmlEl, type MenuEl, type Shine, type Slide, type TableEl } from "@/lib/design";
+import { CANVAS_H, CANVAS_W, shineTiming, tableMetrics, type El, type HtmlEl, type MenuEl, type Shine, type Slide, type TableEl } from "@/lib/design";
 
 const useIsoLayoutEffect = typeof window !== "undefined" ? useLayoutEffect : useEffect;
 
@@ -96,8 +96,23 @@ export function tableTitleStyle(el: Pick<TableEl, "titleSize" | "titleColor" | "
 
 export const assetUrl = (id: string) => `/api/assets/${id}`;
 
-const shineVars = (sh: Shine, base?: string) =>
-  ({ "--shine": sh.color, "--shine-base": base, "--shine-s": `${Math.max(1, sh.seconds || 6)}s` }) as CSSProperties;
+/**
+ * Colours and timing for a shine. The band starts just outside the left edge and leaves past the right edge in
+ * `sweep` seconds, then waits `pause` seconds. CSS keyframe percentages can't come from variables, so each
+ * sweep/pause ratio gets its own small @keyframes rule, returned as `css` to render next to the element.
+ */
+function shineAnim(sh: Shine, base?: string): { style: CSSProperties; css: string } {
+  const { sweep, pause } = shineTiming(sh);
+  const total = sweep + pause;
+  const at = Math.round((sweep / total) * 1000) / 10;
+  // background-position where the band is just off the left / right edge (text has a narrower band than images)
+  const [from, to] = base === undefined ? [96, 4] : [86, 14];
+  const name = `bd-sh-${base === undefined ? "i" : "t"}-${String(at).replace(".", "_")}`;
+  return {
+    style: { "--shine": sh.color, "--shine-base": base, animation: `${name} ${total}s linear infinite` } as CSSProperties,
+    css: `@keyframes ${name}{0%{background-position:${from}% 50%}${at}%,100%{background-position:${to}% 50%}}`,
+  };
+}
 
 function MenuBlock({ el }: { el: MenuEl }) {
   return (
@@ -146,7 +161,7 @@ export function ElementContent({ el, playVideo = true }: { el: El; playVideo?: b
             fontSize: el.fontSize, fontWeight: el.fontWeight, fontFamily: el.fontFamily, color: el.color, textAlign: el.align,
           }}
         >
-          {el.shine ? <span className="bd-shine-text" style={shineVars(el.shine, el.color)}>{el.text}</span> : el.text}
+          {el.shine ? (() => { const a = shineAnim(el.shine, el.color); return <><style>{a.css}</style><span className="bd-shine-text" style={a.style}>{el.text}</span></>; })() : el.text}
         </div>
       );
     case "shape":
@@ -166,7 +181,7 @@ export function ElementContent({ el, playVideo = true }: { el: El; playVideo?: b
       return (
         <div style={{ position: "relative", width: "100%", height: "100%" }}>
           {img}
-          <div className="bd-shine" style={{ ...shineVars(el.shine), WebkitMask: mask, mask }} />
+          {(() => { const a = shineAnim(el.shine); return <><style>{a.css}</style><div className="bd-shine" style={{ ...a.style, WebkitMask: mask, mask }} /></>; })()}
         </div>
       );
     }

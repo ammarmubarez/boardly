@@ -41,8 +41,11 @@ const menus = (await call("GET", "/api/menus")).filter((m) => m.org_id === org.i
 for (const summary of menus) {
   const m = await call("GET", `/api/menus/${summary.id}`);
   let changed = 0;
+  // a logo shine saved before the sweep/pause settings: give it the current, slower timing (keeping its colour)
+  const retime = (e) => (e.type === "image" && e.shine && e.shine.sweep === undefined
+    ? (changed++, { ...e, shine: { ...LOGO_SHINE, color: was(OLD.shines, e.shine.color) ? LOGO_SHINE.color : e.shine.color } }) : e);
   const slides = m.design.slides.map((s) => {
-    if (!was(OLD.backgrounds, s.background)) return s; // not one of the old Mokafé boards (or already green)
+    if (!was(OLD.backgrounds, s.background)) return { ...s, elements: s.elements.map(retime) }; // already on the green board
     changed++;
     return {
       ...s, background: BG, effect: s.effect ?? { ...SPARKLES },
@@ -68,8 +71,8 @@ for (const summary of menus) {
       }),
     };
   });
-  if (!changed) { console.log(`  ${m.name}: already on the green board, nothing to change`); continue; }
+  if (!changed) { console.log(`  ${m.name}: already up to date, nothing to change`); continue; }
   await call("PUT", `/api/menus/${m.id}`, { version: m.version, design: { ...m.design, slides } });
-  console.log(`  ${m.name}: ${changed} slide${changed === 1 ? "" : "s"} moved to the green sign board`);
+  console.log(`  ${m.name}: updated to the current Mokafé look`);
 }
 console.log(`Done. TVs pick up the change within a minute.`);

@@ -15,7 +15,7 @@ const SYSTEM = `You are the design assistant inside Boardly, a service that runs
 A menu is a list of slides that rotate on the TV. Every slide is a 1920x1080 canvas; elements are absolutely positioned boxes (x, y, w, h in canvas pixels, origin top-left). Elements later in a slide's list draw on top.
 
 Element types (fields besides id/type/x/y/w/h):
-- text: text ("\\n" for line breaks), fontSize, fontWeight (400|700|900), fontFamily (CSS font-family), color, align (left|center|right), shine? {color, seconds} (a highlight band that sweeps across every few seconds).
+- text: text ("\\n" for line breaks), fontSize, fontWeight (400|700|900), fontFamily (CSS font-family), color, align (left|center|right), shine? {color, sweep, pause} (a band of light that crosses it in \`sweep\` seconds, then waits \`pause\` seconds; e.g. sweep 3, pause 4).
 - shape: fill (CSS color or gradient), radius, opacity (0-1).
 - image / video: assetId (only ids from <uploads>), fit (contain|cover), radius (image only), shine? (image only; masked to the artwork, good for logos).
 - table: a price table with size columns — title, columns [{label, group?, dx?}] (group labels like "HOT"/"ICED" span consecutive columns), rows [{name, note?, prices: string[] one per column, "" for none}], fontFamily, titleSize, itemSize, colWidth (width of each price column), gap?, uppercase, titleColor, titleGlow ("" for none), titleBg? (solid badge behind the title, like a shop sign), headerColor, color, priceColor. Its height is computed from the content; set w, x, y.

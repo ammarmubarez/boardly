@@ -26,8 +26,18 @@ interface Base {
  * A highlight that sweeps across the element every `seconds` (modelled on the ThobeWear logo sheen):
  * a colour band masked to the artwork (images) or to the letters (text). Plays on the TVs and in the editor.
  */
-export interface Shine { color: string; seconds: number }
-export const DEFAULT_SHINE: Shine = { color: "#8dbf45", seconds: 6 };
+/**
+ * A band of light that sweeps across a logo or text. `sweep` is how long one pass across takes and `pause` the wait
+ * before the next one. Shines saved before those existed only have `seconds`, the whole cycle (see shineTiming).
+ */
+export interface Shine { color: string; seconds: number; sweep?: number; pause?: number }
+export const DEFAULT_SHINE: Shine = { color: "#ffffff", seconds: 7, sweep: 3, pause: 4 };
+/** How long a shine's pass takes and the wait between passes, also for shines saved before those settings existed. */
+export function shineTiming(sh: Shine): { sweep: number; pause: number } {
+  if (sh.sweep !== undefined) return { sweep: Math.max(0.5, sh.sweep), pause: Math.max(0, sh.pause ?? 0) };
+  const s = Math.max(1, sh.seconds || 6); // the old animation crossed the visible area in ~53% of the cycle
+  return { sweep: Math.round(s * 0.53 * 10) / 10, pause: Math.round(s * 0.47 * 10) / 10 };
+}
 
 export interface TextEl extends Base {
   type: "text";
