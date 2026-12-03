@@ -247,11 +247,11 @@ ul.list li:last-child { border-bottom: 0; }
 .bd-shine { position: absolute; inset: 0; pointer-events: none;
   background: linear-gradient(90deg, transparent 36%, var(--shine) 50%, transparent 64%);
   background-size: 300% 100%; background-repeat: no-repeat;
-  will-change: background-position; animation: bd-glare var(--shine-s, 6s) linear infinite; }
+  animation: bd-glare var(--shine-s, 6s) linear infinite; }
 .bd-shine-text { display: inline-block; padding-bottom: .14em; margin-bottom: -.14em;
   background: linear-gradient(90deg, var(--shine-base) 0%, var(--shine-base) 43%, var(--shine) 50%, var(--shine-base) 57%, var(--shine-base) 100%);
   background-size: 300% auto; -webkit-background-clip: text; background-clip: text; color: transparent;
-  will-change: background-position; animation: bd-glare var(--shine-s, 6s) linear infinite; }
+  animation: bd-glare var(--shine-s, 6s) linear infinite; }
 @keyframes bd-glare { 0% { background-position: 150% 50%; } 88%, 100% { background-position: 0% 50%; } }
 @keyframes fade { from { opacity: 0; } to { opacity: 1; } }
 .digits { display: flex; gap: 10px; margin-bottom: 10px; }

@@ -1,14 +1,16 @@
 // Applies Mokafé's green branding to the Mokafé menus already in a running Boardly instance:
-// category titles turn green (with a deep-green glow) and the logo gets a periodic green shine.
+// category titles become cream-on-forest-green badges like the store signs (no glow: it looked blurry on TVs),
+// and the logo gets a periodic green shine.
 // Safe to run more than once. Your own colour changes to other elements are left alone.
 //
 //   npm run mokafe:green
 //   BASE=https://menus.example.com ADMIN_EMAIL=you@x.com ADMIN_PASSWORD=... npm run mokafe:green
-import { GLOW, LOGO_SHINE, TITLE } from "../src/lib/mokafe.ts";
+import { LOGO_SHINE, MOKAFE_GREEN, TITLE } from "../src/lib/mokafe.ts";
 
 const BASE = process.env.BASE || "http://localhost:3000";
 const ADMIN = { email: process.env.ADMIN_EMAIL || "admin@boardly.local", password: process.env.ADMIN_PASSWORD || "admin1234" };
-const OLD_TITLE = "#6f93e6", OLD_GLOW = "#2f4fd0"; // the original blue
+// earlier looks this script replaces: the original blue, then a lime green with a glow
+const OLD_TITLES = ["#6f93e6", "#8dbf45"], OLD_GLOWS = ["#2f4fd0", "#4f7d14"], OLD_SHINES = ["#7fb83a"];
 
 let cookie = "";
 async function call(method, url, body) {
@@ -35,10 +37,11 @@ for (const summary of menus) {
   const slides = m.design.slides.map((s) => ({
     ...s,
     elements: s.elements.map((e) => {
-      if (e.type === "table" && (e.titleColor === OLD_TITLE || e.titleGlow === OLD_GLOW)) {
+      if (e.type === "table" && e.title && (OLD_TITLES.includes(e.titleColor) || OLD_GLOWS.includes(e.titleGlow))) {
         titles++;
-        return { ...e, titleColor: e.titleColor === OLD_TITLE ? TITLE : e.titleColor, titleGlow: e.titleGlow === OLD_GLOW ? GLOW : e.titleGlow };
+        return { ...e, titleColor: TITLE, titleGlow: "", titleBg: MOKAFE_GREEN };
       }
+      if (e.type === "image" && e.shine && OLD_SHINES.includes(e.shine.color)) { logos++; return { ...e, shine: { ...LOGO_SHINE } }; }
       // the logo is the image across the top-left of the board
       if (e.type === "image" && !e.shine && e.y < 200 && e.h <= 220 && e.x < 400) { logos++; return { ...e, shine: { ...LOGO_SHINE } }; }
       return e;
@@ -46,6 +49,6 @@ for (const summary of menus) {
   }));
   if (!titles && !logos) { console.log(`  ${m.name}: already green, nothing to change`); continue; }
   await call("PUT", `/api/menus/${m.id}`, { version: m.version, design: { ...m.design, slides } });
-  console.log(`  ${m.name}: ${titles} category title${titles === 1 ? "" : "s"} turned green${logos ? ", logo shine added" : ""}`);
+  console.log(`  ${m.name}: ${titles} category title${titles === 1 ? "" : "s"} now green sign badges${logos ? ", logo shine updated" : ""}`);
 }
 console.log(`Done. TVs pick up the change within a minute.`);

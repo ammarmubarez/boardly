@@ -735,7 +735,11 @@ function TableProps({ el, patch }: { el: TableEl; patch: (p: Record<string, unkn
         <div><label>ALL CAPS</label>
           <select value={el.uppercase ? "1" : "0"} onChange={(e) => patch({ uppercase: e.target.value === "1" })}><option value="0">Off</option><option value="1">On</option></select></div>
         <div><label>Title color</label><input type="color" value={el.titleColor} onChange={(e) => patch({ titleColor: e.target.value })} /></div>
-        <div><label>Title glow</label>
+        <div><label>Title badge</label>
+          <div style={{ display: "flex", gap: 4 }}>
+            <input type="color" value={el.titleBg || "#1f5a33"} onChange={(e) => patch({ titleBg: e.target.value })} />
+            <button className="sm" onClick={() => patch({ titleBg: "" })} disabled={!el.titleBg}>Off</button></div></div>
+        <div><label>Title glow (soft)</label>
           <div style={{ display: "flex", gap: 4 }}>
             <input type="color" value={el.titleGlow || "#3b5bdb"} onChange={(e) => patch({ titleGlow: e.target.value })} />
             <button className="sm" onClick={() => patch({ titleGlow: "" })} disabled={!el.titleGlow}>Off</button></div></div>

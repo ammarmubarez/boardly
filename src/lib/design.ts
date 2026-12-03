@@ -102,6 +102,8 @@ export interface TableEl extends Base {
   uppercase: boolean;
   titleColor: string;
   titleGlow: string; // "" for none
+  /** Colour of a solid badge behind the title (like a shop sign), "" or absent for none. Crisp on TVs, unlike a glow. */
+  titleBg?: string;
   headerColor: string;
   color: string;
   priceColor: string;

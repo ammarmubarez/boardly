@@ -5,6 +5,7 @@
  */
 import type { CSSProperties } from "react";
 import { tableMetrics, type MenuEl, type TableEl, type TextEl } from "@/lib/design";
+import { tableTitleStyle } from "@/components/SlideView";
 
 type Commit<T> = (p: Partial<T>, key: string) => void;
 
@@ -60,7 +61,7 @@ export function EditableTable({ el, commit }: { el: TableEl; commit: Commit<Tabl
       {m.hasHeader && (
         <div style={{ ...grid, height: m.headerH, alignItems: "center", marginBottom: m.gapH }}>
           <input className="ie" value={el.title} placeholder="Section title" onChange={(e) => commit({ title: e.target.value }, `t:${el.id}`)}
-            style={{ ...up, fontSize: el.titleSize, fontWeight: 900, color: el.titleColor, lineHeight: 1, textShadow: el.titleGlow ? `0 0 8px ${el.titleGlow}, 0 0 20px ${el.titleGlow}` : undefined }} />
+            style={{ ...up, ...tableTitleStyle(el), ...(el.titleBg ? { width: "auto", maxWidth: "100%", fieldSizing: "content" } : {}) } as CSSProperties} />
           {el.columns.map((c, i) => (
             <div key={i} style={{ position: "relative", color: el.headerColor, fontSize: el.itemSize }}>
               <input className="ie" style={center} value={c.label} placeholder="12 oz" onChange={(e) => setCol(i, { label: e.target.value })} />

@@ -7,13 +7,13 @@ import { tableMetrics, uid, type Design, type El, type ImageEl, type ShapeEl, ty
  */
 const FONT = "Helvetica, Arial, sans-serif";
 const BG = "#060c18";
-// Mokafé's signature green is the logo's #38570a. That olive is too dark to read on the navy board, so
-// category titles use a brighter tint of the same hue, with the deep brand green as their glow.
-export const MOKAFE_GREEN = "#38570a";
-export const TITLE = "#8dbf45";
-export const GLOW = "#4f7d14";
-/** Logo sheen (ThobeWear-style): a green band sweeps across the wordmark every 6 s. */
-export const LOGO_SHINE = { color: "#7fb83a", seconds: 6 };
+// Mokafé's signature green is the forest green of the store signs (white lettering on green). A green that
+// dark can't be read as text on the navy board, so each category title is a sign-style badge instead:
+// cream letters on the brand green. No glow — a glow is a blur, and it made the board look soft on TVs.
+export const MOKAFE_GREEN = "#1f5a33";
+export const TITLE = "#f4f1e6";
+/** Logo sheen (ThobeWear-style): a band of a lighter tint of the brand green sweeps across the wordmark every 6 s. */
+export const LOGO_SHINE = { color: "#4f9a66", seconds: 6 };
 const TEXT = "#e0e8f8";
 const RULE = "#c4cad5";
 
@@ -46,7 +46,7 @@ function table(s: Spec): TableEl {
   return {
     id: uid(), type: "table", x: s.x, y: Math.round(y), w: s.w, h: tableMetrics({ ...base, gap }).total,
     ...base, gap, colWidth: s.colWidth, uppercase: true, fontFamily: FONT,
-    titleColor: TITLE, titleGlow: GLOW, headerColor: TEXT, color: TEXT, priceColor: TEXT,
+    titleColor: TITLE, titleGlow: "", titleBg: MOKAFE_GREEN, headerColor: TEXT, color: TEXT, priceColor: TEXT,
   };
 }
 

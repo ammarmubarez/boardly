@@ -60,10 +60,7 @@ function TableBlock({ el }: { el: TableEl }) {
       )}
       {m.hasHeader && (
         <div style={{ ...grid, height: m.headerH, alignItems: "center", marginBottom: m.gapH }}>
-          <div style={{
-            ...up, fontSize: el.titleSize, fontWeight: 900, color: el.titleColor, whiteSpace: "nowrap", lineHeight: 1,
-            textShadow: el.titleGlow ? `0 0 8px ${el.titleGlow}, 0 0 20px ${el.titleGlow}` : undefined,
-          }}>{el.title}</div>
+          <div style={{ ...up, whiteSpace: "nowrap", lineHeight: 1 }}><span style={tableTitleStyle(el)}>{el.title}</span></div>
           {el.columns.map((c, i) => (
             <div key={i} style={{ ...cell, color: el.headerColor, fontSize: el.itemSize, transform: c.dx ? `translateX(${c.dx}px)` : undefined }}>{c.label}</div>
           ))}
@@ -84,6 +81,15 @@ function TableBlock({ el }: { el: TableEl }) {
       ))}
     </div>
   );
+}
+
+/** Category title of a price table: plain, glowing, or white-on-colour badge (like a shop sign). */
+export function tableTitleStyle(el: Pick<TableEl, "titleSize" | "titleColor" | "titleGlow" | "titleBg">): CSSProperties {
+  return {
+    fontSize: el.titleSize, fontWeight: 900, color: el.titleColor, lineHeight: 1,
+    textShadow: el.titleGlow ? `0 0 8px ${el.titleGlow}, 0 0 20px ${el.titleGlow}` : undefined,
+    ...(el.titleBg ? { display: "inline-block", background: el.titleBg, padding: "0.2em 0.45em 0.16em", borderRadius: "0.18em" } : {}),
+  };
 }
 
 export const assetUrl = (id: string) => `/api/assets/${id}`;
@@ -161,18 +167,27 @@ export function ElementContent({ el, playVideo = true }: { el: El; playVideo?: b
   }
 }
 
+let zoomOk: boolean | null = null;
+const canZoom = () => (zoomOk ??= typeof CSS !== "undefined" && CSS.supports("zoom", "0.5"));
+
 /**
  * One slide at a given scale. `children` is rendered on top in canvas coordinates (the editor
  * puts its selection handles there). `hideId` skips one element's content (the editor draws an editable copy instead).
  */
 export function SlideView({
-  slide, scale, playVideo = true, children, style, hideId,
+  slide, scale, playVideo = true, children, style, hideId, crisp = false,
 }: {
   slide: Slide; scale: number; playVideo?: boolean; children?: React.ReactNode; style?: CSSProperties; hideId?: string;
+  /**
+   * Lay the slide out at the screen's real size (CSS zoom) instead of drawing it at 1920x1080 and shrinking the
+   * picture (transform). TVs use this: text is drawn at its final size, so it stays sharp.
+   */
+  crisp?: boolean;
 }) {
+  const fit: CSSProperties = crisp && canZoom() ? { zoom: scale } : { transform: `scale(${scale})`, transformOrigin: "0 0" };
   return (
     <div style={{ width: CANVAS_W * scale, height: CANVAS_H * scale, position: "relative", overflow: "hidden", background: slide.background, ...style }}>
-      <div style={{ width: CANVAS_W, height: CANVAS_H, transform: `scale(${scale})`, transformOrigin: "0 0", position: "absolute", left: 0, top: 0 }}>
+      <div style={{ width: CANVAS_W, height: CANVAS_H, position: "absolute", left: 0, top: 0, ...fit }}>
         {slide.elements.map((el) => (
           <div key={el.id} style={{ position: "absolute", left: el.x, top: el.y, width: el.w, height: el.h }}>
             {el.id !== hideId && <ElementContent el={el} playVideo={playVideo} />}

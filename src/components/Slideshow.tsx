@@ -30,7 +30,7 @@ export function Slideshow({ design }: { design: Design }) {
   return (
     <div style={{ position: "fixed", inset: 0, background: "#000", display: "grid", placeItems: "center", overflow: "hidden", cursor: "none" }}>
       <div key={slide.id + ":" + index} className="slide-fade">
-        <SlideView slide={slide} scale={scale} />
+        <SlideView slide={slide} scale={scale} crisp />
       </div>
     </div>
   );
