@@ -344,6 +344,72 @@ export function ScreenRow({ screen, menus, online, others }: {
   );
 }
 
+/**
+ * Connect a TV from the laptop: the TV shows a 6-character code (when it has no store code typed in);
+ * type it here and choose which screen the TV is.
+ */
+export function ConnectTvButton({ locationId, screens, menus, secondary }: {
+  locationId: string;
+  screens: { id: string; name: string; claimed: boolean }[];
+  menus: { id: string; name: string }[];
+  secondary?: boolean;
+}) {
+  const { busy, error, run, setError } = useAction();
+  const [open, setOpen] = useState(false);
+  const [code, setCode] = useState("");
+  const firstFree = screens.find((x) => !x.claimed)?.id ?? "new";
+  const [screenId, setScreenId] = useState(firstFree);
+  const [name, setName] = useState("");
+  const [menuId, setMenuId] = useState("");
+  const [done, setDone] = useState("");
+  const show = () => { setCode(""); setScreenId(firstFree); setName(""); setMenuId(""); setDone(""); setError(""); setOpen(true); };
+  const close = () => setOpen(false);
+  const clean = code.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 6);
+  return (
+    <>
+      <button type="button" className={secondary ? "secondary" : "primary"} onClick={show}>Connect a TV</button>
+      <Modal open={open} onClose={close} title="Connect a TV">
+        {done ? (
+          <div>
+            <p className="dialog-lead">Connected. The TV is now <b>{done}</b> and shows its name for a few seconds, then its menu.</p>
+            <div className="dialog-foot inner"><button type="button" className="primary" onClick={close}>Done</button></div>
+          </div>
+        ) : (
+          <form onSubmit={(e) => { e.preventDefault(); run(async () => {
+            const r = await api("POST", `/api/locations/${locationId}/pair`, { code: clean, screenId, name, menuId: menuId || undefined });
+            setDone(r.name);
+          }); }}>
+            <p className="dialog-lead">Open the Boardly app on the TV. It shows a 6-character code; type it here.</p>
+            <Field label="Code on the TV">
+              <input className="pair-input" value={clean.length > 3 ? `${clean.slice(0, 3)} ${clean.slice(3)}` : clean} onChange={(e) => setCode(e.target.value)}
+                required autoFocus autoComplete="off" spellCheck={false} placeholder="K7Q 4MD" aria-label="Code shown on the TV" />
+            </Field>
+            <Field label="Which screen is this TV?">
+              <select value={screenId} onChange={(e) => setScreenId(e.target.value)}>
+                {screens.map((x) => <option key={x.id} value={x.id}>{x.name}{x.claimed ? " (replaces the TV on it)" : ""}</option>)}
+                <option value="new">New screen…</option>
+              </select>
+            </Field>
+            {screenId === "new" && (
+              <>
+                <Field label="Screen name"><input value={name} onChange={(e) => setName(e.target.value)} placeholder="TV 3 – Specials" /></Field>
+                <Field label="Shows">
+                  <select value={menuId} onChange={(e) => setMenuId(e.target.value)}>
+                    <option value="">Store default menu</option>
+                    {menus.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
+                  </select>
+                </Field>
+              </>
+            )}
+            {error && <div className="err">{error}</div>}
+            <div className="dialog-foot inner"><Footer busy={busy || clean.length !== 6} onCancel={close} submit="Connect" /></div>
+          </form>
+        )}
+      </Modal>
+    </>
+  );
+}
+
 export function AddScreenButton({ locationId, menus, secondary }: { locationId: string; menus: { id: string; name: string; location_id: string | null }[]; secondary?: boolean }) {
   const { busy, error, run, setError } = useAction();
   const [open, setOpen] = useState(false);

@@ -141,3 +141,13 @@ create table if not exists ai_usage (
 );
 create index if not exists ai_usage_org_idx on ai_usage(org_id, created_at);
 create index if not exists ai_usage_store_idx on ai_usage(location_id, created_at);
+
+-- "Connect from your laptop": a TV with no store code shows a short code; someone signed in to the
+-- dashboard types it and picks the screen. The TV made its own device token; only its hash is kept here.
+create table if not exists pairing_requests (
+  code        text primary key,
+  token_hash  text not null unique,
+  device_info jsonb not null default '{}'::jsonb,
+  created_at  timestamptz not null default now(),
+  expires_at  timestamptz not null
+);

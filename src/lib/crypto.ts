@@ -27,6 +27,12 @@ export function randomCode(): string {
   return String(crypto.randomInt(0, 100_000_000)).padStart(8, "0");
 }
 
+/** 6 characters for a TV to show and a person to type: no 0/O, 1/I/L, 5/S or 2/Z look-alikes. */
+export function pairingCode(): string {
+  const abc = "ABCDEFGHJKMNPQRTUVWXY346789";
+  return Array.from({ length: 6 }, () => abc[crypto.randomInt(0, abc.length)]).join("");
+}
+
 export function slugify(s: string): string {
   // "Mokafé" -> "mokafe": split accented letters into letter + accent, then drop the accent
   return s.normalize("NFKD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") || "org";

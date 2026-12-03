@@ -4,7 +4,7 @@ import { requireUser, getLocationFor, HttpError } from "@/lib/auth";
 import { q, q1 } from "@/lib/db";
 import { assignableMenus, menusFor, ONLINE_SECONDS } from "@/lib/queries";
 import { MenusTable } from "@/components/MenusTable";
-import { AddLoginButton, AddScreenButton, CreateMenuButton, EditLocationButton, RotateCode, ScreenRow } from "@/components/forms";
+import { AddLoginButton, AddScreenButton, ConnectTvButton, CreateMenuButton, EditLocationButton, RotateCode, ScreenRow } from "@/components/forms";
 import { TIMEZONES } from "@/lib/stores";
 import { Empty, PageHead, Section } from "@/components/page";
 import { StoreTabs } from "@/components/StoreTabs";
@@ -34,6 +34,10 @@ export default async function LocationPage({ params }: { params: Promise<{ id: s
       lockedLocationId={canManage ? undefined : loc.id} from={here} secondary={secondary} />
   );
   const redirectTo = u.role === "platform_admin" ? `/admin/orgs/${loc.org_id}` : "/admin/locations";
+  const connectTv = (secondary?: boolean) => (
+    <ConnectTvButton locationId={loc.id} menus={menus} secondary={secondary}
+      screens={screens.map((x: any) => ({ id: x.id, name: x.name, claimed: !!x.claimed }))} />
+  );
   const steps = [
     { done: !!(loc.address && loc.city), title: "Add the store's address and phone", text: "So your team can tell locations apart.",
       action: canManage && <EditLocationButton loc={loc} menus={menus} canDelete={false} redirect={redirectTo} label="Add details" /> },
@@ -41,7 +45,8 @@ export default async function LocationPage({ params }: { params: Promise<{ id: s
       action: <>{canManage && menus.length > 0 && <EditLocationButton loc={loc} menus={menus} canDelete={false} redirect={redirectTo} label="Pick a menu" />} {createMenuBtn(true)}</> },
     { done: screens.length > 0, title: "Add a screen for each TV", text: "For example “TV 1 – Drinks” and “TV 2 – Food”.",
       action: <AddScreenButton locationId={loc.id} menus={menus} secondary /> },
-    { done: claimed > 0, title: "Connect a TV", text: `Open the Boardly app on the TV and enter ${loc.enroll_code.slice(0, 4)} ${loc.enroll_code.slice(4)}.` },
+    { done: claimed > 0, title: "Connect a TV", text: "Open the Boardly app on the TV, then type the code it shows here. (Or enter the store code on the TV with the remote.)",
+      action: connectTv(true) },
   ];
   const stepsDone = steps.filter((x) => x.done).length;
   const createMenu = createMenuBtn;
@@ -58,7 +63,8 @@ export default async function LocationPage({ params }: { params: Promise<{ id: s
         sub={[org.name, [loc.address, loc.city, loc.state].filter(Boolean).join(", ")].filter(Boolean).join(" · ")}
         actions={<>
           {canManage && <EditLocationButton loc={loc} menus={menus} canDelete redirect={redirectTo} />}
-          <AddScreenButton locationId={loc.id} menus={menus} />
+          <AddScreenButton locationId={loc.id} menus={menus} secondary />
+          {connectTv()}
         </>}
       />
       <StoreTabs id={loc.id} on="overview" />
@@ -81,10 +87,10 @@ export default async function LocationPage({ params }: { params: Promise<{ id: s
         </section>
       )}
 
-      <Section title="Screens" sub={screens.length === 0 ? undefined : `${claimed} TV${claimed === 1 ? "" : "s"} connected · ${online} online · Choose what each TV shows under “Showing”. TVs update within 30 seconds.`}>
+      <Section title="Screens" aside={screens.length > 0 && connectTv(true)} sub={screens.length === 0 ? undefined : `${claimed} TV${claimed === 1 ? "" : "s"} connected · ${online} online · Choose what each TV shows under “Showing”. TVs update within 30 seconds.`}>
         {screens.length === 0 ? (
-          <Empty icon="screen" title="No screens yet" text="Add a screen for each TV, or just connect a TV with the store code and it shows up here."
-            action={<AddScreenButton locationId={loc.id} menus={menus} secondary />} />
+          <Empty icon="screen" title="No screens yet" text="Open the Boardly app on the TV and connect it with the code it shows, or add the screens first."
+            action={<>{connectTv(true)} <AddScreenButton locationId={loc.id} menus={menus} secondary /></>} />
         ) : (
           <table className="tbl">
             <thead><tr><th>Screen</th><th>Status</th><th>Showing</th><th>Last seen</th><th className="right" /></tr></thead>

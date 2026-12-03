@@ -4,6 +4,9 @@ import type { Design } from "@/lib/design";
 import { Slideshow } from "@/components/Slideshow";
 
 const TOKEN_KEY = "boardly.token";
+/** a device token made on this TV, waiting for someone to connect it from the dashboard */
+const PENDING_KEY = "boardly.pendingToken";
+const PAIR_POLL_MS = 3_000;
 const CACHE_KEY = "boardly.config";
 const POLL_MS = 30_000;
 
@@ -19,6 +22,32 @@ const ls = {
   set: (k: string, v: string) => { try { localStorage.setItem(k, v); } catch {} },
   del: (k: string) => { try { localStorage.removeItem(k); } catch {} },
 };
+
+/** 32 random bytes, base64url. getRandomValues works on plain http (crypto.subtle / randomUUID don't). */
+function newDeviceToken(): string {
+  const a = new Uint8Array(32);
+  crypto.getRandomValues(a);
+  return btoa(String.fromCharCode(...a)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+
+/**
+ * The setup screens are laid out on a 1920x1080 canvas and scaled to the TV. A 1080p Android TV box
+ * usually gives its WebView a 960x540 viewport, so fixed pixel sizes would overflow without this.
+ */
+function TvStage({ children }: { children: React.ReactNode }) {
+  const [scale, setScale] = useState(0);
+  useEffect(() => {
+    const fit = () => setScale(Math.min(window.innerWidth / 1920, window.innerHeight / 1080));
+    fit();
+    window.addEventListener("resize", fit);
+    return () => window.removeEventListener("resize", fit);
+  }, []);
+  return (
+    <div className="player-bg">
+      <div className="tv-stage" style={{ transform: `translate(-50%, -50%) scale(${scale})`, visibility: scale ? "visible" : "hidden" }}>{children}</div>
+    </div>
+  );
+}
 
 export default function Player() {
   const [state, setState] = useState<State>({ kind: "loading" });
@@ -83,11 +112,11 @@ export default function Player() {
   return (
     <>
       {hasMenu ? <Slideshow design={config.design!} /> : (
-        <div className="player-bg center">
+        <TvStage>
           <div className="kicker">{config.locationName.toUpperCase()}</div>
           <h1>{config.screenName}</h1>
-          <p className="lead">Connected. Assign a menu to this screen in the Boardly dashboard.</p>
-        </div>
+          <p className="lead">Connected. Choose what this screen shows in the Boardly dashboard.</p>
+        </TvStage>
       )}
       {identifyUntil > 0 && (
         <div className="identify" role="status">
@@ -106,6 +135,41 @@ function EnrollScreen({ onDone }: { onDone: () => void }) {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [pick, setPick] = useState<{ locationName: string; options: Choice[] } | null>(null);
+  const [pairCode, setPairCode] = useState("");
+  const done = useRef(onDone);
+  done.current = onDone;
+
+  // "Connect from your laptop": show a short code until someone types it into the dashboard.
+  useEffect(() => {
+    let token = ls.get(PENDING_KEY);
+    if (!token) { token = newDeviceToken(); ls.set(PENDING_KEY, token); }
+    const t = token;
+    let stopped = false;
+    let timer: ReturnType<typeof setTimeout>;
+    const paired = () => { ls.set(TOKEN_KEY, t); ls.del(PENDING_KEY); done.current(); };
+    const tick = async () => {
+      try {
+        const res = await fetch("/api/device/pair", { headers: { authorization: `Bearer ${t}` }, cache: "no-store" });
+        const d = await res.json();
+        if (stopped) return;
+        if (d.paired) return paired();
+        if (d.code) setPairCode(d.code);
+        else {
+          const r2 = await fetch("/api/device/pair", {
+            method: "POST", headers: { "content-type": "application/json" },
+            body: JSON.stringify({ token: t, info: { ua: navigator.userAgent.slice(0, 200), w: screen.width, h: screen.height } }),
+          });
+          const d2 = await r2.json();
+          if (stopped) return;
+          if (d2.paired) return paired();
+          setPairCode(d2.code || "");
+        }
+      } catch { /* server unreachable: keep the last code and try again */ }
+      if (!stopped) timer = setTimeout(tick, PAIR_POLL_MS);
+    };
+    tick();
+    return () => { stopped = true; clearTimeout(timer); };
+  }, []);
 
   const send = useCallback(async (screenId?: string) => {
     if (digits.length !== 8 || busy) return;
@@ -120,6 +184,7 @@ function EnrollScreen({ onDone }: { onDone: () => void }) {
       if (!res.ok) throw new Error(data.error || "Could not connect");
       if (data.choose) { setPick({ locationName: data.locationName, options: data.choose }); return; }
       ls.set(TOKEN_KEY, data.token);
+      ls.del(PENDING_KEY);
       onDone();
     } catch (e: any) {
       setError(e.message || "Could not connect"); setDigits(""); setPick(null);
@@ -139,7 +204,7 @@ function EnrollScreen({ onDone }: { onDone: () => void }) {
 
   if (pick) {
     return (
-      <div className="player-bg center">
+      <TvStage>
         <div className="kicker">{pick.locationName.toUpperCase()}</div>
         <h1>Which screen is this?</h1>
         <p className="lead">Pick the screen this TV should show.</p>
@@ -153,7 +218,7 @@ function EnrollScreen({ onDone }: { onDone: () => void }) {
           <button className="choice other" disabled={busy} onClick={() => send("new")}>+ Add as a new screen</button>
         </div>
         <div className="perr">{error}</div>
-      </div>
+      </TvStage>
     );
   }
 
@@ -161,10 +226,18 @@ function EnrollScreen({ onDone }: { onDone: () => void }) {
   const shown = (digits + "________").slice(0, 8).split("");
 
   return (
-    <div className="player-bg center">
+    <TvStage>
       <div className="kicker">BOARDLY</div>
       <h1>Connect this screen</h1>
-      <p className="lead">Enter the 8-digit store code from your Boardly dashboard.</p>
+      <div className="enroll-cols">
+        <section className="enroll-col">
+          <p className="lead">On your laptop, open the store in Boardly,<br />click <b>Connect a TV</b> and type:</p>
+          <div className="pair-code" aria-live="polite">{pairCode ? `${pairCode.slice(0, 3)} ${pairCode.slice(3)}` : "· · ·"}</div>
+          <p className="hint">Then choose which screen this TV is. That's all.</p>
+        </section>
+        <div className="enroll-or"><span>or</span></div>
+        <section className="enroll-col">
+          <p className="lead">Enter the 8-digit store code<br />with the remote</p>
       <div className="digits" aria-live="polite">
         {shown.map((c, i) => (
           <div key={i} className={`digit${i === digits.length ? " cur" : ""}`}>{c === "_" ? "" : c}</div>
@@ -184,6 +257,8 @@ function EnrollScreen({ onDone }: { onDone: () => void }) {
           </button>
         ))}
       </div>
-    </div>
+        </section>
+      </div>
+    </TvStage>
   );
 }

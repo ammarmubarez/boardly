@@ -35,7 +35,11 @@ A store has a *default menu*; any single screen can override it.
 1. You create the franchise (and owner login) with **Home → Create franchise**. Then click **Add store** (on Home, Stores or the franchise page). One dialog takes the store's name, address, phone and time zone, and which menu its TVs show: a franchise-wide menu, a copy of another location's menu, a new menu from a template, or "later". **Save & add another** keeps the dialog open for brands with many locations. A new store page shows a setup checklist until it has details, a menu, a screen and a connected TV.
 2. Each store has an **8-digit code** (Store page → *Store code*). Give it to the store.
 3. Optionally define the store's **screens** ahead of time (Store page → *Add a screen*, e.g. "TV 1 – Drinks", "TV 2 – Food"), each with its own menu.
-4. On each TV, they open the Boardly app and type the code with the remote. If the store has unpaired screens, the TV asks **"Which screen is this?"** and the person picks one (or *Add as a new screen*). With no screens defined, the TV just appears as "Screen N".
+4. Connect each TV. Either way works, and the TV's setup screen offers both:
+   - **From a laptop (no remote needed):** open the Boardly app on the TV. It shows a 6-character code (e.g. `XUJ WMN`, valid 15 minutes, then a new one). On the store page click **Connect a TV**, type the code, and pick which screen it is (an existing one, which replaces any TV already on it, or a new screen with its name and menu). The TV switches over within ~3 seconds.
+   - **On the TV with the remote:** type the store's 8-digit code. If the store has unpaired screens, the TV asks **"Which screen is this?"** (or *Add as a new screen*). With no screens defined, the TV just appears as "Screen N".
+
+   The TV's setup screens are drawn on a 1920×1080 canvas scaled to the TV, so they fit the 960×540 viewport many 1080p Android TV boxes report.
 5. Assign a menu per screen (screens without one show the store default). Edits go live on the TVs within ~30 seconds.
 
 Everything after pairing is done from the dashboard, on the store's page: the **Showing** dropdown sets each TV's menu, and **Make this TV a different screen…** (in the row's ⋯ menu) gives a TV another screen's name and menu — if that screen has a TV too, the two swap. Nothing is touched on the TVs; they flash their new name and switch within 30 s. Rows also show the TV model (from its browser), e.g. *onn. 4K Streaming Box*.
