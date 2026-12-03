@@ -1,7 +1,7 @@
 "use client";
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { CANVAS_H, CANVAS_W, FONTS, blankSlide, uid, type Design, type El, type MenuEl, type Slide, type TextEl } from "@/lib/design";
+import { CANVAS_H, CANVAS_W, FONTS, blankSlide, tableHeight, uid, type Design, type El, type MenuEl, type Slide, type TableEl, type TextEl } from "@/lib/design";
 import { SlideView } from "@/components/SlideView";
 import { Slideshow } from "@/components/Slideshow";
 
@@ -253,6 +253,18 @@ export default function MenuEditor({ menu, scopeLabel }: Props) {
     items: [{ name: "Item name", price: "$0.00", description: "" }, { name: "Another item", price: "$0.00" }],
   });
 
+  const addTable = () => {
+    const base = {
+      title: "Hot drinks", columns: [{ label: "12 oz" }, { label: "16 oz" }],
+      rows: [{ name: "Drip coffee", prices: ["4", "5"] }, { name: "Latte", prices: ["6", "7"] }, { name: "Mocha", prices: ["6.5", "7.5"] }],
+      titleSize: 32, itemSize: 26,
+    };
+    addEl({
+      id: uid(), type: "table", x: 120, y: 160, w: 700, h: tableHeight(base), ...base, colWidth: 90, uppercase: false,
+      fontFamily: FONTS[0].value, titleColor: "#ffd166", titleGlow: "", headerColor: "#c0c5ce", color: "#ffffff", priceColor: "#ffffff",
+    });
+  };
+
   return (
     <div className="editor">
       <div className="bar">
@@ -262,6 +274,7 @@ export default function MenuEditor({ menu, scopeLabel }: Props) {
         <span className="sp" />
         <button onClick={addText}>+ Text</button>
         <button onClick={addMenu}>+ Price list</button>
+        <button onClick={addTable} title="A list with size columns, e.g. 12 oz / 16 oz">+ Price table</button>
         <button onClick={addShape}>+ Shape</button>
         <button onClick={() => fileRef.current?.click()} title="Upload an image or video — e.g. a design you exported from Canva">⬆ Image / video</button>
         <input ref={fileRef} type="file" hidden accept="image/png,image/jpeg,image/webp,image/gif,video/mp4,video/webm"
@@ -377,7 +390,7 @@ function ElementPanel({ el, patch, onDelete, onDuplicate, onFront, onBack, onRep
 }) {
   return (
     <>
-      <h3>{{ text: "Text", shape: "Shape", image: "Image", video: "Video", menu: "Price list" }[el.type]}</h3>
+      <h3>{{ text: "Text", shape: "Shape", image: "Image", video: "Video", menu: "Price list", table: "Price table" }[el.type]}</h3>
       <div className="btnrow">
         <button onClick={onDuplicate}>Duplicate</button>
         <button onClick={onFront}>To front</button>
@@ -411,6 +424,7 @@ function ElementPanel({ el, patch, onDelete, onDuplicate, onFront, onBack, onRep
         </>
       )}
       {el.type === "menu" && <MenuProps el={el} patch={patch} />}
+      {el.type === "table" && <TableProps el={el} patch={patch} />}
 
       <h3>Position &amp; size</h3>
       <div className="two">
@@ -489,6 +503,78 @@ function MenuProps({ el, patch }: { el: MenuEl; patch: (p: Record<string, unknow
         </div>
       ))}
       <button onClick={() => patch({ items: [...el.items, { name: "New item", price: "$0.00", description: "" }] }, "item-add")}>+ Add item</button>
+    </>
+  );
+}
+
+function TableProps({ el, patch }: { el: TableEl; patch: (p: Record<string, unknown>, key?: string) => void }) {
+  // any change that affects layout also re-fits the element's height to its content
+  const upd = (p: Partial<TableEl>, key?: string) => patch({ ...p, h: tableHeight({ ...el, ...p }) }, key);
+  const setCol = (i: number, p: Partial<TableEl["columns"][number]>) =>
+    upd({ columns: el.columns.map((c, j) => (j === i ? { ...c, ...p } : c)) }, `col:${el.id}:${i}:${Object.keys(p)[0]}`);
+  const setRow = (i: number, p: Partial<TableEl["rows"][number]>) =>
+    upd({ rows: el.rows.map((r, j) => (j === i ? { ...r, ...p } : r)) }, `row:${el.id}:${i}:${Object.keys(p)[0]}`);
+  const setPrice = (ri: number, ci: number, v: string) => {
+    const prices = [...el.rows[ri].prices]; while (prices.length < el.columns.length) prices.push("");
+    prices[ci] = v; setRow(ri, { prices });
+  };
+  const moveRow = (i: number, d: -1 | 1) => {
+    const j = i + d; if (j < 0 || j >= el.rows.length) return;
+    const rows = [...el.rows]; [rows[i], rows[j]] = [rows[j], rows[i]]; upd({ rows }, "row-move");
+  };
+  return (
+    <>
+      <div className="stack"><label>Section title</label><input value={el.title} onChange={(e) => upd({ title: e.target.value }, `t:${el.id}`)} /></div>
+      <FontSelect value={el.fontFamily} onChange={(v) => patch({ fontFamily: v })} />
+      <div className="two">
+        <Num label="Title size" value={el.titleSize} min={8} onChange={(n) => upd({ titleSize: Math.max(8, n) }, `ts:${el.id}`)} />
+        <Num label="Item size" value={el.itemSize} min={8} onChange={(n) => upd({ itemSize: Math.max(8, n) }, `is:${el.id}`)} />
+        <Num label="Price column width" value={el.colWidth} min={20} onChange={(n) => patch({ colWidth: Math.max(20, n) })} />
+        <div><label>ALL CAPS</label>
+          <select value={el.uppercase ? "1" : "0"} onChange={(e) => patch({ uppercase: e.target.value === "1" })}><option value="0">Off</option><option value="1">On</option></select></div>
+        <div><label>Title color</label><input type="color" value={el.titleColor} onChange={(e) => patch({ titleColor: e.target.value })} /></div>
+        <div><label>Title glow</label>
+          <div style={{ display: "flex", gap: 4 }}>
+            <input type="color" value={el.titleGlow || "#3b5bdb"} onChange={(e) => patch({ titleGlow: e.target.value })} />
+            <button className="sm" onClick={() => patch({ titleGlow: "" })} disabled={!el.titleGlow}>Off</button></div></div>
+        <div><label>Column label color</label><input type="color" value={el.headerColor} onChange={(e) => patch({ headerColor: e.target.value })} /></div>
+        <div><label>Name color</label><input type="color" value={el.color} onChange={(e) => patch({ color: e.target.value })} /></div>
+        <div><label>Price color</label><input type="color" value={el.priceColor} onChange={(e) => patch({ priceColor: e.target.value })} /></div>
+      </div>
+
+      <h3>Columns</h3>
+      {el.columns.map((c, i) => (
+        <div key={i} className="itemrow" style={{ gridTemplateColumns: "1fr 1fr 24px" }}>
+          <input value={c.label} placeholder="Label (12 oz)" onChange={(e) => setCol(i, { label: e.target.value })} />
+          <input value={c.group ?? ""} placeholder="Group (HOT)" onChange={(e) => setCol(i, { group: e.target.value })} />
+          <button className="sm" style={{ padding: 0 }} title="Remove column"
+            onClick={() => upd({ columns: el.columns.filter((_, j) => j !== i), rows: el.rows.map((r) => ({ ...r, prices: r.prices.filter((_, j) => j !== i) })) }, "col-del")}>✕</button>
+        </div>
+      ))}
+      <button onClick={() => upd({ columns: [...el.columns, { label: "" }], rows: el.rows.map((r) => ({ ...r, prices: [...r.prices, ""] })) }, "col-add")}>+ Add column</button>
+
+      <h3>Items</h3>
+      {el.rows.map((r, ri) => (
+        <div key={ri} style={{ marginBottom: 12 }}>
+          <div className="itemrow" style={{ gridTemplateColumns: "1fr 24px" }}>
+            <input value={r.name} placeholder="Item name" onChange={(e) => setRow(ri, { name: e.target.value })} />
+            <button className="sm" style={{ padding: 0 }} title="Remove item" onClick={() => upd({ rows: el.rows.filter((_, j) => j !== ri) }, "row-del")}>✕</button>
+          </div>
+          {el.columns.length > 0 && (
+            <div style={{ display: "grid", gridTemplateColumns: `repeat(${Math.min(el.columns.length, 4)}, 1fr)`, gap: 4, marginBottom: 4 }}>
+              {el.columns.map((c, ci) => (
+                <input key={ci} value={r.prices[ci] ?? ""} placeholder={[c.group, c.label].filter(Boolean).join(" ") || "Price"} onChange={(e) => setPrice(ri, ci, e.target.value)} />
+              ))}
+            </div>
+          )}
+          <textarea rows={1} value={r.note ?? ""} placeholder="Small text under the name (optional)" onChange={(e) => setRow(ri, { note: e.target.value })} />
+          <div className="btnrow" style={{ marginBottom: 0, marginTop: 4 }}>
+            <button className="sm" onClick={() => moveRow(ri, -1)} disabled={ri === 0}>↑</button>
+            <button className="sm" onClick={() => moveRow(ri, 1)} disabled={ri === el.rows.length - 1}>↓</button>
+          </div>
+        </div>
+      ))}
+      <button onClick={() => upd({ rows: [...el.rows, { name: "New item", prices: el.columns.map(() => "") }] }, "row-add")}>+ Add item</button>
     </>
   );
 }

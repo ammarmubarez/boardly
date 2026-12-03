@@ -92,10 +92,21 @@ cd android && gradle assembleRelease -PPLAYER_URL=https://menus.yourcompany.com/
 Each menu is JSON (`src/lib/design.ts`): a list of 1920×1080 slides, each with text, shapes, images, videos and
 **price lists**. The editor, preview and TV all render the same JSON.
 
+**Price tables** (`+ Price table`) handle size columns such as *12 oz / 16 oz* and column groups such as *HOT / ICED*,
+with optional small text under an item. Row heights are fixed and derived from the font sizes, so the editor, preview
+and TV always agree; names that are too wide for their column are squeezed to fit instead of running into the prices.
+
 **Canva:** designs made in Canva can be exported (Share → Download → PNG or MP4, 1920×1080) and dropped in with
 *Image / video*. Image slides can't be edited as text afterwards. Deep Canva integration (editing inside Canva and
 syncing back) uses the Canva Connect API, which needs a Canva developer app and approval; it fits on top of the
 existing asset upload.
+
+## Example: Mokafé Coffee House
+
+`assets/mokafe/` holds the brand images and the reference board (photo, screenshot, installed PDF). With the app
+running, `npm run seed:mokafe` creates the franchise, a store, uploads the images, builds the TV 1 drinks menu
+(`src/lib/mokafe.ts`) and prints the store code to type on the TV. It works against any deployment
+(`BASE=... ADMIN_EMAIL=... ADMIN_PASSWORD=...`) and refuses to run twice.
 
 ## What's tested
 

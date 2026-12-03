@@ -1,6 +1,90 @@
 "use client";
-import type { CSSProperties } from "react";
-import { CANVAS_H, CANVAS_W, type El, type MenuEl, type Slide } from "@/lib/design";
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
+import { CANVAS_H, CANVAS_W, tableMetrics, type El, type MenuEl, type Slide, type TableEl } from "@/lib/design";
+
+const useIsoLayoutEffect = typeof window !== "undefined" ? useLayoutEffect : useEffect;
+
+/** Single line of text that is squeezed horizontally (never wrapped) when it is wider than its box. */
+function FitText({ children, style }: { children: React.ReactNode; style?: CSSProperties }) {
+  const outer = useRef<HTMLDivElement>(null);
+  const inner = useRef<HTMLSpanElement>(null);
+  const [k, setK] = useState(1);
+  useIsoLayoutEffect(() => {
+    const measure = () => {
+      const o = outer.current, i = inner.current;
+      if (!o || !i) return;
+      const need = i.scrollWidth, avail = o.clientWidth;
+      const next = need > avail && avail > 0 ? avail / need : 1;
+      setK((prev) => (Math.abs(prev - next) < 0.005 ? prev : next));
+    };
+    measure();
+    document.fonts?.ready.then(measure).catch(() => {});
+  });
+  return (
+    <div ref={outer} style={{ minWidth: 0, overflow: "hidden", whiteSpace: "nowrap", ...style }}>
+      <span ref={inner} style={{ display: "inline-block", transformOrigin: "left center", transform: k < 1 ? `scaleX(${k})` : undefined }}>
+        {children}
+      </span>
+    </div>
+  );
+}
+
+function TableBlock({ el }: { el: TableEl }) {
+  const m = tableMetrics(el);
+  const cols = el.columns.length;
+  const grid: CSSProperties = {
+    display: "grid",
+    gridTemplateColumns: `minmax(0, 1fr)${cols ? ` repeat(${cols}, ${el.colWidth}px)` : ""}`,
+  };
+  const up: CSSProperties = el.uppercase ? { textTransform: "uppercase" } : {};
+  const cell: CSSProperties = { display: "flex", alignItems: "center", justifyContent: "center", whiteSpace: "nowrap" };
+
+  // consecutive columns with the same group label share one header cell
+  const groups: { label: string; start: number; span: number; dx: number }[] = [];
+  el.columns.forEach((c, i) => {
+    const g = c.group ?? "";
+    const last = groups[groups.length - 1];
+    if (last && last.label === g) { last.span++; last.dx += c.dx ?? 0; }
+    else groups.push({ label: g, start: i, span: 1, dx: c.dx ?? 0 });
+  });
+
+  return (
+    <div style={{ width: "100%", height: "100%", fontFamily: el.fontFamily, color: el.color, fontWeight: 700 }}>
+      {m.hasGroups && (
+        <div style={{ ...grid, height: m.groupH, color: el.headerColor, fontSize: el.itemSize }}>
+          <div />
+          {groups.map((g, i) => (
+            <div key={i} style={{ ...cell, gridColumn: `${g.start + 2} / span ${g.span}`, transform: `translateX(${g.dx / g.span}px)` }}>{g.label}</div>
+          ))}
+        </div>
+      )}
+      {m.hasHeader && (
+        <div style={{ ...grid, height: m.headerH, alignItems: "center", marginBottom: m.gapH }}>
+          <div style={{
+            ...up, fontSize: el.titleSize, fontWeight: 900, color: el.titleColor, whiteSpace: "nowrap", lineHeight: 1,
+            textShadow: el.titleGlow ? `0 0 8px ${el.titleGlow}, 0 0 20px ${el.titleGlow}` : undefined,
+          }}>{el.title}</div>
+          {el.columns.map((c, i) => (
+            <div key={i} style={{ ...cell, color: el.headerColor, fontSize: el.itemSize, transform: c.dx ? `translateX(${c.dx}px)` : undefined }}>{c.label}</div>
+          ))}
+        </div>
+      )}
+      {el.rows.map((r, ri) => (
+        <div key={ri} style={{ ...grid, height: m.rowHeights[ri], alignItems: "start" }}>
+          <div style={{ minWidth: 0 }}>
+            <FitText style={{ ...up, fontSize: el.itemSize, height: m.rowH, lineHeight: `${m.rowH}px` }}>{r.name}</FitText>
+            {r.note && (
+              <div style={{ ...up, fontSize: Math.round(el.itemSize * 0.62), lineHeight: `${m.noteLineH}px`, whiteSpace: "pre", marginTop: -m.noteGap, opacity: 0.9 }}>{r.note}</div>
+            )}
+          </div>
+          {el.columns.map((c, i) => (
+            <div key={i} style={{ ...cell, height: m.rowH, fontSize: el.itemSize, color: el.priceColor, transform: c.dx ? `translateX(${c.dx}px)` : undefined }}>{r.prices[i] ?? ""}</div>
+          ))}
+        </div>
+      ))}
+    </div>
+  );
+}
 
 export const assetUrl = (id: string) => `/api/assets/${id}`;
 
@@ -58,6 +142,8 @@ export function ElementContent({ el, playVideo = true }: { el: El; playVideo?: b
       );
     case "menu":
       return <MenuBlock el={el} />;
+    case "table":
+      return <TableBlock el={el} />;
   }
 }
 

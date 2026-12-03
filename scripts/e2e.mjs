@@ -85,8 +85,11 @@ const d = full.design;
 d.slides[0].elements.push({ id: "t1", type: "text", x: 10, y: 10, w: 300, h: 60, text: "NEW", fontSize: 40, fontWeight: 700, fontFamily: "Arial", color: "#fff", align: "left" });
 const saved = await owner.req("PUT", `/api/menus/${menu.id}`, { version: 1, design: d });
 check("owner saves menu", saved.status === 200 && saved.data.version === 2);
+const tbl = { id: "tb1", type: "table", x: 0, y: 0, w: 600, h: 200, title: "Hot", columns: [{ label: "12 oz", group: "HOT" }], rows: [{ name: "Latte", prices: ["4"] }],
+  fontFamily: "Arial", titleSize: 28, itemSize: 24, colWidth: 75, uppercase: true, titleColor: "#fff", titleGlow: "", headerColor: "#fff", color: "#fff", priceColor: "#fff" };
+check("price table element saves", (await owner.req("PUT", `/api/menus/${menu.id}`, { version: 2, design: { slides: [{ ...d.slides[0], elements: [...d.slides[0].elements, tbl] }] } })).status === 200);
 check("stale save -> 409", (await admin.req("PUT", `/api/menus/${menu.id}`, { version: 1, design: d })).status === 409);
-check("bad design rejected", (await owner.req("PUT", `/api/menus/${menu.id}`, { version: 2, design: { slides: [{ nope: 1 }] } })).status === 400);
+check("bad design rejected", (await owner.req("PUT", `/api/menus/${menu.id}`, { version: 3, design: { slides: [{ nope: 1 }] } })).status === 400);
 const cfg3 = await tv.req("GET", `/api/device/config?etag=${encodeURIComponent(cfg.data.etag)}`, null, auth);
 check("TV sees updated menu", cfg3.data.design?.slides[0].elements.some((e) => e.id === "t1"));
 

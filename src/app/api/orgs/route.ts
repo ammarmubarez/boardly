@@ -3,6 +3,13 @@ import { q, q1 } from "@/lib/db";
 import { apiUser, canManageOrgs, HttpError } from "@/lib/auth";
 import { hashPassword, slugify } from "@/lib/crypto";
 
+/** List franchises (platform admin only). */
+export const GET = route(async () => {
+  const u = await apiUser();
+  if (!canManageOrgs(u)) throw new HttpError(403, "Only platform admins can list organizations");
+  return json(await q<any>("select id, name, slug from organizations order by name"));
+});
+
 /** Create a brand / franchise organization, optionally with its owner login. Platform admin only. */
 export const POST = route(async (req) => {
   const u = await apiUser();

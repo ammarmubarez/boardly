@@ -65,7 +65,54 @@ export interface MenuEl extends Base {
   color: string;
   priceColor: string;
 }
-export type El = TextEl | ShapeEl | ImageEl | VideoEl | MenuEl;
+/**
+ * A price table with size columns, e.g. "HOT BEVERAGES   12 oz  16 oz". Optional column groups
+ * ("HOT" / "ICED") sit above the labels. Row heights are fixed and derived from the font sizes so the
+ * editor, preview and TV all lay the table out identically (see tableMetrics).
+ */
+export interface TableColumn {
+  label: string;
+  group?: string; // consecutive columns sharing a group get one label above them
+  dx?: number; // nudge this column left/right (px) for hand-tuned alignment
+}
+export interface TableRow {
+  name: string;
+  note?: string; // small text under the name; "\n" starts a new line
+  prices: string[]; // one entry per column; "" leaves the cell empty
+}
+export interface TableEl extends Base {
+  type: "table";
+  title: string;
+  columns: TableColumn[];
+  rows: TableRow[];
+  fontFamily: string;
+  titleSize: number;
+  itemSize: number;
+  colWidth: number;
+  gap?: number; // space between the header and the first row
+  uppercase: boolean;
+  titleColor: string;
+  titleGlow: string; // "" for none
+  headerColor: string;
+  color: string;
+  priceColor: string;
+}
+export type El = TextEl | ShapeEl | ImageEl | VideoEl | MenuEl | TableEl;
+
+export function tableMetrics(el: Pick<TableEl, "title" | "titleSize" | "itemSize" | "columns" | "rows" | "gap">) {
+  const rowH = Math.round(el.itemSize * 1.3);
+  const noteLineH = Math.round(el.itemSize * 0.88);
+  const noteGap = Math.round(el.itemSize * 0.12);
+  const hasGroups = el.columns.some((c) => c.group);
+  const hasHeader = !!el.title || el.columns.some((c) => c.label);
+  const groupH = hasGroups ? Math.round(el.itemSize * 1.5) : 0;
+  const headerH = hasHeader ? Math.round(el.title ? Math.max(el.titleSize, el.itemSize) * 1.35 : el.itemSize * 1.15) : 0;
+  const gapH = hasHeader ? (el.gap ?? Math.round(el.itemSize * 0.54)) : 0;
+  const rowHeights = el.rows.map((r) => rowH + (r.note ? r.note.split("\n").length * noteLineH + noteGap : 0));
+  const total = groupH + headerH + gapH + rowHeights.reduce((a, b) => a + b, 0);
+  return { rowH, noteLineH, noteGap, groupH, headerH, gapH, rowHeights, total, hasHeader, hasGroups };
+}
+export const tableHeight = (el: Parameters<typeof tableMetrics>[0]) => tableMetrics(el).total;
 
 export interface Slide {
   id: string;
@@ -95,7 +142,7 @@ export function validateDesign(d: any): d is Design {
       typeof s.background === "string" &&
       Array.isArray(s.elements) &&
       s.elements.length <= 200 &&
-      s.elements.every((e: any) => e && typeof e.id === "string" && ["text", "shape", "image", "video", "menu"].includes(e.type)),
+      s.elements.every((e: any) => e && typeof e.id === "string" && ["text", "shape", "image", "video", "menu", "table"].includes(e.type)),
   );
 }
 
