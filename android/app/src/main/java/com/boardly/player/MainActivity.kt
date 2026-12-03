@@ -20,6 +20,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
 import android.view.inputmethod.EditorInfo
+import android.webkit.JavascriptInterface
 import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
@@ -34,22 +35,26 @@ import android.widget.TextView
  * Kiosk shell for the Boardly web player.
  *
  * All menu logic lives on the server (/player). This app only has to:
- *  - know which server to show (asked on first launch, or set over adb; see [handleIntent])
+ *  - find the server: built in, set over adb ([handleIntent]), or found on the Wi-Fi ([Discovery]), and find it
+ *    again if the computer running Boardly gets a new address
  *  - run full-screen and never let the screen sleep
  *  - keep the WebView alive and recover from network drops / renderer crashes
  *  - let the D-pad drive the on-screen code keypad (WebView focus handling does this natively)
  *
- * Pairing, the device token and the cached menu all live in the page's localStorage, which
- * persists across app restarts and reboots.
+ * Pairing, the device token and the cached menu are kept by the page through [Store] (the app's own storage),
+ * so they survive app restarts, reboots and the server's address changing.
  *
- * Changing the server later: press Back three times quickly, or over adb:
+ * Typing the server address by hand: press Back three times quickly, or over adb:
  *   adb shell am start -n com.boardly.player/.MainActivity --es url 192.168.1.23
  */
 class MainActivity : Activity() {
 
     private var web: WebView? = null
     private var notice: TextView? = null
+    private var status: TextView? = null
     private var failed = false
+    private var failures = 0
+    @Volatile private var searching = false
     private var dialogOpen = false
     private val backPresses = ArrayDeque<Long>()
     private val handler = Handler(Looper.getMainLooper())
@@ -75,7 +80,47 @@ class MainActivity : Activity() {
         handleIntent(intent)
         setContentView(createLayout())
         val url = playerUrl()
-        if (url == null) askForServer() else web?.loadUrl(url)
+        if (url == null) searchForServer() else web?.loadUrl(url)
+    }
+
+    /** Look for Boardly on this Wi-Fi; keep looking until it turns up. */
+    private fun searchForServer(previous: String? = null) {
+        if (searching) return
+        searching = true
+        if (previous == null) showStatus("Looking for Boardly on this Wi-Fi…")
+        val oldHost = previous?.let { Uri.parse(it).host }
+        Thread {
+            var attempt = 0
+            var found: String? = null
+            // stops once an address is set another way (typed in, or sent over adb)
+            while (found == null && !isFinishing && !isDestroyed && (previous != null || prefs.getString(KEY_URL, null) == null)) {
+                found = Discovery.find(this, oldHost)
+                if (found == null) {
+                    attempt++
+                    if (previous == null && attempt == 1) handler.post {
+                        showStatus("Looking for Boardly on this Wi-Fi…\n\nMake sure Boardly is running on the computer and this TV is on the same Wi-Fi.\n" +
+                            "Press Back 3 times to type the address instead.")
+                    }
+                    // a known server that is just switched off: stop and let the normal retries carry on
+                    if (previous != null) break
+                    SystemClock.sleep(5_000)
+                }
+            }
+            val url = found
+            handler.post {
+                searching = false
+                if (url == null || url == previous) return@post
+                prefs.edit().putString(KEY_URL, url).apply()
+                showStatus(null)
+                failures = 0
+                web?.loadUrl(url)
+            }
+        }.start()
+    }
+
+    private fun showStatus(text: String?) {
+        status?.text = text ?: ""
+        status?.visibility = if (text == null) View.GONE else View.VISIBLE
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -103,6 +148,15 @@ class MainActivity : Activity() {
             visibility = View.GONE
         }
         frame.addView(notice, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM))
+        status = TextView(this).apply {
+            setTextColor(Color.WHITE)
+            setBackgroundColor(Color.rgb(14, 14, 15))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 22f)
+            setPadding(96, 48, 96, 48)
+            gravity = Gravity.CENTER
+            visibility = View.GONE
+        }
+        frame.addView(status, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         return frame
     }
 
@@ -122,6 +176,8 @@ class MainActivity : Activity() {
                 loadWithOverviewMode = true
                 setSupportZoom(false)
             }
+            // the page keeps its device token here instead of only in localStorage, which belongs to one address
+            addJavascriptInterface(Store(context), "BoardlyNative")
             webViewClient = object : WebViewClient() {
                 override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
                     failed = false
@@ -133,6 +189,7 @@ class MainActivity : Activity() {
                     view.settings.cacheMode = WebSettings.LOAD_DEFAULT
                     handler.removeCallbacks(retry)
                     notice?.visibility = View.GONE
+                    failures = 0
                 }
 
                 override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
@@ -145,6 +202,9 @@ class MainActivity : Activity() {
                     notice?.visibility = View.VISIBLE
                     handler.removeCallbacks(retry)
                     handler.postDelayed(retry, RETRY_MS)
+                    // ~30s without the server: the computer may have a new address on the Wi-Fi; look for it
+                    val current = playerUrl()
+                    if (++failures >= 3 && current != null && Uri.parse(current).port == Discovery.PORT) searchForServer(current)
                 }
 
                 override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
@@ -190,6 +250,7 @@ class MainActivity : Activity() {
                 if (url == null) { input.error = "That doesn't look like an address"; return@setOnClickListener }
                 prefs.edit().putString(KEY_URL, url).apply()
                 dialog.dismiss()
+                showStatus(null)
                 web?.loadUrl(url)
             }
             input.requestFocus()
@@ -244,6 +305,14 @@ class MainActivity : Activity() {
             return true
         }
         return super.dispatchKeyEvent(event)
+    }
+
+    /** Key-value storage for the player page (device token, cached menu), kept by the app. */
+    class Store(context: Context) {
+        private val p = context.getSharedPreferences("boardly_page", Context.MODE_PRIVATE)
+        @JavascriptInterface fun get(key: String): String? = p.getString(key, null)
+        @JavascriptInterface fun set(key: String, value: String) { p.edit().putString(key, value).apply() }
+        @JavascriptInterface fun remove(key: String) { p.edit().remove(key).apply() }
     }
 
     companion object {

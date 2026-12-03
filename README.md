@@ -113,12 +113,16 @@ adb shell am start -n com.boardly.player/.MainActivity --es url 192.168.1.23   #
 adb shell appops set com.boardly.player SYSTEM_ALERT_WINDOW allow              # lets it start itself after a reboot
 ```
 
-Then enter the store's 8-digit code on the TV with the remote and pick which screen it is.
+The TV then shows a 6-character code; type it into **Connect a TV** on the store page (or enter the store's 8-digit
+code on the TV with the remote).
 
-- **Server address.** On first launch the app asks for it if none was set over adb. A bare IP (`192.168.1.23`) means
-  `http://192.168.1.23:3000/player`; a name (`menus.example.com`) means `https://…/player`. To change it later press
-  **Back three times quickly**, or run the `am start … --es url` line again. If the server can't be reached the TV says
-  so along the bottom and keeps retrying.
+- **Server address — found automatically.** On first launch the app looks for Boardly on its Wi-Fi: it asks every
+  address on the TV's network (port 3000) for `/api/device/hello` and uses the first that answers, then shows the
+  pairing code. If the computer later gets a new address, the TV notices after ~30 s of failed retries, looks again and
+  carries on — still paired, because the page keeps its device token in the app's storage (`BoardlyNative`), not only
+  in the browser storage of one address. An address can still be set: built in (`-PPLAYER_URL=…`, e.g. for a hosted
+  server), over adb (`--es url`), or typed after pressing **Back three times quickly**. A bare IP (`192.168.1.23`)
+  means `http://192.168.1.23:3000/player`; a name means `https://…/player`.
 - **Running the server on your own computer** for a store: `npm run dev` (or `npm run build && npm start`) listens on
   every network interface. Use the computer's IPv4 address (`ipconfig` on Windows) and allow Node.js through the
   firewall on private networks. Next's dev badge and error toasts are hidden on `/player`.

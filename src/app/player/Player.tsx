@@ -20,10 +20,33 @@ type State =
   | { kind: "enroll" }
   | { kind: "running"; config: Config; offline: boolean };
 
+/** Storage the Boardly TV app provides (Android). It outlives the server's address changing, which localStorage doesn't. */
+type NativeStore = { get(k: string): string | null; set(k: string, v: string): void; remove(k: string): void };
+const native = (): NativeStore | null => {
+  try { return (window as unknown as { BoardlyNative?: NativeStore }).BoardlyNative ?? null; } catch { return null; }
+};
+
 const ls = {
-  get: (k: string) => { try { return localStorage.getItem(k); } catch { return null; } },
-  set: (k: string, v: string) => { try { localStorage.setItem(k, v); } catch {} },
-  del: (k: string) => { try { localStorage.removeItem(k); } catch {} },
+  get: (k: string) => {
+    const n = native();
+    try {
+      const v = n?.get(k);
+      if (v != null) return v;
+    } catch {}
+    let v: string | null = null;
+    try { v = localStorage.getItem(k); } catch {}
+    // a TV paired before the app kept the token: move it over
+    if (v != null && n) { try { n.set(k, v); } catch {} }
+    return v;
+  },
+  set: (k: string, v: string) => {
+    try { native()?.set(k, v); } catch {}
+    try { localStorage.setItem(k, v); } catch {}
+  },
+  del: (k: string) => {
+    try { native()?.remove(k); } catch {}
+    try { localStorage.removeItem(k); } catch {}
+  },
 };
 
 /** 32 random bytes, base64url. getRandomValues works on plain http (crypto.subtle / randomUUID don't). */
