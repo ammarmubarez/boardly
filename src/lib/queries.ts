@@ -3,7 +3,7 @@ import { locationScope, type User } from "./auth";
 import type { Design } from "./design";
 import { extractPrices, type PriceEntry } from "./prices";
 
-export const ONLINE_SECONDS = 90; // TVs poll every 30s
+export const ONLINE_SECONDS = 45; // TVs poll every 10s
 
 export interface LocationRow {
   id: string; org_id: string; org_name: string; name: string; address: string; city: string; state: string;

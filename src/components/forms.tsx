@@ -3,7 +3,7 @@
  * Every create / edit action in the dashboard opens a Square-style dialog from a page-header button
  * instead of an inline form. Rows carry their own overflow (···) menu.
  */
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { api } from "@/lib/client";
 import { TEMPLATES } from "@/lib/design";
@@ -290,13 +290,15 @@ export function ScreenRow({ screen, menus, online, others }: {
   const [identified, setIdentified] = useState(false);
   const [swapOpen, setSwapOpen] = useState(false);
   const [swapWith, setSwapWith] = useState("");
+  const nameRef = useRef<HTMLInputElement>(null);
   useEffect(() => setName(screen.name), [screen.name]);
   const device = screen.claimed ? deviceName(screen.device_info) : "";
   const status = !screen.claimed ? { cls: "wait", text: "Waiting for a TV" } : online ? { cls: "on", text: "Online" } : { cls: "off", text: "Offline" };
   const items = [
-    ...(screen.claimed && others.length > 0 ? [{ label: "Make this TV a different screen…", onClick: () => { setSwapWith(""); setSwapOpen(true); } }] : []),
+    { label: "Rename", onClick: () => { nameRef.current?.focus(); nameRef.current?.select(); } },
+    ...(screen.claimed && others.length > 0 ? [{ label: "Swap with another TV…", onClick: () => { setSwapWith(""); setSwapOpen(true); } }] : []),
     ...(screen.claimed ? [
-      { label: identified ? "Identify sent ✓" : "Identify on TV", onClick: () => run(() => api("POST", `/api/screens/${screen.id}/identify`), () => { setIdentified(true); setTimeout(() => setIdentified(false), 8000); }) },
+      { label: identified ? "Name shown on the TV ✓" : "Identify on TV", onClick: () => run(() => api("POST", `/api/screens/${screen.id}/identify`), () => { setIdentified(true); setTimeout(() => setIdentified(false), 12000); }) },
       { label: "Disconnect TV", onClick: () => { if (confirm(`Disconnect the TV from "${screen.name}"? The screen and its menu are kept; a new TV can take its place.`)) run(() => api("POST", `/api/screens/${screen.id}/disconnect`)); } },
     ] : []),
     { label: "Delete screen", danger: true, onClick: () => { if (confirm(`Delete "${screen.name}"?${screen.claimed ? " Its TV will return to the code-entry screen." : ""}`)) run(() => api("DELETE", `/api/screens/${screen.id}`)); } },
@@ -304,8 +306,12 @@ export function ScreenRow({ screen, menus, online, others }: {
   return (
     <tr>
       <td>
-        <input className="ghost" value={name} aria-label="Screen name" onChange={(e) => setName(e.target.value)}
-          onBlur={() => name.trim() && name !== screen.name && run(() => api("PATCH", `/api/screens/${screen.id}`, { name }))} />
+        <label className="name-edit" title="Click to rename">
+          <input ref={nameRef} className="ghost" value={name} aria-label="TV name" maxLength={100} onChange={(e) => setName(e.target.value)}
+            onKeyDown={(e) => { if (e.key === "Enter") (e.target as HTMLInputElement).blur(); if (e.key === "Escape") { setName(screen.name); setTimeout(() => (e.target as HTMLInputElement).blur()); } }}
+            onBlur={() => { if (!name.trim()) setName(screen.name); else if (name !== screen.name) run(() => api("PATCH", `/api/screens/${screen.id}`, { name: name.trim() })); }} />
+          <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="M12 20h9" /><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z" /></svg>
+        </label>
         {error && <div className="err">{error}</div>}
       </td>
       <td>
@@ -322,21 +328,21 @@ export function ScreenRow({ screen, menus, online, others }: {
       <td className="muted small">{screen.last_seen_at ? new Date(screen.last_seen_at).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) : "—"}</td>
       <td className="right">
         <Kebab items={items} />
-        <Modal open={swapOpen} onClose={() => setSwapOpen(false)} title="Make this TV a different screen">
+        <Modal open={swapOpen} onClose={() => setSwapOpen(false)} title="Swap with another TV">
           <form onSubmit={(e) => { e.preventDefault(); if (swapWith) run(() => api("POST", `/api/screens/${screen.id}/swap`, { with: swapWith }), () => setSwapOpen(false)); }}>
-            <p className="dialog-lead">The TV that is “{screen.name}” now will show the screen you pick: its name and its menu.
-              If that screen has a TV too, the two TVs swap. Nothing needs to be done on the TVs; they change within 30 seconds.</p>
+            <p className="dialog-lead">“{screen.name}” and the one you pick trade names and menus, so each physical TV shows what the other did.
+              Use it if two TVs got mixed up. Nothing needs to be done on the TVs; they change within 10 seconds.</p>
             <div className="radio-list">
               {others.map((o) => (
                 <label key={o.id} className="radio-row">
                   <input type="radio" name={`swap-${screen.id}`} value={o.id} checked={swapWith === o.id} onChange={() => setSwapWith(o.id)} />
                   <span>{o.name}</span>
-                  <span className="muted small">{o.claimed ? "has a TV — they swap" : "no TV yet"}</span>
+                  <span className="muted small">{o.claimed ? "connected" : "no TV connected yet"}</span>
                 </label>
               ))}
             </div>
             {error && <div className="err">{error}</div>}
-            <div className="dialog-foot inner"><Footer busy={busy} onCancel={() => setSwapOpen(false)} submit="Switch screens" /></div>
+            <div className="dialog-foot inner"><Footer busy={busy} onCancel={() => setSwapOpen(false)} submit="Swap" /></div>
           </form>
         </Modal>
       </td>
@@ -371,7 +377,7 @@ export function ConnectTvButton({ locationId, screens, menus, secondary }: {
       <Modal open={open} onClose={close} title="Connect a TV">
         {done ? (
           <div>
-            <p className="dialog-lead">Connected. The TV is now <b>{done}</b> and shows its name for a few seconds, then its menu.</p>
+            <p className="dialog-lead">Connected. <b>{done}</b> starts showing its menu in a few seconds. You can rename it any time in the list.</p>
             <div className="dialog-foot inner"><button type="button" className="primary" onClick={close}>Done</button></div>
           </div>
         ) : (
@@ -384,15 +390,15 @@ export function ConnectTvButton({ locationId, screens, menus, secondary }: {
               <input className="pair-input" value={clean.length > 3 ? `${clean.slice(0, 3)} ${clean.slice(3)}` : clean} onChange={(e) => setCode(e.target.value)}
                 required autoFocus autoComplete="off" spellCheck={false} placeholder="K7Q 4MD" aria-label="Code shown on the TV" />
             </Field>
-            <Field label="Which screen is this TV?">
+            <Field label="Which TV is this?">
               <select value={screenId} onChange={(e) => setScreenId(e.target.value)}>
-                {screens.map((x) => <option key={x.id} value={x.id}>{x.name}{x.claimed ? " (replaces the TV on it)" : ""}</option>)}
-                <option value="new">New screen…</option>
+                {screens.map((x) => <option key={x.id} value={x.id}>{x.name}{x.claimed ? " (replaces the TV connected now)" : ""}</option>)}
+                <option value="new">A new TV…</option>
               </select>
             </Field>
             {screenId === "new" && (
               <>
-                <Field label="Screen name"><input value={name} onChange={(e) => setName(e.target.value)} placeholder="TV 3 – Specials" /></Field>
+                <Field label="Name this TV"><input value={name} onChange={(e) => setName(e.target.value)} placeholder="TV 3" /></Field>
                 <Field label="Shows">
                   <select value={menuId} onChange={(e) => setMenuId(e.target.value)}>
                     <option value="">Store default menu</option>

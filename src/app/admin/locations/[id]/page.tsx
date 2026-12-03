@@ -87,13 +87,13 @@ export default async function LocationPage({ params }: { params: Promise<{ id: s
         </section>
       )}
 
-      <Section title="Screens" aside={screens.length > 0 && connectTv(true)} sub={screens.length === 0 ? undefined : `${claimed} TV${claimed === 1 ? "" : "s"} connected · ${online} online · Choose what each TV shows under “Showing”. TVs update within 30 seconds.`}>
+      <Section title="Screens" aside={screens.length > 0 && connectTv(true)} sub={screens.length === 0 ? undefined : `${claimed} TV${claimed === 1 ? "" : "s"} connected · ${online} online · Click a name to rename it; choose what it shows under “Showing”. TVs update within 10 seconds.`}>
         {screens.length === 0 ? (
           <Empty icon="screen" title="No screens yet" text="Open the Boardly app on the TV and connect it with the code it shows, or add the screens first."
             action={<>{connectTv(true)} <AddScreenButton locationId={loc.id} menus={menus} secondary /></>} />
         ) : (
           <table className="tbl">
-            <thead><tr><th>Screen</th><th>Status</th><th>Showing</th><th>Last seen</th><th className="right" /></tr></thead>
+            <thead><tr><th>TV name</th><th>Status</th><th>Showing</th><th>Last seen</th><th className="right" /></tr></thead>
             <tbody>{screens.map((s: any) => <ScreenRow key={s.id} screen={{ ...s, last_seen_at: s.last_seen_at && String(s.last_seen_at) }} menus={menus} online={!!s.online}
               others={screens.filter((o: any) => o.id !== s.id).map((o: any) => ({ id: o.id, name: o.name, claimed: !!o.claimed }))} />)}</tbody>
           </table>

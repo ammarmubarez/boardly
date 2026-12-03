@@ -286,9 +286,11 @@ ul.list li:last-child { border-bottom: 0; }
 .choice:hover { background: #2c2c30; }
 .choice:focus, .choice:focus-visible { outline: none; border-color: #fff; background: #2c2c30; transform: scale(1.02); }
 .choice.other { font-size: 26px; font-weight: 500; color: #ffffffb3; background: transparent; border-color: #3a3a3d; }
-.identify { position: fixed; inset: 0; z-index: 100; background: #0e0e0ff0; color: #fff; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; animation: fade .4s ease; font-family: var(--font); }
-.identify .loc { font-size: 36px; color: #ffffff99; }
-.identify .scr { font-size: 140px; font-weight: 800; line-height: 1.1; letter-spacing: -.03em; }
+/* "Identify on TV": a small name tag in the corner for 5 s (sized to the screen, hides itself) */
+.identify { position: fixed; top: 3vh; right: 2.5vw; z-index: 100; padding: 1.1vh 1.6vw; border-radius: 1vh;
+  background: #fff; color: #111; font-family: var(--font); font-size: 2.6vh; font-weight: 700; letter-spacing: -.01em;
+  box-shadow: 0 .5vh 2vh #0006; pointer-events: none; animation: identify 5s ease forwards; }
+@keyframes identify { 0% { opacity: 0; transform: translateY(-1vh); } 6%, 90% { opacity: 1; transform: none; } 100% { opacity: 0; visibility: hidden; } }
 
 /* ---------- editor (Canva-style canvas, Square-style chrome) ---------- */
 .editor { position: fixed; inset: 0; display: grid; grid-template-columns: 72px 292px 1fr 300px; grid-template-rows: 56px 1fr 138px; background: #ededee; color: var(--ink-2); font-size: 13px; }
@@ -501,3 +503,9 @@ ul.list li:last-child { border-bottom: 0; }
 /* a dialog opened from inside a table cell must not inherit the cell's alignment / nowrap */
 .dialog { text-align: left; white-space: normal; }
 .pair-input { font-size: 24px !important; font-weight: 700; letter-spacing: .12em; text-transform: uppercase; font-variant-numeric: tabular-nums; height: 52px !important; }
+/* TV name in the screens table: looks like text, reads as editable */
+.name-edit { position: relative; display: inline-flex; align-items: center; gap: 6px; cursor: text; width: 100%; max-width: 260px; }
+.name-edit .ghost { max-width: none; flex: 1; }
+.name-edit svg { color: var(--muted); opacity: .55; flex: none; margin-left: -4px; }
+.name-edit:hover svg { opacity: 1; }
+.name-edit:focus-within svg { display: none; }

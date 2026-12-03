@@ -210,7 +210,7 @@ check("can't identify an unpaired screen", (await owner.req("POST", `/api/screen
 check("manager of another store can't identify", (await mgr.req("POST", `/api/screens/${tv1.id}/identify`)).status === 404);
 check("identify a screen", (await owner.req("POST", `/api/screens/${tv1.id}/identify`)).status === 200);
 const idA = (await devA.req("GET", "/api/device/config", null, authA)).data, idB = (await devB.req("GET", "/api/device/config", null, authB)).data;
-check("only the identified TV is told to show its name", idA.identifyMs > 0 && idA.identifyMs <= 45000 && idB.identifyMs === 0);
+check("only the identified TV is told to show its name", typeof idA.identifyId === "string" && idA.identifyId.length > 0 && idB.identifyId === null);
 
 check("disconnect keeps the screen", (await owner.req("POST", `/api/screens/${tv1.id}/disconnect`)).status === 200);
 check("disconnected TV is signed out", (await devA.req("GET", "/api/device/config", null, authA)).status === 401);

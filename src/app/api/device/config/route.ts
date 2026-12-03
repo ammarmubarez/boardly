@@ -5,7 +5,7 @@ import { sha256 } from "@/lib/crypto";
 import { applyPrices } from "@/lib/prices";
 
 /**
- * The TV polls this every ~30s. It doubles as the heartbeat (updates last_seen_at).
+ * The TV polls this every ~10s. It doubles as the heartbeat (updates last_seen_at).
  * `?etag=` lets the TV skip re-downloading a design it already has.
  * 401 means the screen was removed in the dashboard -> the TV returns to the "enter code" screen.
  */
@@ -16,7 +16,7 @@ export const GET = route(async (req) => {
   const row = await q1<any>(
     `select s.id as screen_id, s.name as screen_name, l.name as location_name, l.id as location_id,
             m.id as menu_id, m.version, m.design,
-            greatest(0, coalesce(round(extract(epoch from (s.identify_until - now())) * 1000), 0))::int as identify_ms
+            case when s.identify_until > now() then (extract(epoch from s.identify_until) * 1000)::bigint::text end as identify_id
        from screens s
        join locations l on l.id = s.location_id
        left join menus m on m.id = coalesce(s.menu_id, l.default_menu_id)
@@ -33,7 +33,7 @@ export const GET = route(async (req) => {
     : [];
   const priceTag = overrides.length ? ":" + sha256(JSON.stringify(overrides)).slice(0, 12) : "";
   const etag = row.menu_id ? `${row.menu_id}:${row.version}${priceTag}` : "none";
-  const base = { screenName: row.screen_name, locationName: row.location_name, etag, identifyMs: row.identify_ms };
+  const base = { screenName: row.screen_name, locationName: row.location_name, etag, identifyId: row.identify_id ?? null };
   if (new URL(req.url).searchParams.get("etag") === etag) return json({ ...base, unchanged: true });
   const design = row.design && overrides.length
     ? applyPrices(row.design, Object.fromEntries(overrides.map((o) => [o.key, o.price]))).design

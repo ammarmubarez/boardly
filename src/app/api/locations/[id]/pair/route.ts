@@ -35,7 +35,7 @@ export const POST = route<{ params: Promise<{ id: string }> }>(async (req, { par
   const taken = await q1("delete from pairing_requests where code = $1 returning code", [reqRow.code]);
   if (!taken) throw new HttpError(409, "That TV was just connected by someone else.");
   const screen = (await q<any>(
-    `update screens set token_hash = $2, device_info = $3, last_seen_at = now(), identify_until = now() + interval '20 seconds'
+    `update screens set token_hash = $2, device_info = $3, last_seen_at = now(), identify_until = null
       where id = $1 returning id, name`,
     [screenId, reqRow.token_hash, JSON.stringify(reqRow.device_info ?? {})],
   ))[0];

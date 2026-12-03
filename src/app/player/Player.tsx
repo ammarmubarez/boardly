@@ -8,7 +8,10 @@ const TOKEN_KEY = "boardly.token";
 const PENDING_KEY = "boardly.pendingToken";
 const PAIR_POLL_MS = 3_000;
 const CACHE_KEY = "boardly.config";
-const POLL_MS = 30_000;
+const POLL_MS = 10_000;
+/** the last "Identify" request this TV showed, so each click shows the banner once */
+const IDENTIFIED_KEY = "boardly.identified";
+const IDENTIFY_MS = 5_000;
 
 interface Config { screenName: string; locationName: string; etag: string; design: Design | null }
 
@@ -51,7 +54,7 @@ function TvStage({ children }: { children: React.ReactNode }) {
 
 export default function Player() {
   const [state, setState] = useState<State>({ kind: "loading" });
-  const [identifyUntil, setIdentifyUntil] = useState(0);
+  const [banner, setBanner] = useState<{ id: string; name: string } | null>(null);
   const etag = useRef<string>("");
   const cached = useRef<Config | null>(null);
 
@@ -76,8 +79,11 @@ export default function Player() {
         ls.set(CACHE_KEY, JSON.stringify(cached.current));
       }
       etag.current = data.etag;
-      // "Identify" pressed in the dashboard: show this screen's name until the window closes
-      if (data.identifyMs > 0) setIdentifyUntil(Date.now() + data.identifyMs);
+      // "Identify" pressed in the dashboard: a small banner with this TV's name, once per click
+      if (data.identifyId && data.identifyId !== ls.get(IDENTIFIED_KEY)) {
+        ls.set(IDENTIFIED_KEY, data.identifyId);
+        setBanner({ id: data.identifyId, name: data.screenName });
+      }
       setState((prev) => {
         // keep the same object identity when nothing changed so the slideshow doesn't restart
         if (data.unchanged && prev.kind === "running" && !prev.offline) return prev;
@@ -97,12 +103,12 @@ export default function Player() {
     return () => clearInterval(t);
   }, [poll]);
 
-  // hide the identify overlay when its window ends
+  // the banner also fades itself out with CSS, so it can't get stuck even if this timer doesn't fire
   useEffect(() => {
-    if (!identifyUntil) return;
-    const t = setTimeout(() => setIdentifyUntil(0), Math.max(0, identifyUntil - Date.now()));
+    if (!banner) return;
+    const t = setTimeout(() => setBanner(null), IDENTIFY_MS + 500);
     return () => clearTimeout(t);
-  }, [identifyUntil]);
+  }, [banner]);
 
   if (state.kind === "loading") return <div className="player-bg" />;
   if (state.kind === "enroll") return <EnrollScreen onDone={() => { etag.current = ""; cached.current = null; poll(); }} />;
@@ -114,16 +120,10 @@ export default function Player() {
       {hasMenu ? <Slideshow design={config.design!} /> : (
         <TvStage>
           <div className="kicker">{config.locationName.toUpperCase()}</div>
-          <h1>{config.screenName}</h1>
-          <p className="lead">Connected. Choose what this screen shows in the Boardly dashboard.</p>
+          <p className="lead">“{config.screenName}” is connected.<br />Choose a menu for it in the Boardly dashboard.</p>
         </TvStage>
       )}
-      {identifyUntil > 0 && (
-        <div className="identify" role="status">
-          <div className="loc">{config.locationName}</div>
-          <div className="scr">{config.screenName}</div>
-        </div>
-      )}
+      {banner && <div key={banner.id} className="identify" role="status">{banner.name}</div>}
     </>
   );
 }
@@ -206,8 +206,8 @@ function EnrollScreen({ onDone }: { onDone: () => void }) {
     return (
       <TvStage>
         <div className="kicker">{pick.locationName.toUpperCase()}</div>
-        <h1>Which screen is this?</h1>
-        <p className="lead">Pick the screen this TV should show.</p>
+        <h1>Which TV is this?</h1>
+        <p className="lead">Pick its name. You can change it later from the dashboard.</p>
         <div className="choices">
           {pick.options.map((o, i) => (
             <button key={o.id} autoFocus={i === 0} className="choice" disabled={busy} onClick={() => send(o.id)}>
@@ -215,7 +215,7 @@ function EnrollScreen({ onDone }: { onDone: () => void }) {
               <svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="m9 5 7 7-7 7" /></svg>
             </button>
           ))}
-          <button className="choice other" disabled={busy} onClick={() => send("new")}>+ Add as a new screen</button>
+          <button className="choice other" disabled={busy} onClick={() => send("new")}>+ Add as a new TV</button>
         </div>
         <div className="perr">{error}</div>
       </TvStage>

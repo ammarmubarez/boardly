@@ -40,11 +40,11 @@ A store has a *default menu*; any single screen can override it.
    - **On the TV with the remote:** type the store's 8-digit code. If the store has unpaired screens, the TV asks **"Which screen is this?"** (or *Add as a new screen*). With no screens defined, the TV just appears as "Screen N".
 
    The TV's setup screens are drawn on a 1920×1080 canvas scaled to the TV, so they fit the 960×540 viewport many 1080p Android TV boxes report.
-5. Assign a menu per screen (screens without one show the store default). Edits go live on the TVs within ~30 seconds.
+5. Assign a menu per screen (screens without one show the store default). Edits go live on the TVs within ~10 seconds.
 
-Everything after pairing is done from the dashboard, on the store's page: the **Showing** dropdown sets each TV's menu, and **Make this TV a different screen…** (in the row's ⋯ menu) gives a TV another screen's name and menu — if that screen has a TV too, the two swap. Nothing is touched on the TVs; they flash their new name and switch within 30 s. Rows also show the TV model (from its browser), e.g. *onn. 4K Streaming Box*.
+Everything after pairing is done from the dashboard, on the store's page. Each row is a TV: click its name to rename it (or ⋯ → *Rename*), and the **Showing** dropdown sets its menu. **Swap with another TV…** (⋯ menu) trades names and menus between two TVs if they got mixed up. TVs check in every 10 s, so changes show within ~10 s. Rows also show the TV model (from its browser), e.g. *onn. 4K Streaming Box*.
 
-Each screen row has **Identify** (flashes the screen's name on that TV for ~45 s, so you can tell which is which), **Disconnect TV** (keeps the screen and its menu, so a replacement TV can claim it with the same code) and **Delete**. Deleting a screen disconnects its TV, which falls back to the code-entry screen.
+Each row has **Identify on TV** (a small banner with the TV's name in the top corner for 5 s, shown once per click), **Disconnect TV** (keeps the screen and its menu, so a replacement TV can claim it with the same code) and **Delete**. Deleting a screen disconnects its TV, which falls back to the code-entry screen.
 *Generate new code* invalidates the old code for new screens; connected screens keep working.
 
 ## Run it locally
