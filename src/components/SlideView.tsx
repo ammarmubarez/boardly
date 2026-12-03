@@ -185,6 +185,7 @@ export function ElementContent({ el, playVideo = true }: { el: El; playVideo?: b
         // eslint-disable-next-line @next/next/no-img-element
         <img src={src} alt="" draggable={false}
           style={{ width: "100%", height: "100%", objectFit: el.fit, borderRadius: el.radius, display: "block",
+            ...(el.opacity !== undefined && el.opacity < 1 ? { opacity: el.opacity } : null),
             // "screen" drops the black; the extra contrast pushes an almost-black backdrop to true black first, so no faint box is left
             ...(el.blend === "screen" ? { mixBlendMode: "screen", filter: "contrast(1.3)" } : null) }} />
       );

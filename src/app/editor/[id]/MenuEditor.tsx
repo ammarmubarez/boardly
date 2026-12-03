@@ -681,6 +681,10 @@ function ElementPanel({ el, patch, onDelete, onDuplicate, onFront, onBack, onRep
           </div>
           <div className="btnrow"><button onClick={() => patch({ x: 0, y: 0, w: CANVAS_W, h: CANVAS_H, fit: "cover" }, "fill")}>Fill whole slide</button></div>
           {el.type === "image" && (
+            <div className="stack"><label>Opacity</label>
+              <input type="range" min={0.05} max={1} step={0.05} value={el.opacity ?? 1} onChange={(e) => patch({ opacity: +e.target.value >= 1 ? undefined : +e.target.value })} /></div>
+          )}
+          {el.type === "image" && (
             <label className="check"><input type="checkbox" checked={el.blend === "screen"} onChange={(e) => patch({ blend: e.target.checked ? "screen" : undefined })} />
               Hide black background <span className="hint">for photos shot on black</span></label>
           )}

@@ -213,10 +213,11 @@ are replaced). Positions, sizes and line spacing were measured from the PDFs and
 each board over the PDF. Two slips in the PDFs are fixed: the Draft latte prices read "7." / "8." and the seasonal
 prices sat half a line above their drinks. "PROTIEN" is spelled "Protein".
 
-The same script adds **Suggested – Hot Coffee**, a suggested extra screen that is put on no TV: the hot drinks,
-espresso and teas on the black board beside a neat line sketch of Mokafé's green cup with its emblem (the tree traced
-from a photo of the cup) and rising steam. The drawing is `assets/mokafe/sketch/cup-sketch.svg`, exported as
-`cup-sketch.webp`. Pick it for a screen on the store page.
+The same script adds **Screen 1 – Drinks (cup sketch)**, a suggested version of screen 1 that is put on no TV: the
+whole drinks board, unchanged, with a neat line sketch of Mokafé's green cup, its emblem (the tree traced from a photo
+of the cup) and rising steam standing faintly in the background (an image at 30% opacity; select it in the editor to
+change that). The drawing is `assets/mokafe/sketch/cup-sketch.svg`, exported as `cup-sketch.webp`. Pick the menu for a
+screen on the store page. An earlier "Suggested – Hot Coffee" menu from this script is renamed and rebuilt into it.
 
 Tables have three settings for matching a printed menu: *Title letters* (solid, outline, or engraved: hollow
 letters with fine diagonal lines), *Row height* and *Note size*. The fonts (Glacial Indifference, League Spartan,

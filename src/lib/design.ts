@@ -66,6 +66,8 @@ export interface ImageEl extends Base {
   shine?: Shine;
   /** "screen" lets the slide show through the dark parts of a photo, so a picture shot on black sits on any board. */
   blend?: "screen";
+  /** 0-1; below 1 the picture is see-through, e.g. a drawing set faintly behind the prices */
+  opacity?: number;
 }
 export interface VideoEl extends Base {
   type: "video";

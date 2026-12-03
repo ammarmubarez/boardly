@@ -45,6 +45,7 @@ export function normalizeElement(raw: Record<string, any>, assetIds: Set<string>
       const fit = raw.fit === "cover" ? "cover" : "contain";
       return type === "image"
         ? { ...box, type, assetId: raw.assetId, fit, radius: num(raw.radius, 0, 0, 2000), ...(raw.blend === "screen" ? { blend: "screen" as const } : {}),
+            ...(typeof raw.opacity === "number" && raw.opacity < 1 ? { opacity: num(raw.opacity, 1, 0.02, 1) } : {}),
             ...(isObj(raw.shine) ? { shine: shineFrom(raw.shine) } : {}) }
         : { ...box, type, assetId: raw.assetId, fit };
     }

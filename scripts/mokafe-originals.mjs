@@ -1,8 +1,8 @@
 // Adds Mokafé's original menus to a running Boardly instance and puts them on the store's screens:
 //   Screen 1 – Drinks  (assets/mokafe/reference/Astoria-TV1-Drinks-original.pdf)
 //   Screen 2 – Food    (assets/mokafe/reference/Astoria-TV2-Food-original.pdf)
-// and one suggested extra screen, not put on any TV ("Suggested – Hot Coffee": hot drinks beside a line sketch of
-// Mokafé's cup and emblem, assets/mokafe/sketch/cup-sketch.svg).
+// and a suggested version of screen 1, not put on any TV ("Screen 1 – Drinks (cup sketch)": the same drinks board with
+// a line sketch of Mokafé's cup and emblem faintly in the background, assets/mokafe/sketch/cup-sketch.svg).
 // Both are rebuilt as editable boards in the original look (black, engraved titles, the original photos), with every
 // price in a price table, so prices stay editable on the Prices pages and can differ per store. They are franchise
 // menus, so any Mokafé store can show them; the store-sign green board stays available.
@@ -24,7 +24,8 @@ const FILES = { ...Object.fromEntries(Object.entries(ORIGINAL_FILES).map(([k, f]
 const MENUS = [
   { name: "Screen 1 – Drinks", screen: "Screen 1 – Drinks", match: /\b1\b|drink/i, build: mokafeOriginalDrinks },
   { name: "Screen 2 – Food", screen: "Screen 2 – Food", match: /\b2\b|food/i, build: mokafeOriginalFood },
-  { name: "Suggested – Hot Coffee", build: mokafeSuggestedHot }, // a suggestion: on no screen until someone picks it
+  // a suggestion: on no screen until someone picks it. It replaces an earlier, hot-drinks-only suggestion.
+  { name: "Screen 1 – Drinks (cup sketch)", oldName: "Suggested – Hot Coffee", build: mokafeSuggestedHot },
 ];
 
 let cookie = "";
@@ -61,7 +62,9 @@ async function upload() {
 const menuIds = [];
 for (const m of MENUS) {
   let menu = existing.find((x) => x.name === m.name);
-  if (menu && !process.env.UPDATE) { console.log(`"${m.name}" already exists — left as it is (UPDATE=1 rebuilds it).`); menuIds.push(menu.id); continue; }
+  const old = !menu && m.oldName ? existing.find((x) => x.name === m.oldName) : undefined;
+  if (old) { menu = old; await call("PUT", `/api/menus/${old.id}`, { version: (await call("GET", `/api/menus/${old.id}`)).version, name: m.name }); }
+  if (menu && !old && !process.env.UPDATE) { console.log(`"${m.name}" already exists — left as it is (UPDATE=1 rebuilds it).`); menuIds.push(menu.id); continue; }
   assets ??= await upload();
   if (!menu) menu = await call("POST", "/api/menus", { orgId: org.id, name: m.name, template: "blank" });
   const { version } = await call("GET", `/api/menus/${menu.id}`);
