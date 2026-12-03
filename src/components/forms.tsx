@@ -241,26 +241,28 @@ export function AddScreenButton({ locationId, menus, secondary }: { locationId: 
 
 // ---------------------------------------------------------------- menus
 
-export function CreateMenuButton({ orgs, locations, canPickOrg }: {
-  orgs: { id: string; name: string }[];
-  locations: { id: string; name: string; org_id: string }[];
-  canPickOrg: boolean;
+/**
+ * Create a menu from a store or franchise page. `locations` are the stores the menu could be limited to;
+ * pass `lockedLocationId` when the user can only make menus for one store (store managers).
+ */
+export function CreateMenuButton({ orgId, orgName, locations, defaultLocationId = "", lockedLocationId, from, secondary }: {
+  orgId: string; orgName: string;
+  locations: { id: string; name: string }[];
+  defaultLocationId?: string; lockedLocationId?: string; from: string; secondary?: boolean;
 }) {
   const { busy, error, run, router, setError } = useAction();
   const [open, setOpen] = useState(false);
   const [name, setName] = useState("");
   const [template, setTemplate] = useState("cafe");
-  const [orgId, setOrgId] = useState(orgs[0]?.id ?? "");
-  const [locationId, setLocationId] = useState("");
-  const locs = locations.filter((l) => !canPickOrg || l.org_id === orgId);
+  const [locationId, setLocationId] = useState(lockedLocationId ?? defaultLocationId);
   const close = () => { setOpen(false); setError(""); };
   return (
     <>
-      <button type="button" className="primary" onClick={() => setOpen(true)}>Create menu</button>
+      <button type="button" className={secondary ? "secondary" : "primary"} onClick={() => setOpen(true)}>Create menu</button>
       <Modal open={open} onClose={close} title="Create menu">
         <form onSubmit={(e) => { e.preventDefault(); run(async () => {
-          const m = await api("POST", "/api/menus", { name, template, orgId: canPickOrg ? orgId : undefined, locationId: locationId || undefined });
-          router.push(`/editor/${m.id}`);
+          const m = await api("POST", "/api/menus", { name, template, orgId, locationId: locationId || undefined });
+          router.push(`/editor/${m.id}?from=${encodeURIComponent(from)}`);
         }); }}>
           <Field label="Menu name"><input value={name} onChange={(e) => setName(e.target.value)} required autoFocus placeholder="Summer menu" /></Field>
           <Field label="Start from">
@@ -268,18 +270,11 @@ export function CreateMenuButton({ orgs, locations, canPickOrg }: {
               {Object.entries(TEMPLATES).map(([k, t]) => <option key={k} value={k}>{t.label} template</option>)}
             </select>
           </Field>
-          {canPickOrg && (
-            <Field label="Franchise">
-              <select value={orgId} onChange={(e) => { setOrgId(e.target.value); setLocationId(""); }}>
-                {orgs.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
-              </select>
-            </Field>
-          )}
-          {locations.length > 0 && (
-            <Field label="Available at">
+          {!lockedLocationId && (
+            <Field label="Available at" hint="Franchise-wide menus can be shown on any store's screens.">
               <select value={locationId} onChange={(e) => setLocationId(e.target.value)}>
-                <option value="">{locs.length > 1 || canPickOrg ? "All locations (franchise-wide)" : "This store"}</option>
-                {locs.map((l) => <option key={l.id} value={l.id}>Only {l.name}</option>)}
+                <option value="">All {orgName} stores</option>
+                {locations.map((l) => <option key={l.id} value={l.id}>Only {l.name}</option>)}
               </select>
             </Field>
           )}
@@ -287,6 +282,21 @@ export function CreateMenuButton({ orgs, locations, canPickOrg }: {
           <div className="dialog-foot inner"><Footer busy={busy} onCancel={close} submit="Create and open editor" /></div>
         </form>
       </Modal>
+    </>
+  );
+}
+
+export function MenuRowActions({ menu, href, canDelete }: { menu: { id: string; name: string }; href: string; canDelete: boolean }) {
+  const { run, router, error } = useAction();
+  return (
+    <>
+      <Kebab items={[
+        { label: "Open editor", onClick: () => router.push(href) },
+        ...(canDelete ? [{ label: "Delete menu", danger: true, onClick: () => {
+          if (confirm(`Delete "${menu.name}"? Screens showing it fall back to their store's default menu.`)) run(() => api("DELETE", `/api/menus/${menu.id}`));
+        } }] : []),
+      ]} />
+      {error && <div className="err">{error}</div>}
     </>
   );
 }

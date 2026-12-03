@@ -18,9 +18,10 @@ const clone = <T,>(v: T): T => JSON.parse(JSON.stringify(v));
 interface Props {
   menu: { id: string; name: string; version: number; design: Design; orgId: string };
   scopeLabel: string;
+  back: { href: string; label: string };
 }
 
-export default function MenuEditor({ menu, scopeLabel }: Props) {
+export default function MenuEditor({ menu, scopeLabel, back }: Props) {
   const [design, setDesign] = useState<Design>(menu.design);
   const designRef = useRef(design);
   const [name, setName] = useState(menu.name);
@@ -317,9 +318,9 @@ export default function MenuEditor({ menu, scopeLabel }: Props) {
   return (
     <div className="editor">
       <div className="bar">
-        <Link href="/admin/menus" className="btn secondary sm" aria-label="Back to menus">
+        <Link href={back.href} className="btn secondary sm" aria-label={`Back to ${back.label}`}>
           <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="M15 5l-7 7 7 7" /></svg>
-          Menus
+          {back.label}
         </Link>
         <span className="sep" />
         <input className="title" value={name} onChange={(e) => { setName(e.target.value); setDirty(true); }} aria-label="Menu name" />

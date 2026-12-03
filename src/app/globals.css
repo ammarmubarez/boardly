@@ -140,6 +140,7 @@ select.ghost { background-color: transparent; }
 .tbl .withthumb small { display: block; font-weight: 400; color: var(--muted); font-size: 12px; }
 .mthumb { width: 72px; height: 40.5px; border-radius: 4px; overflow: hidden; background: #111; border: 1px solid var(--line); flex: none; display: block; line-height: 0; }
 .tbl td.right { white-space: nowrap; }
+.tbl td.right .kebab, .tbl td.right .btn { vertical-align: middle; }
 .pills { display: inline-flex; gap: 6px; flex-wrap: wrap; }
 .pill { display: inline-flex; align-items: center; font-size: 12px; font-weight: 600; padding: 3px 10px; border-radius: 999px; background: var(--soft); color: #3a3d42; white-space: nowrap; }
 .pill.on { background: var(--ok-bg); color: var(--ok); }

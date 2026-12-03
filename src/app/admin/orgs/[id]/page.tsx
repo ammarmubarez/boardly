@@ -2,10 +2,11 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { requireUser } from "@/lib/auth";
 import { q, q1 } from "@/lib/db";
-import { listLocations, when } from "@/lib/queries";
+import { listLocations, menusFor } from "@/lib/queries";
+import { MenusTable } from "@/components/MenusTable";
 import { LocationsTable } from "@/components/LocationsTable";
-import { AddLoginButton, CreateLocationButton, OrgActions } from "@/components/forms";
-import { Empty, PageHead, Section, Tile, Tiles } from "@/components/page";
+import { AddLoginButton, CreateLocationButton, CreateMenuButton, OrgActions } from "@/components/forms";
+import { PageHead, Section, Tile, Tiles } from "@/components/page";
 
 /** Franchise detail: platform admins see every location of a brand here. */
 export default async function OrgPage({ params }: { params: Promise<{ id: string }> }) {
@@ -17,8 +18,9 @@ export default async function OrgPage({ params }: { params: Promise<{ id: string
 
   const locations = await listLocations(u, id);
   const owners = await q<{ id: string; email: string; name: string }>("select id, email, name from users where org_id = $1 and role = 'org_owner' order by email", [id]);
-  const menus = await q<{ id: string; name: string; location_name: string | null; updated_at: string }>(
-    "select m.id, m.name, l.name as location_name, m.updated_at from menus m left join locations l on l.id = m.location_id where m.org_id = $1 order by m.name", [id]);
+  const menus = await menusFor(id);
+  const here = `/admin/orgs/${id}`;
+  const createMenu = <CreateMenuButton orgId={org.id} orgName={org.name} locations={locations.map((l) => ({ id: l.id, name: l.name }))} from={here} secondary />;
   const screens = locations.reduce((a, l) => a + l.screens, 0);
   const online = locations.reduce((a, l) => a + l.online, 0);
 
@@ -41,20 +43,9 @@ export default async function OrgPage({ params }: { params: Promise<{ id: string
         <LocationsTable rows={locations} showOrg={false} search={locations.length > 6} emptyAction={<CreateLocationButton orgId={org.id} />} />
       </Section>
 
-      <Section title="Menus" sub="You can open and edit any of these on the owner's behalf." aside={<Link className="link" href="/admin/menus">All menus</Link>}>
-        {menus.length === 0 ? <Empty icon="menu" title="No menus yet" text="Create one from the Menus page and pick this franchise." /> : (
-          <table className="tbl">
-            <thead><tr><th>Menu</th><th>Available at</th><th>Updated</th><th className="right" /></tr></thead>
-            <tbody>{menus.map((m) => (
-              <tr key={m.id}>
-                <td><Link className="rowlink" href={`/editor/${m.id}`}>{m.name}</Link></td>
-                <td>{m.location_name ?? <span className="pill none">All locations</span>}</td>
-                <td className="muted">{when(m.updated_at)}</td>
-                <td className="right"><Link className="btn secondary sm" href={`/editor/${m.id}`}>Open</Link></td>
-              </tr>
-            ))}</tbody>
-          </table>
-        )}
+      <Section title="Menus" sub="Franchise-wide menus can go on any store's screens. You can edit any of them on the owner's behalf."
+        aside={menus.length > 0 && createMenu}>
+        <MenusTable rows={menus} from={here} canDelete={() => true} emptyAction={createMenu} />
       </Section>
 
       <Section title="Owner logins" sub="Franchise owners see every store of this brand." aside={<AddLoginButton role="org_owner" orgId={org.id} label="Add owner login" />}>

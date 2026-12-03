@@ -2,8 +2,9 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { requireUser, getLocationFor, HttpError } from "@/lib/auth";
 import { q, q1 } from "@/lib/db";
-import { assignableMenus, ONLINE_SECONDS } from "@/lib/queries";
-import { AddLoginButton, AddScreenButton, EditLocationButton, RotateCode, ScreenRow } from "@/components/forms";
+import { assignableMenus, menusFor, ONLINE_SECONDS } from "@/lib/queries";
+import { MenusTable } from "@/components/MenusTable";
+import { AddLoginButton, AddScreenButton, CreateMenuButton, EditLocationButton, RotateCode, ScreenRow } from "@/components/forms";
 import { Empty, PageHead, Section } from "@/components/page";
 
 export default async function LocationPage({ params }: { params: Promise<{ id: string }> }) {
@@ -24,6 +25,12 @@ export default async function LocationPage({ params }: { params: Promise<{ id: s
   const claimed = screens.filter((s: any) => s.claimed).length;
   const defaultMenu = menus.find((m) => m.id === loc.default_menu_id);
   const canManage = u.role !== "location_manager";
+  const menuRows = await menusFor(loc.org_id, loc.id);
+  const here = `/admin/locations/${loc.id}`;
+  const createMenu = (secondary?: boolean) => (
+    <CreateMenuButton orgId={loc.org_id} orgName={org.name} locations={[{ id: loc.id, name: loc.name }]} defaultLocationId={loc.id}
+      lockedLocationId={canManage ? undefined : loc.id} from={here} secondary={secondary} />
+  );
 
   return (
     <>
@@ -53,6 +60,11 @@ export default async function LocationPage({ params }: { params: Promise<{ id: s
         )}
       </Section>
 
+      <Section title="Menus" sub={`Menus made for ${loc.name}, plus ${org.name}'s franchise-wide menus.`} aside={menuRows.length > 0 && createMenu(true)}>
+        <MenusTable rows={menuRows} from={here} emptyAction={createMenu(true)}
+          canDelete={(m) => canManage || m.location_id === loc.id} />
+      </Section>
+
       <div className="two-col">
         <Section title="Store code" sub="Type this on a new TV to connect it.">
           <RotateCode locationId={loc.id} code={loc.enroll_code} />
@@ -67,7 +79,7 @@ export default async function LocationPage({ params }: { params: Promise<{ id: s
           <dl className="kv">
             <dt>Franchise</dt><dd>{org.name}</dd>
             <dt>Address</dt><dd>{[loc.address, [loc.city, loc.state].filter(Boolean).join(", ")].filter(Boolean).join(", ") || <span className="muted">Not set</span>}</dd>
-            <dt>Default menu</dt><dd>{defaultMenu ? <Link className="link" href={`/editor/${defaultMenu.id}`}>{defaultMenu.name}</Link> : <span className="muted">None</span>}</dd>
+            <dt>Default menu</dt><dd>{defaultMenu ? <Link className="link" href={`/editor/${defaultMenu.id}?from=${encodeURIComponent(here)}`}>{defaultMenu.name}</Link> : <span className="muted">None</span>}</dd>
             <dt>Managers</dt>
             <dd>
               {managers.length === 0 ? <span className="muted">No manager logins</span> : <ul className="plain">{managers.map((m) => <li key={m.email}>{m.name ? <>{m.name} <span className="muted">· {m.email}</span></> : m.email}</li>)}</ul>}

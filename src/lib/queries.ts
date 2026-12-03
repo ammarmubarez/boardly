@@ -61,3 +61,28 @@ export function assignableMenus(loc: { id: string; org_id: string }) {
 
 export const when = (d: string | Date | null) =>
   d ? new Date(d).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) : "—";
+
+export interface MenuListRow {
+  id: string; name: string; location_id: string | null; location_name: string | null; updated_at: string; design: Design;
+  screens: number;
+}
+
+/**
+ * Menus for a franchise page (all of them) or a store page (franchise-wide + that store's own), with how many
+ * screens show each one (directly, or through a store default).
+ */
+export function menusFor(orgId: string, locationId?: string) {
+  const params: unknown[] = [orgId];
+  let where = "m.org_id = $1";
+  if (locationId) { params.push(locationId); where += " and (m.location_id is null or m.location_id = $2)"; }
+  return q<MenuListRow>(
+    `select m.id, m.name, m.location_id, l.name as location_name, m.updated_at, m.design,
+            (select count(*)::int from screens s join locations sl on sl.id = s.location_id
+              where sl.org_id = m.org_id ${locationId ? "and s.location_id = $2" : ""}
+                and coalesce(s.menu_id, sl.default_menu_id) = m.id) as screens
+       from menus m left join locations l on l.id = m.location_id
+      where ${where}
+      order by (m.location_id is null), m.name`,
+    params,
+  );
+}

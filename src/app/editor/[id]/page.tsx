@@ -5,17 +5,37 @@ import MenuEditor from "./MenuEditor";
 
 export const dynamic = "force-dynamic";
 
-export default async function EditorPage({ params }: { params: Promise<{ id: string }> }) {
+export default async function EditorPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ from?: string }> }) {
   const u = await requireUser();
   const { id } = await params;
+  const { from } = await searchParams;
   let menu: any;
   try { menu = await getMenuFor(u, id); } catch (e) { if (e instanceof HttpError) notFound(); throw e; }
   const org = await q1<{ name: string }>("select name from organizations where id = $1", [menu.org_id]);
   const loc = menu.location_id ? await q1<{ name: string }>("select name from locations where id = $1", [menu.location_id]) : null;
+
+  // Back goes to the store / franchise page the editor was opened from; otherwise the menu's own store or franchise.
+  let back = { href: "/admin/locations", label: "Stores" };
+  const fromStore = from?.match(/^\/admin\/locations\/([0-9a-f-]{36})$/)?.[1];
+  const fromOrg = from?.match(/^\/admin\/orgs\/([0-9a-f-]{36})$/)?.[1];
+  if (fromStore) {
+    const l = await q1<{ name: string }>("select name from locations where id = $1 and org_id = $2", [fromStore, menu.org_id]);
+    if (l) back = { href: from!, label: l.name };
+  } else if (fromOrg && u.role === "platform_admin" && fromOrg === menu.org_id) {
+    back = { href: from!, label: org?.name ?? "Franchise" };
+  } else if (u.role === "location_manager") {
+    back = { href: `/admin/locations/${u.location_id}`, label: "My store" };
+  } else if (menu.location_id && loc) {
+    back = { href: `/admin/locations/${menu.location_id}`, label: loc.name };
+  } else if (u.role === "platform_admin") {
+    back = { href: `/admin/orgs/${menu.org_id}`, label: org?.name ?? "Franchise" };
+  }
+
   return (
     <MenuEditor
       menu={{ id: menu.id, name: menu.name, version: menu.version, design: menu.design, orgId: menu.org_id }}
-      scopeLabel={loc ? `${org?.name} · ${loc.name} only` : `${org?.name} · all locations`}
+      scopeLabel={loc ? `${org?.name} · ${loc.name} only` : `${org?.name} · all stores`}
+      back={back}
     />
   );
 }
