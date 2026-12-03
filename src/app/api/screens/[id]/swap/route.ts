@@ -22,7 +22,7 @@ export const POST = route<{ params: Promise<{ id: string }> }>(async (req, { par
   await getLocationFor(u, a.location_id); // tenant scope
   await q(
     `update screens s set name = o.name, menu_id = o.menu_id,
-            identify_until = case when s.token_hash is null then null else now() + interval '12 seconds' end
+            identify_until = case when s.token_hash is null then null else now() + interval '35 seconds' end
        from screens o
       where s.id in ($1, $2) and o.id in ($1, $2) and o.id <> s.id`,
     [a.id, b.id],
