@@ -17,8 +17,11 @@ export function LocationsTable({ rows, showOrg }: { rows: LocationRow[]; showOrg
             {showOrg && <td><Link href={`/admin/orgs/${l.org_id}`}>{l.org_name}</Link></td>}
             <td>{[l.city, l.state].filter(Boolean).join(", ") || "—"}</td>
             <td>
-              {l.screens === 0 ? <span className="muted">None connected</span> : (
-                <span className={`pill ${l.online === l.screens ? "on" : l.online === 0 ? "off" : ""}`}><i />{l.online}/{l.screens} online</span>
+              {l.screens === 0 && l.waiting === 0 ? <span className="muted">None</span> : (
+                <>
+                  {l.screens > 0 && <span className={`pill ${l.online === l.screens ? "on" : l.online === 0 ? "off" : ""}`}><i />{l.online}/{l.screens} online</span>}
+                  {l.waiting > 0 && <span className="muted small"> {l.screens > 0 ? "· " : ""}{l.waiting} waiting for a TV</span>}
+                </>
               )}
             </td>
             <td>{l.menu_name ?? <span className="muted">—</span>}</td>

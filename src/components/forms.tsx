@@ -153,30 +153,66 @@ export function RotateCode({ locationId, code }: { locationId: string; code: str
 }
 
 export function ScreenRow({ screen, menus, online }: {
-  screen: { id: string; name: string; menu_id: string | null; last_seen_at: string | null; menu_name: string | null };
+  screen: { id: string; name: string; menu_id: string | null; last_seen_at: string | null; claimed: boolean };
   menus: { id: string; name: string }[];
   online: boolean;
 }) {
   const { busy, error, run } = useAction();
   const [name, setName] = useState(screen.name);
+  const [identified, setIdentified] = useState(false);
+  const status = !screen.claimed ? { cls: "", text: "Waiting for a TV" } : online ? { cls: "on", text: "Online" } : { cls: "off", text: "Offline" };
   return (
     <tr>
       <td>
-        <input value={name} onChange={(e) => setName(e.target.value)} style={{ width: 150 }}
+        <input value={name} onChange={(e) => setName(e.target.value)} style={{ width: 170 }}
           onBlur={() => name.trim() && name !== screen.name && run(() => api("PATCH", `/api/screens/${screen.id}`, { name }))} />
       </td>
-      <td><span className={`pill ${online ? "on" : "off"}`}><i />{online ? "Online" : screen.last_seen_at ? "Offline" : "Never connected"}</span></td>
+      <td><span className={`pill ${status.cls}`}><i />{status.text}</span></td>
       <td>
         <select value={screen.menu_id ?? ""} disabled={busy} onChange={(e) => run(() => api("PATCH", `/api/screens/${screen.id}`, { menuId: e.target.value || null }))}>
           <option value="">Use store default</option>
           {menus.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
         </select>
       </td>
-      <td style={{ textAlign: "right" }}>
-        <button className="sm danger" disabled={busy} onClick={() => { if (confirm(`Remove "${screen.name}"? The TV will return to the code-entry screen.`)) run(() => api("DELETE", `/api/screens/${screen.id}`)); }}>Remove</button>
+      <td style={{ textAlign: "right", whiteSpace: "nowrap" }}>
+        {screen.claimed && (
+          <>
+            <button className="sm" disabled={busy} title="Shows this screen's name on the TV for a few seconds (can take up to 30s to appear)"
+              onClick={() => run(() => api("POST", `/api/screens/${screen.id}/identify`), () => { setIdentified(true); setTimeout(() => setIdentified(false), 8000); })}>
+              {identified ? "Sent ✓" : "Identify"}
+            </button>{" "}
+            <button className="sm" disabled={busy} title="Unpair this TV but keep the screen and its menu, e.g. to swap in a new device"
+              onClick={() => { if (confirm(`Disconnect the TV from "${screen.name}"? The screen and its menu are kept; a new TV can take its place.`)) run(() => api("POST", `/api/screens/${screen.id}/disconnect`)); }}>
+              Disconnect TV
+            </button>{" "}
+          </>
+        )}
+        <button className="sm danger" disabled={busy} onClick={() => { if (confirm(`Delete "${screen.name}"?${screen.claimed ? " Its TV will return to the code-entry screen." : ""}`)) run(() => api("DELETE", `/api/screens/${screen.id}`)); }}>Delete</button>
         {error && <div className="err">{error}</div>}
       </td>
     </tr>
+  );
+}
+
+export function AddScreenForm({ locationId, menus }: { locationId: string; menus: { id: string; name: string; location_id: string | null }[] }) {
+  const { busy, error, run } = useAction();
+  const [name, setName] = useState("");
+  const [menuId, setMenuId] = useState("");
+  return (
+    <form onSubmit={(e) => { e.preventDefault(); run(() => api("POST", `/api/locations/${locationId}/screens`, { name, menuId: menuId || undefined }), () => { setName(""); setMenuId(""); }); }}
+      style={{ marginTop: 16, paddingTop: 16, borderTop: "1px solid var(--line)" }}>
+      <div style={{ fontWeight: 600, marginBottom: 8 }}>Add a screen</div>
+      <div className="row">
+        <div className="field"><label>Screen name</label><input value={name} onChange={(e) => setName(e.target.value)} required placeholder="TV 2 – Food" /></div>
+        <div className="field"><label>Shows</label>
+          <select value={menuId} onChange={(e) => setMenuId(e.target.value)}>
+            <option value="">Store default</option>
+            {menus.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
+          </select></div>
+        <button disabled={busy}>Add screen</button>
+      </div>
+      {error && <div className="err">{error}</div>}
+    </form>
   );
 }
 

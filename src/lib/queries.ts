@@ -5,7 +5,7 @@ export const ONLINE_SECONDS = 90; // TVs poll every 30s
 
 export interface LocationRow {
   id: string; org_id: string; org_name: string; name: string; address: string; city: string; state: string;
-  enroll_code: string; default_menu_id: string | null; menu_name: string | null; screens: number; online: number;
+  enroll_code: string; default_menu_id: string | null; menu_name: string | null; screens: number; online: number; waiting: number;
 }
 
 /** Stores the user may see, with screen counts. Optionally narrowed to one franchise. */
@@ -17,8 +17,9 @@ export async function listLocations(u: User, orgId?: string): Promise<LocationRo
   return q<LocationRow>(
     `select l.id, l.org_id, o.name as org_name, l.name, l.address, l.city, l.state, l.enroll_code,
             l.default_menu_id, m.name as menu_name,
-            count(s.id)::int as screens,
-            (count(s.id) filter (where s.last_seen_at > now() - interval '${ONLINE_SECONDS} seconds'))::int as online
+            (count(s.id) filter (where s.token_hash is not null))::int as screens,
+            (count(s.id) filter (where s.token_hash is not null and s.last_seen_at > now() - interval '${ONLINE_SECONDS} seconds'))::int as online,
+            (count(s.id) filter (where s.token_hash is null))::int as waiting
        from locations l
        join organizations o on o.id = l.org_id
        left join menus m on m.id = l.default_menu_id

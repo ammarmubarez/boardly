@@ -20,7 +20,7 @@ export default async function Overview() {
       ? await q<{ id: string; name: string; stores: number; screens: number; online: number; owners: string | null }>(
           `select o.id, o.name,
                   (select count(*)::int from locations l where l.org_id = o.id) as stores,
-                  (select count(*)::int from screens s join locations l on l.id = s.location_id where l.org_id = o.id) as screens,
+                  (select count(*)::int from screens s join locations l on l.id = s.location_id where l.org_id = o.id and s.token_hash is not null) as screens,
                   (select count(*)::int from screens s join locations l on l.id = s.location_id
                     where l.org_id = o.id and s.last_seen_at > now() - interval '90 seconds') as online,
                   (select string_agg(email, ', ') from users where org_id = o.id and role = 'org_owner') as owners

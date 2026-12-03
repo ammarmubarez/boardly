@@ -32,11 +32,12 @@ A store has a *default menu*; any single screen can override it.
 ## How a store gets connected
 
 1. You create the franchise (and owner login) in **Overview → Add a franchise**, then add its stores.
-2. Each store has an **8-digit code** (Store page → *Add a screen*). Give it to the store.
-3. On the TV, they open the Boardly app and type the code with the remote. The screen appears in the dashboard.
-4. Assign a menu (store default or per screen). Edits go live on the TVs within ~30 seconds.
+2. Each store has an **8-digit code** (Store page → *Store code*). Give it to the store.
+3. Optionally define the store's **screens** ahead of time (Store page → *Add a screen*, e.g. "TV 1 – Drinks", "TV 2 – Food"), each with its own menu.
+4. On each TV, they open the Boardly app and type the code with the remote. If the store has unpaired screens, the TV asks **"Which screen is this?"** and the person picks one (or *Add as a new screen*). With no screens defined, the TV just appears as "Screen N".
+5. Assign a menu per screen (screens without one show the store default). Edits go live on the TVs within ~30 seconds.
 
-Removing a screen in the dashboard disconnects the TV, which falls back to the code-entry screen.
+Each screen row has **Identify** (flashes the screen's name on that TV for ~45 s, so you can tell which is which), **Disconnect TV** (keeps the screen and its menu, so a replacement TV can claim it with the same code) and **Delete**. Deleting a screen disconnects its TV, which falls back to the code-entry screen.
 *Generate new code* invalidates the old code for new screens; connected screens keep working.
 
 ## Run it locally

@@ -133,4 +133,43 @@ const rot = await owner.req("POST", `/api/locations/${locA.id}/rotate-code`);
 check("rotate code", /^\d{8}$/.test(rot.data?.enroll_code) && rot.data.enroll_code !== locA.enroll_code);
 check("old code stops working", (await tv.req("POST", "/api/device/enroll", { code: locA.enroll_code })).status === 404);
 
+
+// --- several screens in one store ---
+const multi = (await owner.req("POST", "/api/locations", { name: "Multi-screen store" })).data;
+const tv1 = (await owner.req("POST", `/api/locations/${multi.id}/screens`, { name: "TV 1 – Drinks", menuId: menu.id })).data;
+const tv2 = (await owner.req("POST", `/api/locations/${multi.id}/screens`, { name: "TV 2 – Food" })).data;
+check("define screens ahead of pairing", !!tv1?.id && !!tv2?.id && tv1.menu_id === menu.id);
+check("screen menu must be usable at the store", (await owner.req("POST", `/api/locations/${multi.id}/screens`, { name: "x", menuId: storeMenu.id })).status === 400);
+check("manager of another store can't add screens", (await mgr.req("POST", `/api/locations/${multi.id}/screens`, { name: "x" })).status === 404);
+
+const devA = new Client(), devB = new Client();
+const pickA = await devA.req("POST", "/api/device/enroll", { code: multi.enroll_code });
+check("code with defined screens -> asks which screen", pickA.status === 200 && !pickA.data.token && pickA.data.choose?.length === 2);
+check("bad screen id rejected", (await devA.req("POST", "/api/device/enroll", { code: multi.enroll_code, screenId: "nope" })).status === 400);
+const claimA = await devA.req("POST", "/api/device/enroll", { code: multi.enroll_code, screenId: tv1.id });
+check("TV claims TV 1", claimA.status === 201 && claimA.data.screenName === "TV 1 – Drinks");
+const authA = { authorization: `Bearer ${claimA.data.token}` };
+check("claimed TV shows its own menu", (await devA.req("GET", "/api/device/config", null, authA)).data.design?.slides?.length >= 1);
+check("a screen can't be claimed twice", (await devB.req("POST", "/api/device/enroll", { code: multi.enroll_code, screenId: tv1.id })).status === 409);
+const pickB = await devB.req("POST", "/api/device/enroll", { code: multi.enroll_code });
+check("claimed screen is no longer offered", pickB.data.choose?.length === 1 && pickB.data.choose[0].id === tv2.id);
+const claimB = await devB.req("POST", "/api/device/enroll", { code: multi.enroll_code, screenId: tv2.id });
+const authB = { authorization: `Bearer ${claimB.data.token}` };
+check("second TV claims TV 2 (no menu yet)", claimB.status === 201 && (await devB.req("GET", "/api/device/config", null, authB)).data.design === null);
+const extra = await new Client().req("POST", "/api/device/enroll", { code: multi.enroll_code });
+check("all screens taken -> a new screen is created", extra.status === 201 && extra.data.screenName === "Screen 3");
+
+check("can't identify an unpaired screen", (await owner.req("POST", `/api/screens/${(await owner.req("POST", `/api/locations/${multi.id}/screens`, { name: "Spare" })).data.id}/identify`)).status === 409);
+check("manager of another store can't identify", (await mgr.req("POST", `/api/screens/${tv1.id}/identify`)).status === 404);
+check("identify a screen", (await owner.req("POST", `/api/screens/${tv1.id}/identify`)).status === 200);
+const idA = (await devA.req("GET", "/api/device/config", null, authA)).data, idB = (await devB.req("GET", "/api/device/config", null, authB)).data;
+check("only the identified TV is told to show its name", idA.identifyMs > 0 && idA.identifyMs <= 45000 && idB.identifyMs === 0);
+
+check("disconnect keeps the screen", (await owner.req("POST", `/api/screens/${tv1.id}/disconnect`)).status === 200);
+check("disconnected TV is signed out", (await devA.req("GET", "/api/device/config", null, authA)).status === 401);
+const again = await new Client().req("POST", "/api/device/enroll", { code: multi.enroll_code });
+check("a replacement TV can take the freed screen", again.data.choose?.some((c) => c.id === tv1.id));
+const swap = await new Client().req("POST", "/api/device/enroll", { code: multi.enroll_code, screenId: tv1.id });
+check("replacement keeps the screen's menu", swap.status === 201 && (await new Client().req("GET", "/api/device/config", null, { authorization: `Bearer ${swap.data.token}` })).data.design?.slides?.length >= 1);
+
 console.log(`\n${passed} checks passed${process.exitCode ? ", with FAILURES" : ""}`);

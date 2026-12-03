@@ -58,7 +58,9 @@ const assets = {
 
 const menu = await call("POST", "/api/menus", { orgId: org.id, locationId: store.id, name: "TV 1 – Drinks", template: "blank" });
 await call("PUT", `/api/menus/${menu.id}`, { version: 1, design: mokafeDesign(assets) });
-await call("PATCH", `/api/locations/${store.id}`, { defaultMenuId: menu.id });
+// A screen slot for the drinks board. The store has no default menu, so extra TVs added later
+// don't accidentally show the drinks menu; the TV picks "TV 1 – Drinks" when it connects.
+await call("POST", `/api/locations/${store.id}/screens`, { name: "TV 1 – Drinks", menuId: menu.id });
 
 console.log(`
 Created ${ORG_NAME} / ${STORE_NAME}

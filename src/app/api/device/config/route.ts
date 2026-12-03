@@ -14,7 +14,8 @@ export const GET = route(async (req) => {
 
   const row = await q1<any>(
     `select s.id as screen_id, s.name as screen_name, l.name as location_name, l.id as location_id,
-            m.id as menu_id, m.version, m.design
+            m.id as menu_id, m.version, m.design,
+            greatest(0, coalesce(round(extract(epoch from (s.identify_until - now())) * 1000), 0))::int as identify_ms
        from screens s
        join locations l on l.id = s.location_id
        left join menus m on m.id = coalesce(s.menu_id, l.default_menu_id)
@@ -26,7 +27,7 @@ export const GET = route(async (req) => {
   await q("update screens set last_seen_at = now() where id = $1", [row.screen_id]);
 
   const etag = row.menu_id ? `${row.menu_id}:${row.version}` : "none";
-  const base = { screenName: row.screen_name, locationName: row.location_name, etag };
+  const base = { screenName: row.screen_name, locationName: row.location_name, etag, identifyMs: row.identify_ms };
   if (new URL(req.url).searchParams.get("etag") === etag) return json({ ...base, unchanged: true });
   return json({ ...base, design: row.design ?? null });
 });

@@ -48,13 +48,16 @@ create table if not exists screens (
   id               uuid primary key default gen_random_uuid(),
   location_id      uuid not null references locations(id) on delete cascade,
   name             text not null default 'Screen',
-  token_hash       text not null unique,        -- sha256 of the device token
+  token_hash       text unique,                 -- sha256 of the device token; NULL = screen defined, no TV paired yet
   menu_id          uuid references menus(id) on delete set null,  -- overrides the location default
   device_info      jsonb not null default '{}'::jsonb,
   last_seen_at     timestamptz,
   created_at       timestamptz not null default now()
 );
 create index if not exists screens_location_idx on screens(location_id);
+-- upgrades for databases created before screens could be defined ahead of pairing (safe to re-run)
+alter table screens alter column token_hash drop not null;
+alter table screens add column if not exists identify_until timestamptz;  -- "show your name on the TV" until then
 
 create table if not exists users (
   id             uuid primary key default gen_random_uuid(),

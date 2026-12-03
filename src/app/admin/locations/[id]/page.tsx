@@ -3,7 +3,7 @@ import { notFound } from "next/navigation";
 import { requireUser, getLocationFor, HttpError } from "@/lib/auth";
 import { q, q1 } from "@/lib/db";
 import { assignableMenus, ONLINE_SECONDS } from "@/lib/queries";
-import { CreateLoginForm, DeleteButton, LocationSettings, RotateCode, ScreenRow } from "@/components/forms";
+import { AddScreenForm, CreateLoginForm, DeleteButton, LocationSettings, RotateCode, ScreenRow } from "@/components/forms";
 
 export default async function LocationPage({ params }: { params: Promise<{ id: string }> }) {
   const u = await requireUser();
@@ -14,10 +14,10 @@ export default async function LocationPage({ params }: { params: Promise<{ id: s
   const org = (await q1<{ name: string }>("select name from organizations where id = $1", [loc.org_id]))!;
   const menus = await assignableMenus(loc);
   const screens = await q<any>(
-    `select s.id, s.name, s.menu_id, s.last_seen_at, m.name as menu_name,
-            (s.last_seen_at > now() - interval '${ONLINE_SECONDS} seconds') as online
+    `select s.id, s.name, s.menu_id, s.last_seen_at, m.name as menu_name, (s.token_hash is not null) as claimed,
+            (s.token_hash is not null and s.last_seen_at > now() - interval '${ONLINE_SECONDS} seconds') as online
        from screens s left join menus m on m.id = s.menu_id
-      where s.location_id = $1 order by s.created_at`, [loc.id]);
+      where s.location_id = $1 order by s.created_at, s.name`, [loc.id]);
   const managers = await q<{ email: string }>("select email from users where location_id = $1 and role = 'location_manager'", [loc.id]);
 
   return (
@@ -36,25 +36,27 @@ export default async function LocationPage({ params }: { params: Promise<{ id: s
       </div>
 
       <div className="card">
-        <h2>Add a screen</h2>
+        <h2>Store code</h2>
         <div className="row" style={{ alignItems: "center", gap: 24 }}>
           <RotateCode locationId={loc.id} code={loc.enroll_code} />
           <ol className="muted" style={{ margin: 0, paddingLeft: 18 }}>
-            <li>Install the Boardly app on the Fire TV Stick / onn device.</li>
-            <li>Open it — it asks for a store code.</li>
-            <li>Type this code with the remote. The screen appears below.</li>
+            <li>Install the Boardly app on each Fire TV Stick / onn device.</li>
+            <li>Open it — it asks for a store code. Type this code with the remote.</li>
+            <li>If you've added screens below, the TV asks <b>which screen it is</b> — pick one and it starts showing that screen's menu.</li>
           </ol>
         </div>
       </div>
 
       <div className="card">
         <h2>Screens ({screens.length})</h2>
-        {screens.length === 0 ? <div className="empty">No screens connected yet.</div> : (
+        <p className="muted" style={{ marginTop: -4 }}>Each TV in this store is a screen with its own menu. Screens without a menu of their own show the store default.</p>
+        {screens.length === 0 ? <div className="empty">No screens yet. Add one below, or just connect a TV and it appears here.</div> : (
           <table>
-            <thead><tr><th>Name</th><th>Status</th><th>Showing</th><th /></tr></thead>
+            <thead><tr><th>Screen</th><th>Status</th><th>Showing</th><th /></tr></thead>
             <tbody>{screens.map((s: any) => <ScreenRow key={s.id} screen={{ ...s, last_seen_at: s.last_seen_at && String(s.last_seen_at) }} menus={menus} online={!!s.online} />)}</tbody>
           </table>
         )}
+        <AddScreenForm locationId={loc.id} menus={menus} />
       </div>
 
       <LocationSettings loc={loc} menus={menus} />
