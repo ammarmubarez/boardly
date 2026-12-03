@@ -4,6 +4,7 @@ import Link from "next/link";
 import { CANVAS_H, CANVAS_W, FONTS, blankSlide, tableHeight, uid, type Design, type El, type MenuEl, type Slide, type TableEl, type TextEl } from "@/lib/design";
 import { SlideView } from "@/components/SlideView";
 import { Slideshow } from "@/components/Slideshow";
+import { EditableMenu, EditableTable, EditableText } from "@/components/InlineEdit";
 
 type Handle = "move" | "n" | "s" | "e" | "w" | "ne" | "nw" | "se" | "sw";
 const HANDLES: { h: Handle; x: number; y: number; cursor: string }[] = [
@@ -32,6 +33,9 @@ export default function MenuEditor({ menu, scopeLabel }: Props) {
   const [conflict, setConflict] = useState(false);
   const [preview, setPreview] = useState(false);
   const [scale, setScale] = useState(0.5);
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [tab, setTab] = useState<"elements" | "uploads" | "canva">("elements");
+  const [dropping, setDropping] = useState(false);
 
   const stageRef = useRef<HTMLDivElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
@@ -41,6 +45,7 @@ export default function MenuEditor({ menu, scopeLabel }: Props) {
 
   const slide: Slide = design.slides[Math.min(slideIdx, design.slides.length - 1)];
   const selected = slide.elements.find((e) => e.id === selectedId) ?? null;
+  const editing = selected && editingId === selected.id ? selected : null;
 
   const flash = useCallback((m: string) => { setToast(m); setTimeout(() => setToast(""), 2200); }, []);
 
@@ -138,35 +143,67 @@ export default function MenuEditor({ menu, scopeLabel }: Props) {
   }, [saving, menu.id, version, name, flash]);
 
   // ---------- upload (images/videos, e.g. exported from Canva) ----------
-  async function upload(file: File) {
-    flash("Uploading…");
+  async function uploadAsset(file: File): Promise<{ id: string; url: string } | null> {
     const fd = new FormData();
     fd.append("file", file); fd.append("orgId", menu.orgId);
     const res = await fetch("/api/assets", { method: "POST", body: fd });
-    const data = await res.json();
-    if (!res.ok) return flash(data.error || "Upload failed");
-    const url = data.url as string;
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) { flash(data.error || `Upload failed (${file.name})`); return null; }
+    return { id: data.id, url: data.url };
+  }
+
+  /** One file -> an element on the current slide. */
+  async function upload(file: File) {
+    flash("Uploading…");
+    const a = await uploadAsset(file);
+    if (!a) return;
     if (file.type.startsWith("video/")) {
-      addEl({ id: uid(), type: "video", x: 0, y: 0, w: CANVAS_W, h: CANVAS_H, assetId: data.id, fit: "contain" });
+      addEl({ id: uid(), type: "video", x: 0, y: 0, w: CANVAS_W, h: CANVAS_H, assetId: a.id, fit: "contain" });
     } else {
       const dims = await new Promise<{ w: number; h: number }>((resolve) => {
         const img = new Image();
         img.onload = () => resolve({ w: img.naturalWidth, h: img.naturalHeight });
         img.onerror = () => resolve({ w: CANVAS_W, h: CANVAS_H });
-        img.src = url;
+        img.src = a.url;
       });
       const k = Math.min(CANVAS_W / dims.w, CANVAS_H / dims.h);
       const w = Math.round(dims.w * k), h = Math.round(dims.h * k);
-      addEl({ id: uid(), type: "image", x: Math.round((CANVAS_W - w) / 2), y: Math.round((CANVAS_H - h) / 2), w, h, assetId: data.id, fit: "contain", radius: 0 });
+      addEl({ id: uid(), type: "image", x: Math.round((CANVAS_W - w) / 2), y: Math.round((CANVAS_H - h) / 2), w, h, assetId: a.id, fit: "contain", radius: 0 });
     }
     flash("Added to slide");
+  }
+
+  /** Several files (e.g. every page of a Canva download) -> one full-screen slide each. */
+  async function importAsSlides(files: File[]) {
+    flash(`Importing ${files.length} file${files.length > 1 ? "s" : ""}…`);
+    const slides: Slide[] = [];
+    for (const f of files) {
+      const a = await uploadAsset(f);
+      if (!a) continue;
+      const base = { id: uid(), x: 0, y: 0, w: CANVAS_W, h: CANVAS_H, assetId: a.id, fit: "contain" as const };
+      const el: El = f.type.startsWith("video/") ? { ...base, type: "video" } : { ...base, type: "image", radius: 0 };
+      slides.push({ ...blankSlide("#000000"), elements: [el] });
+    }
+    if (!slides.length) return;
+    const at = designRef.current.slides.length;
+    change((d) => ({ slides: [...d.slides, ...slides] }));
+    setSlideIdx(at); setSelectedId(null);
+    flash(`Added ${slides.length} slide${slides.length > 1 ? "s" : ""}`);
+  }
+
+  const MEDIA = /^(image\/(png|jpeg|webp|gif)|video\/(mp4|webm))$/;
+  function handleFiles(list: FileList | File[], asSlides: boolean) {
+    const files = Array.from(list).filter((f) => MEDIA.test(f.type));
+    if (!files.length) return flash("Use PNG, JPG, WebP, GIF, MP4 or WebM files");
+    if (asSlides || files.length > 1) importAsSlides(files);
+    else upload(files[0]);
   }
 
   // ---------- stage sizing ----------
   useEffect(() => {
     const el = stageRef.current;
     if (!el) return;
-    const fit = () => setScale(Math.max(0.1, Math.min((el.clientWidth - 48) / CANVAS_W, (el.clientHeight - 48) / CANVAS_H)));
+    const fit = () => setScale(Math.max(0.1, Math.min((el.clientWidth - 48) / CANVAS_W, (el.clientHeight - 100) / CANVAS_H)));
     fit();
     const ro = new ResizeObserver(fit);
     ro.observe(el);
@@ -218,12 +255,13 @@ export default function MenuEditor({ menu, scopeLabel }: Props) {
       const t = e.target as HTMLElement;
       const typing = t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.tagName === "SELECT";
       const mod = e.metaKey || e.ctrlKey;
-      if (e.key === "Escape") { setPreview(false); return; }
+      if (e.key === "Escape") { setPreview(false); setEditingId(null); return; }
       if (mod && e.key.toLowerCase() === "s") { e.preventDefault(); save(); return; }
       if (typing) return;
       if (mod && e.key.toLowerCase() === "z") { e.preventDefault(); e.shiftKey ? doRedo() : doUndo(); return; }
       if (mod && e.key.toLowerCase() === "d" && selectedId) { e.preventDefault(); duplicateEl(selectedId); return; }
       if (!selectedId) return;
+      if (e.key === "Enter") { const t2 = slide.elements.find((x) => x.id === selectedId); if (t2 && textual(t2)) { e.preventDefault(); setEditingId(t2.id); return; } }
       if (e.key === "Delete" || e.key === "Backspace") { e.preventDefault(); removeEl(selectedId); return; }
       const step = e.shiftKey ? 10 : 1;
       const el = slide.elements.find((x) => x.id === selectedId);
@@ -245,7 +283,10 @@ export default function MenuEditor({ menu, scopeLabel }: Props) {
   }, [dirty]);
 
   // ---------- element factories ----------
-  const addText = () => addEl({ id: uid(), type: "text", x: 200, y: 200, w: 700, h: 120, text: "Your text", fontSize: 72, fontWeight: 700, fontFamily: FONTS[0].value, color: "#ffffff", align: "left" });
+  const addText = (preset: "heading" | "sub" | "body" = "heading") => {
+    const p = { heading: { text: "Add a heading", fontSize: 96, fontWeight: 900 as const }, sub: { text: "Add a subheading", fontSize: 60, fontWeight: 700 as const }, body: { text: "Add a little bit of body text", fontSize: 36, fontWeight: 400 as const } }[preset];
+    addEl({ id: uid(), type: "text", x: 200, y: 200, w: 900, h: Math.round(p.fontSize * 1.3), ...p, fontFamily: FONTS[0].value, color: "#ffffff", align: "left" });
+  };
   const addShape = () => addEl({ id: uid(), type: "shape", x: 300, y: 300, w: 600, h: 300, fill: "#e8590c", radius: 0, opacity: 1 });
   const addMenu = () => addEl({
     id: uid(), type: "menu", x: 120, y: 160, w: 800, h: 700, title: "Section title", fontFamily: FONTS[0].value,
@@ -265,60 +306,131 @@ export default function MenuEditor({ menu, scopeLabel }: Props) {
     });
   };
 
+
+  const enterEdit = (el: El) => { if (textual(el)) { setSelectedId(el.id); setEditingId(el.id); } };
+  const patchSel = (p: Record<string, unknown>, k?: string) => selected && patchEl(selected.id, p, k ?? `f:${selected.id}:${Object.keys(p)[0]}`);
+  // table edits re-fit the element's height to its content
+  const commitTable = (t: TableEl) => (p: Partial<TableEl>, key: string) => patchEl(t.id, { ...p, h: tableHeight({ ...t, ...p }) }, key);
+  const commitAny = (id: string) => (p: Record<string, unknown>, key: string) => patchEl(id, p, key);
+  const leaveEdit = (e: React.FocusEvent) => { if (!(e.relatedTarget as HTMLElement | null)?.closest?.("[data-tb]")) setEditingId(null); };
+
   return (
     <div className="editor">
       <div className="bar">
-        <Link href="/admin/menus" className="btn sm" style={{ background: "#2a2d35", borderColor: "#3a3e48", color: "#e5e7eb" }}>← Menus</Link>
+        <Link href="/admin/menus" className="btn">← Menus</Link>
         <input className="title" value={name} onChange={(e) => { setName(e.target.value); setDirty(true); }} aria-label="Menu name" />
-        <span className="small" style={{ color: "#98a2b3" }}>{scopeLabel}</span>
+        <span className="scope">{scopeLabel}</span>
         <span className="sp" />
-        <button onClick={addText}>+ Text</button>
-        <button onClick={addMenu}>+ Price list</button>
-        <button onClick={addTable} title="A list with size columns, e.g. 12 oz / 16 oz">+ Price table</button>
-        <button onClick={addShape}>+ Shape</button>
-        <button onClick={() => fileRef.current?.click()} title="Upload an image or video — e.g. a design you exported from Canva">⬆ Image / video</button>
-        <input ref={fileRef} type="file" hidden accept="image/png,image/jpeg,image/webp,image/gif,video/mp4,video/webm"
-          onChange={(e) => { const f = e.target.files?.[0]; if (f) upload(f); e.target.value = ""; }} />
-        <span style={{ width: 12 }} />
-        <button onClick={doUndo} title="Undo (Ctrl+Z)">↶</button>
-        <button onClick={doRedo} title="Redo (Ctrl+Shift+Z)">↷</button>
+        <button onClick={doUndo} title="Undo (Ctrl+Z)" aria-label="Undo">↶</button>
+        <button onClick={doRedo} title="Redo (Ctrl+Shift+Z)" aria-label="Redo">↷</button>
         <button onClick={() => setPreview(true)}>▶ Preview</button>
         <button className="primary" onClick={save} disabled={saving || (!dirty && !saving)}>{saving ? "Saving…" : dirty ? "Save" : "Saved ✓"}</button>
       </div>
 
-      {/* slide list */}
-      <div className="slides">
-        {design.slides.map((s, i) => (
-          <button key={s.id} className={`thumb ${i === slideIdx ? "sel" : ""}`} onClick={() => { setSlideIdx(i); setSelectedId(null); }} aria-label={`Slide ${i + 1}`}>
-            <span className="n">{i + 1} · {s.duration}s</span>
-            <SlideView slide={s} scale={160 / CANVAS_W} playVideo={false} />
+      {/* tool rail + drawer (Canva-style) */}
+      <div className="rail">
+        {([["elements", "Elements", "M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM17 13a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7z"], ["uploads", "Uploads", "M12 16V4M7 9l5-5 5 5M4 20h16"], ["canva", "Canva", "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM8.5 12a3.5 3.5 0 0 1 6.2-2.2M15.5 12a3.5 3.5 0 0 1-6.2 2.2"]] as const).map(([k, label, d]) => (
+          <button key={k} className={tab === k ? "on" : ""} onClick={() => setTab(k)} aria-pressed={tab === k}>
+            <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d={d} /></svg>
+            {label}
           </button>
         ))}
-        <button onClick={addSlide}>+ New slide</button>
+      </div>
+      <div className="drawer">
+        {tab === "elements" && (
+          <>
+            <h3>Text</h3>
+            <button className="tile" onClick={() => addText("heading")}><b style={{ fontSize: 22 }}>Add a heading</b></button>
+            <button className="tile" onClick={() => addText("sub")}><b style={{ fontSize: 16 }}>Add a subheading</b></button>
+            <button className="tile" onClick={() => addText("body")}>Add a little bit of body text</button>
+            <h3>Menu blocks</h3>
+            <button className="tile" onClick={addTable}><b>Price table</b><span>Sizes in columns — 12 oz / 16 oz</span></button>
+            <button className="tile" onClick={addMenu}><b>Price list</b><span>Name ······ $4.50</span></button>
+            <h3>Shapes</h3>
+            <div className="tiles2">
+              <button className="tile shape" onClick={addShape} aria-label="Rectangle"><i style={{ borderRadius: 2 }} /></button>
+              <button className="tile shape" onClick={() => addEl({ id: uid(), type: "shape", x: 300, y: 300, w: 600, h: 300, fill: "#e8590c", radius: 60, opacity: 1 })} aria-label="Rounded box"><i style={{ borderRadius: 14 }} /></button>
+            </div>
+          </>
+        )}
+        {tab === "uploads" && (
+          <>
+            <h3>Uploads</h3>
+            <button className="tile accent" onClick={() => fileRef.current?.click()}><b>⬆ Upload image or video</b><span>PNG, JPG, WebP, GIF, MP4, WebM · up to 150 MB</span></button>
+            <p className="hint">Or just drag files onto the slide.</p>
+          </>
+        )}
+        {tab === "canva" && (
+          <>
+            <h3>Design in Canva</h3>
+            <ol className="steps">
+              <li>Make a <b>1920 × 1080</b> design in Canva (<i>Custom size</i>).</li>
+              <li>Share → Download → PNG (or MP4 for animated), tick <i>Select pages</i> for all pages.</li>
+              <li>Drop the files here — each page becomes its own slide.</li>
+            </ol>
+            <button className="tile accent" onClick={() => document.getElementById("canva-files")?.click()}><b>⬆ Import Canva files as slides</b><span>Select all the pages at once</span></button>
+            <input id="canva-files" type="file" multiple hidden accept="image/png,image/jpeg,image/webp,image/gif,video/mp4,video/webm"
+              onChange={(e) => { if (e.target.files?.length) handleFiles(e.target.files, true); e.target.value = ""; }} />
+            <p className="hint">Imported pages are pictures, so their text can't be edited here. Want editable prices? Use <b>Price table</b> under Elements — it's the same look and each line is click-to-edit.</p>
+          </>
+        )}
+        <input ref={fileRef} type="file" hidden accept="image/png,image/jpeg,image/webp,image/gif,video/mp4,video/webm"
+          onChange={(e) => { if (e.target.files?.length) handleFiles(e.target.files, false); e.target.value = ""; }} />
       </div>
 
       {/* canvas */}
-      <div className="stage" ref={stageRef} onPointerDown={(e) => { if (!(e.target as HTMLElement).closest("[data-el]")) setSelectedId(null); }}>
+      <div className={`stage${dropping ? " drop" : ""}`} ref={stageRef}
+        onPointerDown={(e) => { const t = e.target as HTMLElement; if (!t.closest("[data-el]") && !t.closest("[data-tb]")) { setSelectedId(null); setEditingId(null); } }}
+        onDragOver={(e) => { if (e.dataTransfer.types.includes("Files")) { e.preventDefault(); setDropping(true); } }}
+        onDragLeave={() => setDropping(false)}
+        onDrop={(e) => { e.preventDefault(); setDropping(false); if (e.dataTransfer.files.length) handleFiles(e.dataTransfer.files, false); }}>
         <div className="stage-inner">
-          <SlideView slide={slide} scale={scale} playVideo={false}>
-            {slide.elements.map((el) => (
+          <SlideView slide={slide} scale={scale} playVideo={false} hideId={editing?.id}>
+            {slide.elements.map((el) => el.id === editing?.id ? null : (
               <div key={el.id} data-el style={{ position: "absolute", left: el.x, top: el.y, width: el.w, height: el.h, cursor: "move" }}
-                onPointerDown={(e) => startDrag(e, el, "move")} />
+                onPointerDown={(e) => startDrag(e, el, "move")} onDoubleClick={() => enterEdit(el)} />
             ))}
+            {editing && (
+              <div data-el onPointerDown={(e) => e.stopPropagation()}
+                style={{ position: "absolute", left: editing.x, top: editing.y, width: editing.w, height: editing.h }}>
+                {editing.type === "text" && <EditableText el={editing} commit={commitAny(editing.id)} onBlur={leaveEdit} />}
+                {editing.type === "table" && <EditableTable el={editing} commit={commitTable(editing)} />}
+                {editing.type === "menu" && <EditableMenu el={editing} commit={commitAny(editing.id)} />}
+              </div>
+            )}
             {selected && (
-              <div style={{ position: "absolute", left: selected.x, top: selected.y, width: selected.w, height: selected.h, outline: `${2 / scale}px solid #4dabf7`, pointerEvents: "none" }}>
-                {HANDLES.map((hd) => {
-                  const s = 12 / scale;
+              <div style={{ position: "absolute", left: selected.x, top: selected.y, width: selected.w, height: selected.h, outline: `${2 / scale}px solid #8b3dff`, pointerEvents: "none" }}>
+                {!editing && HANDLES.map((hd) => {
+                  const s = 14 / scale;
                   return (
                     <div key={hd.h} data-el onPointerDown={(e) => startDrag(e, selected, hd.h)}
                       style={{ position: "absolute", left: `calc(${hd.x * 100}% - ${s / 2}px)`, top: `calc(${hd.y * 100}% - ${s / 2}px)`, width: s, height: s,
-                        background: "#fff", border: `${2 / scale}px solid #4dabf7`, borderRadius: 3 / scale, cursor: hd.cursor, pointerEvents: "auto" }} />
+                        background: "#fff", border: `${2 / scale}px solid #8b3dff`, borderRadius: "50%", cursor: hd.cursor, pointerEvents: "auto" }} />
                   );
                 })}
               </div>
             )}
           </SlideView>
+          {selected && (
+            <FloatingBar el={selected} scale={scale} editing={!!editing} patch={patchSel}
+              onEdit={() => enterEdit(selected)} onDone={() => setEditingId(null)}
+              onDuplicate={() => duplicateEl(selected.id)} onDelete={() => removeEl(selected.id)} onFront={() => reorder(selected.id, "front")} />
+          )}
+          {!selected && slide.elements.length === 0 && (
+            <div className="empty-hint">Add something from the left, or drop an image here</div>
+          )}
         </div>
+      </div>
+
+      {/* slides strip */}
+      <div className="slides">
+        {design.slides.map((s, i) => (
+          <button key={s.id} className={`thumb ${i === slideIdx ? "sel" : ""}`} onClick={() => { setSlideIdx(i); setSelectedId(null); }} aria-label={`Slide ${i + 1}`}>
+            <span className="n">{i + 1} · {s.duration}s</span>
+            <SlideView slide={s} scale={150 / CANVAS_W} playVideo={false} />
+          </button>
+        ))}
+        <button className="addslide" onClick={addSlide} aria-label="Add slide">+</button>
       </div>
 
       {/* properties */}
@@ -337,18 +449,13 @@ export default function MenuEditor({ menu, scopeLabel }: Props) {
             </div>
             <div className="btnrow">
               <button onClick={duplicateSlide}>Duplicate</button>
-              <button onClick={() => moveSlide(-1)} disabled={slideIdx === 0}>↑ Move up</button>
-              <button onClick={() => moveSlide(1)} disabled={slideIdx === design.slides.length - 1}>↓ Move down</button>
+              <button onClick={() => moveSlide(-1)} disabled={slideIdx === 0}>← Move earlier</button>
+              <button onClick={() => moveSlide(1)} disabled={slideIdx === design.slides.length - 1}>Move later →</button>
               <button onClick={deleteSlide}>Delete slide</button>
             </div>
             <h3>Tips</h3>
-            <p style={{ color: "#98a2b3", lineHeight: 1.5 }}>
-              Click anything on the slide to edit it. Drag to move, use the handles to resize, arrow keys to nudge, Delete to remove.
-            </p>
-            <p style={{ color: "#98a2b3", lineHeight: 1.5 }}>
-              <b style={{ color: "#e5e7eb" }}>Designed it in Canva?</b> In Canva choose Share → Download and pick PNG or MP4 at 1920×1080,
-              then use <b>⬆ Image / video</b> to drop it in as a slide.
-            </p>
+            <p className="hint"><b>Double-click</b> any text, price table or price list to type straight onto the slide — every name, price and column label is clickable. Press <b>Enter</b> on a selected item to start, <b>Esc</b> to finish.</p>
+            <p className="hint">Drag to move, use the round handles to resize, arrow keys to nudge, Delete to remove.</p>
           </>
         )}
       </div>
@@ -361,16 +468,68 @@ export default function MenuEditor({ menu, scopeLabel }: Props) {
       )}
 
       {conflict && (
-        <div style={{ position: "fixed", inset: 0, background: "#000a", display: "grid", placeItems: "center", zIndex: 60 }}>
-          <div style={{ background: "#1b1d22", padding: 24, borderRadius: 12, maxWidth: 420 }}>
+        <div style={{ position: "fixed", inset: 0, background: "#0008", display: "grid", placeItems: "center", zIndex: 60 }}>
+          <div style={{ background: "#fff", color: "#1b1c1f", padding: 24, borderRadius: 14, maxWidth: 420 }}>
             <h2 style={{ marginTop: 0 }}>This menu was changed elsewhere</h2>
-            <p style={{ color: "#c0c5ce" }}>Someone else (perhaps our team helping with your menu) saved a newer version. Reload to see it — your unsaved changes here would be lost.</p>
+            <p style={{ color: "#555" }}>Someone else (perhaps our team helping with your menu) saved a newer version. Reload to see it — your unsaved changes here would be lost.</p>
             <button className="primary" onClick={() => { setDirty(false); window.location.reload(); }}>Reload latest</button>{" "}
             <button onClick={() => setConflict(false)}>Keep editing</button>
           </div>
         </div>
       )}
       {toast && <div className="toast">{toast}</div>}
+    </div>
+  );
+}
+
+const textual = (e: El) => e.type === "text" || e.type === "table" || e.type === "menu";
+
+// ---------------------------------------------------------------- floating toolbar (above the selection, like Canva)
+
+function AlignIcon({ kind }: { kind: "left" | "center" | "right" }) {
+  const x = { left: [4, 4], center: [7, 7], right: [10, 10] }[kind];
+  return (
+    <svg viewBox="0 0 24 24" width="18" height="18" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden>
+      <path d={`M4 6h16M${x[0]} 12h${16 - (x[0] - 4) * 2 - (kind === "center" ? 0 : 4)}M4 18h16`} />
+    </svg>
+  );
+}
+
+function FloatingBar({ el, scale, editing, patch, onEdit, onDone, onDuplicate, onDelete, onFront }: {
+  el: El; scale: number; editing: boolean; patch: (p: Record<string, unknown>, key?: string) => void;
+  onEdit: () => void; onDone: () => void; onDuplicate: () => void; onDelete: () => void; onFront: () => void;
+}) {
+  // always above the selection; the stage reserves headroom for it
+  const top = el.y * scale - 54;
+  return (
+    <div className="fbar" data-tb style={{ left: Math.max(0, el.x * scale), top }} onPointerDown={(e) => e.stopPropagation()}>
+      {el.type === "text" && (
+        <>
+          <select value={el.fontFamily} onChange={(e) => patch({ fontFamily: e.target.value })} aria-label="Font">
+            {FONTS.map((f) => <option key={f.value} value={f.value}>{f.label}</option>)}
+          </select>
+          <button onClick={() => patch({ fontSize: Math.max(8, el.fontSize - 4) }, `fs:${el.id}`)} aria-label="Smaller">−</button>
+          <input className="fb-num" type="number" value={el.fontSize} min={8} onChange={(e) => patch({ fontSize: Math.max(8, +e.target.value || 8) }, `fs:${el.id}`)} aria-label="Font size" />
+          <button onClick={() => patch({ fontSize: el.fontSize + 4 }, `fs:${el.id}`)} aria-label="Bigger">+</button>
+          <span className="sepv" />
+          <button className={el.fontWeight >= 700 ? "on" : ""} style={{ fontWeight: 900 }} onClick={() => patch({ fontWeight: el.fontWeight >= 700 ? 400 : 700 })} aria-label="Bold">B</button>
+          <input type="color" value={el.color} onChange={(e) => patch({ color: e.target.value }, `c:${el.id}`)} aria-label="Text color" />
+          {(["left", "center", "right"] as const).map((a) => (
+            <button key={a} className={el.align === a ? "on" : ""} onClick={() => patch({ align: a })} aria-label={`Align ${a}`}><AlignIcon kind={a} /></button>
+          ))}
+          <span className="sepv" />
+        </>
+      )}
+      {textual(el) && (editing
+        ? <button className="wide" onClick={onDone}>✓ Done</button>
+        : <button className="wide" onClick={onEdit}>✎ Edit text</button>)}
+      {(el.type === "image" || el.type === "video") && (
+        <button className="wide" onClick={() => patch({ x: 0, y: 0, w: CANVAS_W, h: CANVAS_H, fit: "cover" }, "fill")}>Fill slide</button>
+      )}
+      <span className="sepv" />
+      <button onClick={onFront} title="Bring to front" aria-label="Bring to front">⇪</button>
+      <button onClick={onDuplicate} title="Duplicate (Ctrl+D)" aria-label="Duplicate">⧉</button>
+      <button onClick={onDelete} title="Delete" aria-label="Delete">🗑</button>
     </div>
   );
 }
@@ -419,7 +578,7 @@ function ElementPanel({ el, patch, onDelete, onDuplicate, onFront, onBack, onRep
             {el.type === "image" && <Num label="Corner radius" value={el.radius} min={0} onChange={(n) => patch({ radius: n })} />}
           </div>
           <div className="btnrow"><button onClick={() => patch({ x: 0, y: 0, w: CANVAS_W, h: CANVAS_H, fit: "cover" }, "fill")}>Fill whole slide</button></div>
-          <p style={{ color: "#98a2b3", margin: "0 0 8px" }}>To swap the file, upload a new one and delete this.</p>
+          <p className="hint">To swap the file, upload a new one and delete this.</p>
           <button onClick={onReplace}>⬆ Upload another</button>
         </>
       )}

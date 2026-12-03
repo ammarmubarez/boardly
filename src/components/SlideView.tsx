@@ -149,19 +149,19 @@ export function ElementContent({ el, playVideo = true }: { el: El; playVideo?: b
 
 /**
  * One slide at a given scale. `children` is rendered on top in canvas coordinates (the editor
- * puts its selection handles there).
+ * puts its selection handles there). `hideId` skips one element's content (the editor draws an editable copy instead).
  */
 export function SlideView({
-  slide, scale, playVideo = true, children, style,
+  slide, scale, playVideo = true, children, style, hideId,
 }: {
-  slide: Slide; scale: number; playVideo?: boolean; children?: React.ReactNode; style?: CSSProperties;
+  slide: Slide; scale: number; playVideo?: boolean; children?: React.ReactNode; style?: CSSProperties; hideId?: string;
 }) {
   return (
     <div style={{ width: CANVAS_W * scale, height: CANVAS_H * scale, position: "relative", overflow: "hidden", background: slide.background, ...style }}>
       <div style={{ width: CANVAS_W, height: CANVAS_H, transform: `scale(${scale})`, transformOrigin: "0 0", position: "absolute", left: 0, top: 0 }}>
         {slide.elements.map((el) => (
           <div key={el.id} style={{ position: "absolute", left: el.x, top: el.y, width: el.w, height: el.h }}>
-            <ElementContent el={el} playVideo={playVideo} />
+            {el.id !== hideId && <ElementContent el={el} playVideo={playVideo} />}
           </div>
         ))}
         {children}
