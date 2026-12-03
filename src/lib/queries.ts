@@ -1,5 +1,6 @@
 import { q } from "./db";
 import { locationScope, type User } from "./auth";
+import type { Design } from "./design";
 
 export const ONLINE_SECONDS = 90; // TVs poll every 30s
 
@@ -33,7 +34,7 @@ export async function listLocations(u: User, orgId?: string): Promise<LocationRo
 
 export interface MenuRow {
   id: string; name: string; org_id: string; org_name: string; location_id: string | null; location_name: string | null;
-  version: number; updated_at: string;
+  version: number; updated_at: string; design: Design;
 }
 
 /** Menus the user may open in the editor. */
@@ -43,7 +44,7 @@ export async function listMenus(u: User): Promise<MenuRow[]> {
   if (u.role === "org_owner") { where = "m.org_id = $1"; params.push(u.org_id); }
   if (u.role === "location_manager") { where = "m.org_id = $1 and m.location_id = $2"; params.push(u.org_id, u.location_id); }
   return q<MenuRow>(
-    `select m.id, m.name, m.org_id, o.name as org_name, m.location_id, l.name as location_name, m.version, m.updated_at
+    `select m.id, m.name, m.org_id, o.name as org_name, m.location_id, l.name as location_name, m.version, m.updated_at, m.design
        from menus m join organizations o on o.id = m.org_id left join locations l on l.id = m.location_id
       where ${where} order by o.name, m.name`,
     params,

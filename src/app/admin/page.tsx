@@ -3,8 +3,9 @@ import { redirect } from "next/navigation";
 import { requireUser } from "@/lib/auth";
 import { q } from "@/lib/db";
 import { listLocations, listMenus } from "@/lib/queries";
-import { CreateLocationForm, CreateOrgForm } from "@/components/forms";
+import { CreateLocationButton, CreateOrgButton } from "@/components/forms";
 import { LocationsTable } from "@/components/LocationsTable";
+import { Empty, PageHead, Section, Tile, Tiles } from "@/components/page";
 
 export default async function Overview() {
   const u = await requireUser();
@@ -14,59 +15,60 @@ export default async function Overview() {
   const menus = await listMenus(u);
   const screens = locations.reduce((a, l) => a + l.screens, 0);
   const online = locations.reduce((a, l) => a + l.online, 0);
+  const admin = u.role === "platform_admin";
 
-  const orgs =
-    u.role === "platform_admin"
-      ? await q<{ id: string; name: string; stores: number; screens: number; online: number; owners: string | null }>(
-          `select o.id, o.name,
-                  (select count(*)::int from locations l where l.org_id = o.id) as stores,
-                  (select count(*)::int from screens s join locations l on l.id = s.location_id where l.org_id = o.id and s.token_hash is not null) as screens,
-                  (select count(*)::int from screens s join locations l on l.id = s.location_id
-                    where l.org_id = o.id and s.last_seen_at > now() - interval '90 seconds') as online,
-                  (select string_agg(email, ', ') from users where org_id = o.id and role = 'org_owner') as owners
-             from organizations o order by o.name`,
-        )
-      : [];
+  const orgs = admin
+    ? await q<{ id: string; name: string; stores: number; screens: number; online: number; owners: string | null }>(
+        `select o.id, o.name,
+                (select count(*)::int from locations l where l.org_id = o.id) as stores,
+                (select count(*)::int from screens s join locations l on l.id = s.location_id where l.org_id = o.id and s.token_hash is not null) as screens,
+                (select count(*)::int from screens s join locations l on l.id = s.location_id
+                  where l.org_id = o.id and s.last_seen_at > now() - interval '90 seconds') as online,
+                (select string_agg(email, ', ') from users where org_id = o.id and role = 'org_owner') as owners
+           from organizations o order by o.name`,
+      )
+    : [];
+
+  const greeting = new Date().getHours() < 12 ? "Good morning" : new Date().getHours() < 18 ? "Good afternoon" : "Good evening";
 
   return (
     <>
-      <div className="head"><div><h1>Overview</h1><div className="muted">{u.role === "platform_admin" ? "Every franchise and store on the platform" : "All of your stores"}</div></div></div>
+      <PageHead title={admin ? greeting : `${greeting}${u.name ? `, ${u.name.split(" ")[0]}` : ""}`}
+        sub={admin ? "Every franchise and store on Boardly." : "Here's how your stores are doing."}
+        actions={admin ? <CreateOrgButton /> : <CreateLocationButton />} />
 
-      <div className="grid stats">
-        {u.role === "platform_admin" && <div className="stat"><b>{orgs.length}</b><span>Franchises</span></div>}
-        <div className="stat"><b>{locations.length}</b><span>Stores</span></div>
-        <div className="stat"><b>{screens}</b><span>Screens connected</span></div>
-        <div className="stat"><b style={{ color: online < screens ? "var(--bad)" : "var(--ok)" }}>{online}</b><span>Screens online now</span></div>
-        <div className="stat"><b>{menus.length}</b><span>Menus</span></div>
-      </div>
+      <Tiles>
+        {admin && <Tile label="Franchises" value={orgs.length} />}
+        <Tile label="Stores" value={locations.length} />
+        <Tile label="TVs connected" value={screens} />
+        <Tile label="Online now" value={online} tone={screens === 0 ? undefined : online < screens ? "bad" : "ok"} />
+        <Tile label="Menus" value={menus.length} />
+      </Tiles>
 
-      {u.role === "platform_admin" ? (
-        <>
-          <div className="card">
-            <h2>Franchises</h2>
-            {orgs.length === 0 ? <div className="empty">No franchises yet — add the first one below.</div> : (
-              <table>
-                <thead><tr><th>Franchise</th><th>Owner login</th><th>Stores</th><th>Screens</th></tr></thead>
-                <tbody>
-                  {orgs.map((o) => (
-                    <tr key={o.id}>
-                      <td><Link className="rowlink" href={`/admin/orgs/${o.id}`}>{o.name}</Link></td>
-                      <td>{o.owners ?? <span className="muted">—</span>}</td>
-                      <td>{o.stores}</td>
-                      <td>{o.screens === 0 ? <span className="muted">0</span> : <span className={`pill ${o.online === o.screens ? "on" : o.online === 0 ? "off" : ""}`}><i />{o.online}/{o.screens} online</span>}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            )}
-          </div>
-          <CreateOrgForm />
-        </>
+      {admin ? (
+        <Section title="Franchises" aside={<Link className="link" href="/admin/locations">View all stores</Link>}>
+          {orgs.length === 0 ? (
+            <Empty icon="org" title="No franchises yet" text="Create the first brand and give its owner a login." action={<CreateOrgButton />} />
+          ) : (
+            <table className="tbl">
+              <thead><tr><th>Franchise</th><th>Owner login</th><th className="num">Stores</th><th>TVs</th></tr></thead>
+              <tbody>
+                {orgs.map((o) => (
+                  <tr key={o.id}>
+                    <td><Link className="rowlink" href={`/admin/orgs/${o.id}`}>{o.name}</Link></td>
+                    <td className="muted">{o.owners ?? "—"}</td>
+                    <td className="num">{o.stores}</td>
+                    <td>{o.screens === 0 ? <span className="muted">None</span> : <span className={`pill ${o.online === o.screens ? "on" : o.online === 0 ? "off" : "wait"}`}>{o.online}/{o.screens} online</span>}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+        </Section>
       ) : (
-        <>
-          <div className="card"><h2>Your stores</h2><LocationsTable rows={locations} showOrg={false} /></div>
-          <CreateLocationForm />
-        </>
+        <Section title="Stores">
+          <LocationsTable rows={locations} showOrg={false} search={false} emptyAction={<CreateLocationButton />} />
+        </Section>
       )}
     </>
   );

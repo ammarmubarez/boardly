@@ -84,14 +84,15 @@ export default function Player() {
     <>
       {hasMenu ? <Slideshow design={config.design!} /> : (
         <div className="player-bg center">
-          <h1 style={{ fontSize: 56, margin: 0 }}>{config.screenName}</h1>
-          <p style={{ fontSize: 32, opacity: 0.7 }}>{config.locationName} · connected. Assign a menu to this screen in the dashboard.</p>
+          <div className="kicker">{config.locationName.toUpperCase()}</div>
+          <h1>{config.screenName}</h1>
+          <p className="lead">Connected. Assign a menu to this screen in the Boardly dashboard.</p>
         </div>
       )}
       {identifyUntil > 0 && (
         <div className="identify" role="status">
-          <div style={{ fontSize: 40, opacity: 0.85 }}>{config.locationName}</div>
-          <div style={{ fontSize: 140, fontWeight: 800, lineHeight: 1.1 }}>{config.screenName}</div>
+          <div className="loc">{config.locationName}</div>
+          <div className="scr">{config.screenName}</div>
         </div>
       )}
     </>
@@ -139,15 +140,19 @@ function EnrollScreen({ onDone }: { onDone: () => void }) {
   if (pick) {
     return (
       <div className="player-bg center">
-        <div style={{ fontSize: 28, letterSpacing: 4, opacity: 0.6, marginBottom: 8 }}>{pick.locationName.toUpperCase()}</div>
-        <h1 style={{ fontSize: 52, margin: "0 0 28px" }}>Which screen is this?</h1>
-        <div style={{ display: "flex", flexDirection: "column", gap: 14, minWidth: 520 }}>
+        <div className="kicker">{pick.locationName.toUpperCase()}</div>
+        <h1>Which screen is this?</h1>
+        <p className="lead">Pick the screen this TV should show.</p>
+        <div className="choices">
           {pick.options.map((o, i) => (
-            <button key={o.id} autoFocus={i === 0} className="choice" disabled={busy} onClick={() => send(o.id)}>{o.name}</button>
+            <button key={o.id} autoFocus={i === 0} className="choice" disabled={busy} onClick={() => send(o.id)}>
+              {o.name}
+              <svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="m9 5 7 7-7 7" /></svg>
+            </button>
           ))}
           <button className="choice other" disabled={busy} onClick={() => send("new")}>+ Add as a new screen</button>
         </div>
-        <div style={{ height: 36, color: "#ff8a80", fontSize: 24, marginTop: 14 }}>{error}</div>
+        <div className="perr">{error}</div>
       </div>
     );
   }
@@ -157,15 +162,15 @@ function EnrollScreen({ onDone }: { onDone: () => void }) {
 
   return (
     <div className="player-bg center">
-      <div style={{ fontSize: 28, letterSpacing: 4, opacity: 0.6, marginBottom: 8 }}>BOARDLY</div>
-      <h1 style={{ fontSize: 52, margin: "0 0 8px" }}>Connect this screen</h1>
-      <p style={{ fontSize: 26, opacity: 0.7, margin: "0 0 28px" }}>Enter the 8-digit store code we gave you</p>
-      <div style={{ display: "flex", gap: 10, marginBottom: 12 }} aria-live="polite">
+      <div className="kicker">BOARDLY</div>
+      <h1>Connect this screen</h1>
+      <p className="lead">Enter the 8-digit store code from your Boardly dashboard.</p>
+      <div className="digits" aria-live="polite">
         {shown.map((c, i) => (
-          <div key={i} className="digit" style={{ borderColor: i === digits.length ? "#ffd166" : "#555" }}>{c === "_" ? "" : c}</div>
+          <div key={i} className={`digit${i === digits.length ? " cur" : ""}`}>{c === "_" ? "" : c}</div>
         ))}
       </div>
-      <div style={{ height: 36, color: "#ff8a80", fontSize: 24 }}>{error}</div>
+      <div className="perr">{error}</div>
       <div className="keypad">
         {pad.map((k) => (
           <button

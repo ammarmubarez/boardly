@@ -317,14 +317,26 @@ export default function MenuEditor({ menu, scopeLabel }: Props) {
   return (
     <div className="editor">
       <div className="bar">
-        <Link href="/admin/menus" className="btn">← Menus</Link>
+        <Link href="/admin/menus" className="btn secondary sm" aria-label="Back to menus">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="M15 5l-7 7 7 7" /></svg>
+          Menus
+        </Link>
+        <span className="sep" />
         <input className="title" value={name} onChange={(e) => { setName(e.target.value); setDirty(true); }} aria-label="Menu name" />
         <span className="scope">{scopeLabel}</span>
         <span className="sp" />
-        <button onClick={doUndo} title="Undo (Ctrl+Z)" aria-label="Undo">↶</button>
-        <button onClick={doRedo} title="Redo (Ctrl+Shift+Z)" aria-label="Redo">↷</button>
-        <button onClick={() => setPreview(true)}>▶ Preview</button>
-        <button className="primary" onClick={save} disabled={saving || (!dirty && !saving)}>{saving ? "Saving…" : dirty ? "Save" : "Saved ✓"}</button>
+        <button className="icon" onClick={doUndo} title="Undo (Ctrl+Z)" aria-label="Undo">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="M9 14 4 9l5-5" /><path d="M4 9h10a6 6 0 0 1 0 12h-3" /></svg>
+        </button>
+        <button className="icon" onClick={doRedo} title="Redo (Ctrl+Shift+Z)" aria-label="Redo">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="m15 14 5-5-5-5" /><path d="M20 9H10a6 6 0 0 0 0 12h3" /></svg>
+        </button>
+        <span className="sep" />
+        <button className="secondary" onClick={() => setPreview(true)}>
+          <svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor" aria-hidden><path d="M7 4v16l13-8z" /></svg>
+          Preview
+        </button>
+        <button className="primary" onClick={save} disabled={saving || (!dirty && !saving)}>{saving ? "Saving…" : dirty ? "Save" : "Saved"}</button>
       </div>
 
       {/* tool rail + drawer (Canva-style) */}
@@ -399,13 +411,13 @@ export default function MenuEditor({ menu, scopeLabel }: Props) {
               </div>
             )}
             {selected && (
-              <div style={{ position: "absolute", left: selected.x, top: selected.y, width: selected.w, height: selected.h, outline: `${2 / scale}px solid #8b3dff`, pointerEvents: "none" }}>
+              <div style={{ position: "absolute", left: selected.x, top: selected.y, width: selected.w, height: selected.h, outline: `${2 / scale}px solid #006aff`, pointerEvents: "none" }}>
                 {!editing && HANDLES.map((hd) => {
                   const s = 14 / scale;
                   return (
                     <div key={hd.h} data-el onPointerDown={(e) => startDrag(e, selected, hd.h)}
                       style={{ position: "absolute", left: `calc(${hd.x * 100}% - ${s / 2}px)`, top: `calc(${hd.y * 100}% - ${s / 2}px)`, width: s, height: s,
-                        background: "#fff", border: `${2 / scale}px solid #8b3dff`, borderRadius: "50%", cursor: hd.cursor, pointerEvents: "auto" }} />
+                        background: "#fff", border: `${2 / scale}px solid #006aff`, borderRadius: "50%", cursor: hd.cursor, pointerEvents: "auto" }} />
                   );
                 })}
               </div>
@@ -463,17 +475,22 @@ export default function MenuEditor({ menu, scopeLabel }: Props) {
       {preview && (
         <div style={{ position: "fixed", inset: 0, zIndex: 40 }}>
           <Slideshow design={design} />
-          <button style={{ position: "fixed", top: 14, right: 14, zIndex: 41 }} onClick={() => setPreview(false)}>✕ Close preview (Esc)</button>
+          <button className="secondary closeprev" onClick={() => setPreview(false)}>Close preview (Esc)</button>
         </div>
       )}
 
       {conflict && (
-        <div style={{ position: "fixed", inset: 0, background: "#0008", display: "grid", placeItems: "center", zIndex: 60 }}>
-          <div style={{ background: "#fff", color: "#1b1c1f", padding: 24, borderRadius: 14, maxWidth: 420 }}>
-            <h2 style={{ marginTop: 0 }}>This menu was changed elsewhere</h2>
-            <p style={{ color: "#555" }}>Someone else (perhaps our team helping with your menu) saved a newer version. Reload to see it — your unsaved changes here would be lost.</p>
-            <button className="primary" onClick={() => { setDirty(false); window.location.reload(); }}>Reload latest</button>{" "}
-            <button onClick={() => setConflict(false)}>Keep editing</button>
+        <div className="scrim">
+          <div className="dialog" role="dialog" aria-modal="true" style={{ width: 440 }}>
+            <div className="dialog-top"><h2>This menu was changed elsewhere</h2></div>
+            <div className="dialog-body">
+              <p className="muted">Someone else (perhaps our team helping with your menu) saved a newer version. Reload to see it — your unsaved changes here would be lost.</p>
+            </div>
+            <div className="dialog-foot">
+              <span className="sp" />
+              <button className="secondary" onClick={() => setConflict(false)}>Keep editing</button>
+              <button className="primary" onClick={() => { setDirty(false); window.location.reload(); }}>Reload latest</button>
+            </div>
           </div>
         </div>
       )}

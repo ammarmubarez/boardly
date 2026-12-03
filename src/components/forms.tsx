@@ -1,8 +1,13 @@
 "use client";
+/**
+ * Every create / edit action in the dashboard opens a Square-style dialog from a page-header button
+ * instead of an inline form. Rows carry their own overflow (···) menu.
+ */
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { api } from "@/lib/client";
 import { TEMPLATES } from "@/lib/design";
+import { ActionsMenu, Field, Kebab, Modal } from "./ui";
 
 /** Runs an async action, surfaces errors, refreshes server data on success. */
 function useAction() {
@@ -13,235 +18,299 @@ function useAction() {
     setBusy(true); setError("");
     try { await fn(); after?.(); router.refresh(); } catch (e: any) { setError(e.message); } finally { setBusy(false); }
   }
-  return { busy, error, run, router };
+  return { busy, error, setError, run, router };
+}
+
+function Footer({ busy, onCancel, submit, extra }: { busy: boolean; onCancel: () => void; submit: string; extra?: React.ReactNode }) {
+  return (
+    <>
+      {extra}
+      <span className="sp" />
+      <button type="button" className="secondary" onClick={onCancel}>Cancel</button>
+      <button type="submit" className="primary" disabled={busy}>{busy ? "Saving…" : submit}</button>
+    </>
+  );
 }
 
 export function LogoutButton() {
   return (
-    <button className="sm" onClick={async () => { await api("POST", "/api/auth/logout"); window.location.href = "/login"; }}>
+    <button type="button" className="secondary block" onClick={async () => { await api("POST", "/api/auth/logout"); window.location.href = "/login"; }}>
       Sign out
     </button>
   );
 }
 
-export function CreateOrgForm() {
-  const { busy, error, run, router } = useAction();
+// ---------------------------------------------------------------- franchises
+
+export function CreateOrgButton() {
+  const { busy, error, run, router, setError } = useAction();
+  const [open, setOpen] = useState(false);
   const [f, setF] = useState({ name: "", ownerName: "", ownerEmail: "", ownerPassword: "" });
   const set = (k: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement>) => setF({ ...f, [k]: e.target.value });
+  const close = () => { setOpen(false); setError(""); };
   return (
-    <form className="card" onSubmit={(e) => { e.preventDefault(); run(async () => {
-      const org = await api("POST", "/api/orgs", { ...f, ownerEmail: f.ownerEmail || undefined });
-      router.push(`/admin/orgs/${org.id}`);
-    }); }}>
-      <h2>Add a franchise / brand</h2>
-      <div className="row">
-        <div className="field"><label>Brand name</label><input value={f.name} onChange={set("name")} required placeholder="Tony's Pizzeria" /></div>
-        <div className="field"><label>Owner name</label><input value={f.ownerName} onChange={set("ownerName")} placeholder="optional" /></div>
-        <div className="field"><label>Owner email</label><input type="email" value={f.ownerEmail} onChange={set("ownerEmail")} placeholder="optional" /></div>
-        <div className="field"><label>Owner password</label><input type="text" value={f.ownerPassword} onChange={set("ownerPassword")} placeholder="min 8 chars" required={!!f.ownerEmail} minLength={f.ownerEmail ? 8 : undefined} /></div>
-        <button className="primary" disabled={busy}>Create</button>
-      </div>
-      {error && <div className="err">{error}</div>}
-    </form>
+    <>
+      <button type="button" className="primary" onClick={() => setOpen(true)}>Create franchise</button>
+      <Modal open={open} onClose={close} title="Create franchise">
+        <form id="org-form" onSubmit={(e) => { e.preventDefault(); run(async () => {
+          const org = await api("POST", "/api/orgs", { ...f, ownerEmail: f.ownerEmail || undefined });
+          router.push(`/admin/orgs/${org.id}`);
+        }); }}>
+          <Field label="Brand name"><input value={f.name} onChange={set("name")} required autoFocus placeholder="Tony's Pizzeria" /></Field>
+          <div className="fld-group">
+            <div className="fld-group-title">Owner login <span className="muted">(optional)</span></div>
+            <Field label="Owner name"><input value={f.ownerName} onChange={set("ownerName")} /></Field>
+            <Field label="Owner email"><input type="email" value={f.ownerEmail} onChange={set("ownerEmail")} /></Field>
+            <Field label="Temporary password" hint="At least 8 characters. The owner can change it later.">
+              <input type="text" value={f.ownerPassword} onChange={set("ownerPassword")} required={!!f.ownerEmail} minLength={f.ownerEmail ? 8 : undefined} />
+            </Field>
+          </div>
+          {error && <div className="err">{error}</div>}
+          <div className="dialog-foot inner"><Footer busy={busy} onCancel={close} submit="Create" /></div>
+        </form>
+      </Modal>
+    </>
   );
 }
 
-export function CreateLocationForm({ orgId }: { orgId?: string }) {
-  const { busy, error, run } = useAction();
-  const [f, setF] = useState({ name: "", address: "", city: "", state: "" });
-  const set = (k: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement>) => setF({ ...f, [k]: e.target.value });
+export function OrgActions({ org }: { org: { id: string; name: string } }) {
+  const { run, router } = useAction();
   return (
-    <form className="card" onSubmit={(e) => { e.preventDefault(); run(() => api("POST", "/api/locations", { ...f, orgId }), () => setF({ name: "", address: "", city: "", state: "" })); }}>
-      <h2>Add a store</h2>
-      <div className="row">
-        <div className="field"><label>Store name</label><input value={f.name} onChange={set("name")} required placeholder="Downtown" /></div>
-        <div className="field"><label>Address</label><input value={f.address} onChange={set("address")} /></div>
-        <div className="field"><label>City</label><input value={f.city} onChange={set("city")} /></div>
-        <div className="field" style={{ minWidth: 80, maxWidth: 100 }}><label>State</label><input value={f.state} onChange={set("state")} /></div>
-        <button className="primary" disabled={busy}>Add store</button>
-      </div>
-      {error && <div className="err">{error}</div>}
-    </form>
+    <ActionsMenu items={[
+      { label: "Delete franchise", danger: true, onClick: () => {
+        if (confirm(`Delete ${org.name} and ALL of its stores, screens and menus? This cannot be undone.`)) run(() => api("DELETE", `/api/orgs/${org.id}`), () => router.push("/admin"));
+      } },
+    ]} />
   );
 }
 
-export function CreateMenuForm({ orgs, locations, canPickOrg }: {
-  orgs: { id: string; name: string }[];
-  locations: { id: string; name: string; org_id: string }[];
-  canPickOrg: boolean;
-}) {
-  const { busy, error, run, router } = useAction();
-  const [name, setName] = useState("");
-  const [template, setTemplate] = useState("cafe");
-  const [orgId, setOrgId] = useState(orgs[0]?.id ?? "");
-  const [locationId, setLocationId] = useState("");
-  const locs = locations.filter((l) => !canPickOrg || l.org_id === orgId);
+// ---------------------------------------------------------------- stores
+
+export function CreateLocationButton({ orgId, orgs }: { orgId?: string; orgs?: { id: string; name: string }[] }) {
+  const { busy, error, run, router, setError } = useAction();
+  const [open, setOpen] = useState(false);
+  const [f, setF] = useState({ name: "", address: "", city: "", state: "", orgId: orgId ?? orgs?.[0]?.id ?? "" });
+  const set = (k: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => setF({ ...f, [k]: e.target.value });
+  const close = () => { setOpen(false); setError(""); };
   return (
-    <form className="card" onSubmit={(e) => { e.preventDefault(); run(async () => {
-      const m = await api("POST", "/api/menus", { name, template, orgId: canPickOrg ? orgId : undefined, locationId: locationId || undefined });
-      router.push(`/editor/${m.id}`);
-    }); }}>
-      <h2>Create a menu</h2>
-      <div className="row">
-        <div className="field"><label>Menu name</label><input value={name} onChange={(e) => setName(e.target.value)} required placeholder="Summer menu" /></div>
-        <div className="field"><label>Start from</label>
-          <select value={template} onChange={(e) => setTemplate(e.target.value)}>
-            {Object.entries(TEMPLATES).map(([k, t]) => <option key={k} value={k}>{t.label} template</option>)}
-          </select></div>
-        {canPickOrg && (
-          <div className="field"><label>Franchise</label>
-            <select value={orgId} onChange={(e) => { setOrgId(e.target.value); setLocationId(""); }}>
-              {orgs.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
-            </select></div>
-        )}
-        {locations.length > 0 && (
-          <div className="field"><label>Available at</label>
-            <select value={locationId} onChange={(e) => setLocationId(e.target.value)}>
-              <option value="">{locs.length > 1 || canPickOrg ? "All locations (franchise-wide)" : "This store"}</option>
-              {locs.map((l) => <option key={l.id} value={l.id}>Only {l.name}</option>)}
-            </select></div>
-        )}
-        <button className="primary" disabled={busy || (canPickOrg && !orgId)}>Create &amp; open editor</button>
-      </div>
-      {error && <div className="err">{error}</div>}
-    </form>
+    <>
+      <button type="button" className="primary" onClick={() => setOpen(true)}>Add store</button>
+      <Modal open={open} onClose={close} title="Add store">
+        <form onSubmit={(e) => { e.preventDefault(); run(async () => {
+          const loc = await api("POST", "/api/locations", { name: f.name, address: f.address, city: f.city, state: f.state, orgId: f.orgId || undefined });
+          router.push(`/admin/locations/${loc.id}`);
+        }); }}>
+          {orgs && orgs.length > 0 && (
+            <Field label="Franchise"><select value={f.orgId} onChange={set("orgId")}>{orgs.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}</select></Field>
+          )}
+          <Field label="Store name"><input value={f.name} onChange={set("name")} required autoFocus placeholder="Downtown" /></Field>
+          <Field label="Address"><input value={f.address} onChange={set("address")} /></Field>
+          <div className="fld-row">
+            <Field label="City"><input value={f.city} onChange={set("city")} /></Field>
+            <Field label="State" className="narrow"><input value={f.state} onChange={set("state")} maxLength={20} /></Field>
+          </div>
+          {error && <div className="err">{error}</div>}
+          <div className="dialog-foot inner"><Footer busy={busy} onCancel={close} submit="Add store" /></div>
+        </form>
+      </Modal>
+    </>
   );
 }
 
-export function LocationSettings({ loc, menus }: {
+export function EditLocationButton({ loc, menus, canDelete, redirect }: {
   loc: { id: string; name: string; address: string; city: string; state: string; default_menu_id: string | null };
   menus: { id: string; name: string; location_id: string | null }[];
+  canDelete: boolean; redirect: string;
 }) {
-  const { busy, error, run } = useAction();
+  const { busy, error, run, router, setError } = useAction();
+  const [open, setOpen] = useState(false);
   const [f, setF] = useState({ name: loc.name, address: loc.address, city: loc.city, state: loc.state, defaultMenuId: loc.default_menu_id ?? "" });
-  const [saved, setSaved] = useState(false);
-  const set = (k: keyof typeof f) => (e: React.ChangeEvent<any>) => { setF({ ...f, [k]: e.target.value }); setSaved(false); };
+  const set = (k: keyof typeof f) => (e: React.ChangeEvent<any>) => setF({ ...f, [k]: e.target.value });
+  const close = () => { setOpen(false); setError(""); };
   return (
-    <form className="card" onSubmit={(e) => { e.preventDefault(); run(() => api("PATCH", `/api/locations/${loc.id}`, { ...f, defaultMenuId: f.defaultMenuId || null }), () => setSaved(true)); }}>
-      <h2>Store details</h2>
-      <div className="row">
-        <div className="field"><label>Name</label><input value={f.name} onChange={set("name")} required /></div>
-        <div className="field"><label>Address</label><input value={f.address} onChange={set("address")} /></div>
-        <div className="field"><label>City</label><input value={f.city} onChange={set("city")} /></div>
-        <div className="field" style={{ minWidth: 80, maxWidth: 100 }}><label>State</label><input value={f.state} onChange={set("state")} /></div>
-        <div className="field"><label>Default menu for all screens</label>
-          <select value={f.defaultMenuId} onChange={set("defaultMenuId")}>
-            <option value="">— none —</option>
-            {menus.map((m) => <option key={m.id} value={m.id}>{m.name}{m.location_id ? "" : " (franchise-wide)"}</option>)}
-          </select></div>
-        <button className="primary" disabled={busy}>Save</button>
-        {saved && <span className="muted small">Saved ✓</span>}
-      </div>
-      {error && <div className="err">{error}</div>}
-    </form>
+    <>
+      <button type="button" className="secondary" onClick={() => setOpen(true)}>Edit store</button>
+      <Modal open={open} onClose={close} title="Edit store">
+        <form onSubmit={(e) => { e.preventDefault(); run(() => api("PATCH", `/api/locations/${loc.id}`, { ...f, defaultMenuId: f.defaultMenuId || null }), close); }}>
+          <Field label="Store name"><input value={f.name} onChange={set("name")} required autoFocus /></Field>
+          <Field label="Address"><input value={f.address} onChange={set("address")} /></Field>
+          <div className="fld-row">
+            <Field label="City"><input value={f.city} onChange={set("city")} /></Field>
+            <Field label="State" className="narrow"><input value={f.state} onChange={set("state")} maxLength={20} /></Field>
+          </div>
+          <Field label="Default menu" hint="Shown on every screen that has no menu of its own.">
+            <select value={f.defaultMenuId} onChange={set("defaultMenuId")}>
+              <option value="">None</option>
+              {menus.map((m) => <option key={m.id} value={m.id}>{m.name}{m.location_id ? "" : " (franchise-wide)"}</option>)}
+            </select>
+          </Field>
+          {error && <div className="err">{error}</div>}
+          <div className="dialog-foot inner">
+            <Footer busy={busy} onCancel={close} submit="Save" extra={canDelete && (
+              <button type="button" className="link danger" disabled={busy}
+                onClick={() => { if (confirm(`Delete ${loc.name}? Its screens will disconnect.`)) run(() => api("DELETE", `/api/locations/${loc.id}`), () => router.push(redirect)); }}>
+                Delete store
+              </button>
+            )} />
+          </div>
+        </form>
+      </Modal>
+    </>
   );
 }
 
 export function RotateCode({ locationId, code }: { locationId: string; code: string }) {
   const { busy, error, run } = useAction();
   return (
-    <div>
+    <div className="code-block">
       <div className="code">{code.slice(0, 4)} {code.slice(4)}</div>
-      <div style={{ marginTop: 10 }}>
-        <button className="sm" disabled={busy} onClick={() => { if (confirm("Generate a new code? The old code stops working for new screens. Screens already connected are not affected.")) run(() => api("POST", `/api/locations/${locationId}/rotate-code`)); }}>
-          Generate new code
-        </button>
-      </div>
+      <button type="button" className="secondary sm" disabled={busy}
+        onClick={() => { if (confirm("Generate a new code? The old code stops working for new TVs. TVs already connected are not affected.")) run(() => api("POST", `/api/locations/${locationId}/rotate-code`)); }}>
+        Generate new code
+      </button>
       {error && <div className="err">{error}</div>}
     </div>
   );
 }
 
+// ---------------------------------------------------------------- screens
+
 export function ScreenRow({ screen, menus, online }: {
-  screen: { id: string; name: string; menu_id: string | null; last_seen_at: string | null; claimed: boolean };
+  screen: { id: string; name: string; menu_id: string | null; last_seen_at: string | null; claimed: boolean; menu_name: string | null };
   menus: { id: string; name: string }[];
   online: boolean;
 }) {
   const { busy, error, run } = useAction();
   const [name, setName] = useState(screen.name);
   const [identified, setIdentified] = useState(false);
-  const status = !screen.claimed ? { cls: "", text: "Waiting for a TV" } : online ? { cls: "on", text: "Online" } : { cls: "off", text: "Offline" };
+  const status = !screen.claimed ? { cls: "wait", text: "Waiting for a TV" } : online ? { cls: "on", text: "Online" } : { cls: "off", text: "Offline" };
+  const items = [
+    ...(screen.claimed ? [
+      { label: identified ? "Identify sent ✓" : "Identify on TV", onClick: () => run(() => api("POST", `/api/screens/${screen.id}/identify`), () => { setIdentified(true); setTimeout(() => setIdentified(false), 8000); }) },
+      { label: "Disconnect TV", onClick: () => { if (confirm(`Disconnect the TV from "${screen.name}"? The screen and its menu are kept; a new TV can take its place.`)) run(() => api("POST", `/api/screens/${screen.id}/disconnect`)); } },
+    ] : []),
+    { label: "Delete screen", danger: true, onClick: () => { if (confirm(`Delete "${screen.name}"?${screen.claimed ? " Its TV will return to the code-entry screen." : ""}`)) run(() => api("DELETE", `/api/screens/${screen.id}`)); } },
+  ];
   return (
     <tr>
       <td>
-        <input value={name} onChange={(e) => setName(e.target.value)} style={{ width: 170 }}
+        <input className="ghost" value={name} aria-label="Screen name" onChange={(e) => setName(e.target.value)}
           onBlur={() => name.trim() && name !== screen.name && run(() => api("PATCH", `/api/screens/${screen.id}`, { name }))} />
+        {error && <div className="err">{error}</div>}
       </td>
-      <td><span className={`pill ${status.cls}`}><i />{status.text}</span></td>
+      <td><span className={`pill ${status.cls}`}>{status.text}</span></td>
       <td>
-        <select value={screen.menu_id ?? ""} disabled={busy} onChange={(e) => run(() => api("PATCH", `/api/screens/${screen.id}`, { menuId: e.target.value || null }))}>
-          <option value="">Use store default</option>
+        <select className="ghost" value={screen.menu_id ?? ""} disabled={busy} aria-label="Menu shown on this screen"
+          onChange={(e) => run(() => api("PATCH", `/api/screens/${screen.id}`, { menuId: e.target.value || null }))}>
+          <option value="">Store default</option>
           {menus.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
         </select>
       </td>
-      <td style={{ textAlign: "right", whiteSpace: "nowrap" }}>
-        {screen.claimed && (
-          <>
-            <button className="sm" disabled={busy} title="Shows this screen's name on the TV for a few seconds (can take up to 30s to appear)"
-              onClick={() => run(() => api("POST", `/api/screens/${screen.id}/identify`), () => { setIdentified(true); setTimeout(() => setIdentified(false), 8000); })}>
-              {identified ? "Sent ✓" : "Identify"}
-            </button>{" "}
-            <button className="sm" disabled={busy} title="Unpair this TV but keep the screen and its menu, e.g. to swap in a new device"
-              onClick={() => { if (confirm(`Disconnect the TV from "${screen.name}"? The screen and its menu are kept; a new TV can take its place.`)) run(() => api("POST", `/api/screens/${screen.id}/disconnect`)); }}>
-              Disconnect TV
-            </button>{" "}
-          </>
-        )}
-        <button className="sm danger" disabled={busy} onClick={() => { if (confirm(`Delete "${screen.name}"?${screen.claimed ? " Its TV will return to the code-entry screen." : ""}`)) run(() => api("DELETE", `/api/screens/${screen.id}`)); }}>Delete</button>
-        {error && <div className="err">{error}</div>}
-      </td>
+      <td className="muted small">{screen.last_seen_at ? new Date(screen.last_seen_at).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) : "—"}</td>
+      <td className="right"><Kebab items={items} /></td>
     </tr>
   );
 }
 
-export function AddScreenForm({ locationId, menus }: { locationId: string; menus: { id: string; name: string; location_id: string | null }[] }) {
-  const { busy, error, run } = useAction();
+export function AddScreenButton({ locationId, menus, secondary }: { locationId: string; menus: { id: string; name: string; location_id: string | null }[]; secondary?: boolean }) {
+  const { busy, error, run, setError } = useAction();
+  const [open, setOpen] = useState(false);
   const [name, setName] = useState("");
   const [menuId, setMenuId] = useState("");
-  return (
-    <form onSubmit={(e) => { e.preventDefault(); run(() => api("POST", `/api/locations/${locationId}/screens`, { name, menuId: menuId || undefined }), () => { setName(""); setMenuId(""); }); }}
-      style={{ marginTop: 16, paddingTop: 16, borderTop: "1px solid var(--line)" }}>
-      <div style={{ fontWeight: 600, marginBottom: 8 }}>Add a screen</div>
-      <div className="row">
-        <div className="field"><label>Screen name</label><input value={name} onChange={(e) => setName(e.target.value)} required placeholder="TV 2 – Food" /></div>
-        <div className="field"><label>Shows</label>
-          <select value={menuId} onChange={(e) => setMenuId(e.target.value)}>
-            <option value="">Store default</option>
-            {menus.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
-          </select></div>
-        <button disabled={busy}>Add screen</button>
-      </div>
-      {error && <div className="err">{error}</div>}
-    </form>
-  );
-}
-
-export function DeleteButton({ url, label, confirmText, redirect }: { url: string; label: string; confirmText: string; redirect: string }) {
-  const { busy, error, run, router } = useAction();
+  const close = () => { setOpen(false); setError(""); };
   return (
     <>
-      <button className="danger" disabled={busy} onClick={() => { if (confirm(confirmText)) run(() => api("DELETE", url), () => router.push(redirect)); }}>{label}</button>
-      {error && <span className="err"> {error}</span>}
+      <button type="button" className={secondary ? "secondary" : "primary"} onClick={() => setOpen(true)}>Add screen</button>
+      <Modal open={open} onClose={close} title="Add screen">
+        <form onSubmit={(e) => { e.preventDefault(); run(() => api("POST", `/api/locations/${locationId}/screens`, { name, menuId: menuId || undefined }), () => { setName(""); setMenuId(""); close(); }); }}>
+          <p className="dialog-lead">A screen is one TV. When the TV enters the store code it picks its screen from this list.</p>
+          <Field label="Screen name"><input value={name} onChange={(e) => setName(e.target.value)} required autoFocus placeholder="TV 2 – Food" /></Field>
+          <Field label="Shows">
+            <select value={menuId} onChange={(e) => setMenuId(e.target.value)}>
+              <option value="">Store default menu</option>
+              {menus.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
+            </select>
+          </Field>
+          {error && <div className="err">{error}</div>}
+          <div className="dialog-foot inner"><Footer busy={busy} onCancel={close} submit="Add screen" /></div>
+        </form>
+      </Modal>
     </>
   );
 }
 
-export function CreateLoginForm({ role, locationId, orgId, label }: { role: "location_manager" | "org_owner"; locationId?: string; orgId?: string; label: string }) {
-  const { busy, error, run } = useAction();
-  const [f, setF] = useState({ name: "", email: "", password: "" });
-  const [done, setDone] = useState("");
-  const set = (k: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement>) => setF({ ...f, [k]: e.target.value });
+// ---------------------------------------------------------------- menus
+
+export function CreateMenuButton({ orgs, locations, canPickOrg }: {
+  orgs: { id: string; name: string }[];
+  locations: { id: string; name: string; org_id: string }[];
+  canPickOrg: boolean;
+}) {
+  const { busy, error, run, router, setError } = useAction();
+  const [open, setOpen] = useState(false);
+  const [name, setName] = useState("");
+  const [template, setTemplate] = useState("cafe");
+  const [orgId, setOrgId] = useState(orgs[0]?.id ?? "");
+  const [locationId, setLocationId] = useState("");
+  const locs = locations.filter((l) => !canPickOrg || l.org_id === orgId);
+  const close = () => { setOpen(false); setError(""); };
   return (
-    <form onSubmit={(e) => { e.preventDefault(); run(() => api("POST", "/api/users", { ...f, role, locationId, orgId }), () => { setDone(f.email); setF({ name: "", email: "", password: "" }); }); }}>
-      <h2>{label}</h2>
-      <div className="row">
-        <div className="field"><label>Name</label><input value={f.name} onChange={set("name")} /></div>
-        <div className="field"><label>Email</label><input type="email" value={f.email} onChange={set("email")} required /></div>
-        <div className="field"><label>Temporary password</label><input value={f.password} onChange={set("password")} required minLength={8} /></div>
-        <button disabled={busy}>Create login</button>
-      </div>
-      {done && <div className="muted small" style={{ marginTop: 8 }}>Created login for {done}.</div>}
-      {error && <div className="err">{error}</div>}
-    </form>
+    <>
+      <button type="button" className="primary" onClick={() => setOpen(true)}>Create menu</button>
+      <Modal open={open} onClose={close} title="Create menu">
+        <form onSubmit={(e) => { e.preventDefault(); run(async () => {
+          const m = await api("POST", "/api/menus", { name, template, orgId: canPickOrg ? orgId : undefined, locationId: locationId || undefined });
+          router.push(`/editor/${m.id}`);
+        }); }}>
+          <Field label="Menu name"><input value={name} onChange={(e) => setName(e.target.value)} required autoFocus placeholder="Summer menu" /></Field>
+          <Field label="Start from">
+            <select value={template} onChange={(e) => setTemplate(e.target.value)}>
+              {Object.entries(TEMPLATES).map(([k, t]) => <option key={k} value={k}>{t.label} template</option>)}
+            </select>
+          </Field>
+          {canPickOrg && (
+            <Field label="Franchise">
+              <select value={orgId} onChange={(e) => { setOrgId(e.target.value); setLocationId(""); }}>
+                {orgs.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
+              </select>
+            </Field>
+          )}
+          {locations.length > 0 && (
+            <Field label="Available at">
+              <select value={locationId} onChange={(e) => setLocationId(e.target.value)}>
+                <option value="">{locs.length > 1 || canPickOrg ? "All locations (franchise-wide)" : "This store"}</option>
+                {locs.map((l) => <option key={l.id} value={l.id}>Only {l.name}</option>)}
+              </select>
+            </Field>
+          )}
+          {error && <div className="err">{error}</div>}
+          <div className="dialog-foot inner"><Footer busy={busy} onCancel={close} submit="Create and open editor" /></div>
+        </form>
+      </Modal>
+    </>
+  );
+}
+
+// ---------------------------------------------------------------- logins
+
+export function AddLoginButton({ role, locationId, orgId, label }: { role: "location_manager" | "org_owner"; locationId?: string; orgId?: string; label: string }) {
+  const { busy, error, run, setError } = useAction();
+  const [open, setOpen] = useState(false);
+  const [f, setF] = useState({ name: "", email: "", password: "" });
+  const set = (k: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement>) => setF({ ...f, [k]: e.target.value });
+  const close = () => { setOpen(false); setError(""); };
+  return (
+    <>
+      <button type="button" className="secondary sm" onClick={() => setOpen(true)}>{label}</button>
+      <Modal open={open} onClose={close} title={label}>
+        <form onSubmit={(e) => { e.preventDefault(); run(() => api("POST", "/api/users", { ...f, role, locationId, orgId }), () => { setF({ name: "", email: "", password: "" }); close(); }); }}>
+          <Field label="Name"><input value={f.name} onChange={set("name")} autoFocus /></Field>
+          <Field label="Email"><input type="email" value={f.email} onChange={set("email")} required /></Field>
+          <Field label="Temporary password" hint="At least 8 characters."><input value={f.password} onChange={set("password")} required minLength={8} /></Field>
+          {error && <div className="err">{error}</div>}
+          <div className="dialog-foot inner"><Footer busy={busy} onCancel={close} submit="Create login" /></div>
+        </form>
+      </Modal>
+    </>
   );
 }

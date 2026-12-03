@@ -7,20 +7,28 @@ export const dynamic = "force-dynamic";
 export default async function AdminLayout({ children }: { children: React.ReactNode }) {
   const u = await requireUser();
   const roleLabel = { platform_admin: "Platform admin", org_owner: "Franchise owner", location_manager: "Store manager" }[u.role];
-  const items: NavItem[] = [{ href: "/admin", label: "Overview", icon: "home" }];
+  const items: NavItem[] = [{ href: "/admin", label: "Home", icon: "home" }];
   if (u.role === "location_manager") items.push({ href: `/admin/locations/${u.location_id}`, label: "My store", icon: "store" });
-  else items.push({ href: "/admin/locations", label: u.role === "platform_admin" ? "All stores" : "My stores", icon: "store" });
+  else items.push({ href: "/admin/locations", label: "Stores", icon: "store" });
   items.push({ href: "/admin/menus", label: "Menus", icon: "menu" });
-  const initials = (u.name || u.email).split(/[\s@.]+/).filter(Boolean).slice(0, 2).map((s) => s[0]!.toUpperCase()).join("");
+  const who = u.name || u.email;
+  const initials = who.split(/[\s@.]+/).filter(Boolean).slice(0, 2).map((s) => s[0]!.toUpperCase()).join("");
 
   return (
     <div className="shell">
       <aside className="side">
-        <div className="logo"><span className="mark">B</span>Boardly</div>
-        <Nav items={items} />
-        <div className="who">
+        <div className="brand"><span className="mark" aria-hidden>B</span>Boardly</div>
+        <div className="acct">
           <div className="avatar" aria-hidden>{initials}</div>
-          <div className="who-text"><b>{u.name || u.email}</b>{roleLabel}</div>
+          <div className="acct-text"><b>{who}</b><span>{roleLabel}</span></div>
+        </div>
+        <div className="nav-label">Pages</div>
+        <Nav items={items} />
+        <div className="side-foot">
+          <a className="nav" href="/player" target="_blank" rel="noreferrer">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="M3 5h18v12H3zM8 21h8" /></svg>
+            Open TV player
+          </a>
           <LogoutButton />
         </div>
       </aside>
