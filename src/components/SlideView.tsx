@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import { htmlBoardDoc } from "@/lib/prices";
+import { Sparkles } from "./Sparkles";
 import { CANVAS_H, CANVAS_W, tableMetrics, type El, type HtmlEl, type MenuEl, type Shine, type Slide, type TableEl } from "@/lib/design";
 
 const useIsoLayoutEffect = typeof window !== "undefined" ? useLayoutEffect : useEffect;
@@ -155,7 +156,9 @@ export function ElementContent({ el, playVideo = true }: { el: El; playVideo?: b
       const img = (
         // eslint-disable-next-line @next/next/no-img-element
         <img src={src} alt="" draggable={false}
-          style={{ width: "100%", height: "100%", objectFit: el.fit, borderRadius: el.radius, display: "block" }} />
+          style={{ width: "100%", height: "100%", objectFit: el.fit, borderRadius: el.radius, display: "block",
+            // "screen" drops the black; the extra contrast pushes an almost-black backdrop to true black first, so no faint box is left
+            ...(el.blend === "screen" ? { mixBlendMode: "screen", filter: "contrast(1.3)" } : null) }} />
       );
       if (!el.shine) return img;
       // the band is masked by the image itself, so only the artwork's own pixels light up
@@ -190,7 +193,7 @@ const canZoom = () => (zoomOk ??= typeof CSS !== "undefined" && CSS.supports("zo
  * puts its selection handles there). `hideId` skips one element's content (the editor draws an editable copy instead).
  */
 export function SlideView({
-  slide, scale, playVideo = true, children, style, hideId, crisp = false,
+  slide, scale, playVideo = true, children, style, hideId, crisp = false, effects = false,
 }: {
   slide: Slide; scale: number; playVideo?: boolean; children?: React.ReactNode; style?: CSSProperties; hideId?: string;
   /**
@@ -198,11 +201,15 @@ export function SlideView({
    * picture (transform). TVs use this: text is drawn at its final size, so it stays sharp.
    */
   crisp?: boolean;
+  /** Draw the slide's moving backdrop (off for thumbnails: browsers allow only a few WebGL canvases per page). */
+  effects?: boolean;
 }) {
   const fit: CSSProperties = crisp && canZoom() ? { zoom: scale } : { transform: `scale(${scale})`, transformOrigin: "0 0" };
   return (
     <div style={{ width: CANVAS_W * scale, height: CANVAS_H * scale, position: "relative", overflow: "hidden", background: slide.background, ...style }}>
-      <div style={{ width: CANVAS_W, height: CANVAS_H, position: "absolute", left: 0, top: 0, ...fit }}>
+      {/* the background is repeated on the scaled layer so blended photos have the board behind them to blend with */}
+      <div style={{ width: CANVAS_W, height: CANVAS_H, position: "absolute", left: 0, top: 0, background: slide.background, ...fit }}>
+        {effects && slide.effect?.type === "sparkles" && <Sparkles effect={slide.effect} />}
         {slide.elements.map((el) => (
           <div key={el.id} style={{ position: "absolute", left: el.x, top: el.y, width: el.w, height: el.h }}>
             {el.id !== hideId && <ElementContent el={el} playVideo={playVideo} />}

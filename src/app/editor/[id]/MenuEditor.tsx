@@ -426,7 +426,7 @@ export default function MenuEditor({ menu, scopeLabel, back, ai, isAdmin }: Prop
         onDragLeave={() => setDropping(false)}
         onDrop={(e) => { e.preventDefault(); setDropping(false); if (e.dataTransfer.files.length) handleFiles(e.dataTransfer.files, false); }}>
         <div className="stage-inner">
-          <SlideView slide={slide} scale={scale} playVideo={false} hideId={editing?.id}>
+          <SlideView slide={slide} scale={scale} playVideo={false} hideId={editing?.id} effects>
             {slide.elements.map((el) => el.id === editing?.id ? null : (
               <div key={el.id} data-el style={{ position: "absolute", left: el.x, top: el.y, width: el.w, height: el.h, cursor: "move" }}
                 onPointerDown={(e) => startDrag(e, el, "move")} onDoubleClick={() => enterEdit(el)} />
@@ -485,9 +485,25 @@ export default function MenuEditor({ menu, scopeLabel, back, ai, isAdmin }: Prop
           <>
             <h3>Slide {slideIdx + 1}</h3>
             <div className="two">
-              <div><label>Background</label><input type="color" value={slide.background} onChange={(e) => patchSlide({ background: e.target.value }, "bg")} /></div>
+              <div><label>Background</label><input type="color" value={/#[0-9a-f]{6}/i.exec(slide.background)?.[0] ?? "#000000"} onChange={(e) => patchSlide({ background: e.target.value }, "bg")} /></div>
               <div><label>Seconds on screen</label><input type="number" min={1} max={600} value={slide.duration} onChange={(e) => patchSlide({ duration: Math.max(1, Math.min(600, +e.target.value || 1)) }, "dur")} /></div>
             </div>
+            <div className="stack"><label>Moving backdrop</label>
+              <select value={slide.effect?.type ?? ""} aria-label="Moving backdrop"
+                onChange={(e) => patchSlide({ effect: e.target.value ? { type: "sparkles", color: "#2f8f52", highlight: "#bfe8c9", strength: 0.6, ...slide.effect } : undefined })}>
+                <option value="">None</option><option value="sparkles">Sparkles — drifting, twinkling dust</option>
+              </select></div>
+            {slide.effect && (
+              <>
+                <div className="two">
+                  <div><label>Sparkle color</label><input type="color" value={slide.effect.color} onChange={(e) => patchSlide({ effect: { ...slide.effect!, color: e.target.value } }, "fx-c")} /></div>
+                  <div><label>Twinkle color</label><input type="color" value={slide.effect.highlight ?? "#ffffff"} onChange={(e) => patchSlide({ effect: { ...slide.effect!, highlight: e.target.value } }, "fx-h")} /></div>
+                </div>
+                <div className="stack"><label>Strength</label>
+                  <input type="range" min={0.1} max={1} step={0.05} value={slide.effect.strength ?? 0.7} onChange={(e) => patchSlide({ effect: { ...slide.effect!, strength: +e.target.value } }, "fx-s")} /></div>
+                <p className="hint">Keep it gentle behind prices — strong sparkles make small text harder to read.</p>
+              </>
+            )}
             <div className="btnrow">
               <button onClick={duplicateSlide}>Duplicate</button>
               <button onClick={() => moveSlide(-1)} disabled={slideIdx === 0}>← Move earlier</button>
@@ -628,6 +644,10 @@ function ElementPanel({ el, patch, onDelete, onDuplicate, onFront, onBack, onRep
             {el.type === "image" && <Num label="Corner radius" value={el.radius} min={0} onChange={(n) => patch({ radius: n })} />}
           </div>
           <div className="btnrow"><button onClick={() => patch({ x: 0, y: 0, w: CANVAS_W, h: CANVAS_H, fit: "cover" }, "fill")}>Fill whole slide</button></div>
+          {el.type === "image" && (
+            <label className="check"><input type="checkbox" checked={el.blend === "screen"} onChange={(e) => patch({ blend: e.target.checked ? "screen" : undefined })} />
+              Hide black background <span className="hint">for photos shot on black</span></label>
+          )}
           {el.type === "image" && <ShineProps el={el} patch={patch} hint="Works best on a logo with a transparent background." />}
           <p className="hint">To swap the file, upload a new one and delete this.</p>
           <button onClick={onReplace}>⬆ Upload another</button>

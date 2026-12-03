@@ -51,6 +51,8 @@ export interface ImageEl extends Base {
   fit: "cover" | "contain";
   radius: number;
   shine?: Shine;
+  /** "screen" lets the slide show through the dark parts of a photo, so a picture shot on black sits on any board. */
+  blend?: "screen";
 }
 export interface VideoEl extends Base {
   type: "video";
@@ -147,10 +149,16 @@ export function tableMetrics(el: Pick<TableEl, "title" | "titleSize" | "itemSize
 }
 export const tableHeight = (el: Parameters<typeof tableMetrics>[0]) => tableMetrics(el).total;
 
+/**
+ * Moving backdrop behind a slide's elements. "sparkles" is a slow field of twinkling dust drifting in waves
+ * (after thobewear.com): `color` is the dust, `highlight` the colour it brightens to, `strength` 0-1 how visible.
+ */
+export interface SlideEffect { type: "sparkles"; color: string; highlight?: string; strength?: number }
 export interface Slide {
   id: string;
   duration: number; // seconds on screen
   background: string; // css color
+  effect?: SlideEffect;
   elements: El[];
 }
 export interface Design {

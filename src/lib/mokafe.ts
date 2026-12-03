@@ -1,4 +1,4 @@
-import { tableMetrics, uid, type Design, type El, type ImageEl, type ShapeEl, type TableColumn, type TableEl, type TableRow } from "./design.ts";
+import { tableMetrics, uid, type Design, type El, type SlideEffect, type ImageEl, type ShapeEl, type TableColumn, type TableEl, type TableRow } from "./design.ts";
 
 /**
  * Mokafé Coffee House — TV 1 (drinks board). Layout and prices transcribed from
@@ -6,16 +6,19 @@ import { tableMetrics, uid, type Design, type El, type ImageEl, type ShapeEl, ty
  * All coordinates are on the 1920x1080 canvas, measured from the PDF rendered at 1920x1080.
  */
 const FONT = "Helvetica, Arial, sans-serif";
-const BG = "#060c18";
-// Mokafé's signature green is the forest green of the store signs (white lettering on green). A green that
-// dark can't be read as text on the navy board, so each category title is a sign-style badge instead:
-// cream letters on the brand green. No glow — a glow is a blur, and it made the board look soft on TVs.
+// The board is Mokafé's store sign: the forest green of the sign as the whole background, white lettering on it.
+// (A green that dark can't be read as text on a dark board, which is why earlier looks with green accents on navy
+// never looked like Mokafé.) No glows anywhere: a glow is a blur, and it made the board look soft on TVs.
 export const MOKAFE_GREEN = "#1f5a33";
-export const TITLE = "#f4f1e6";
-/** Logo sheen (ThobeWear-style): a band of a lighter tint of the brand green sweeps across the wordmark every 6 s. */
-export const LOGO_SHINE = { color: "#4f9a66", seconds: 6 };
-const TEXT = "#e0e8f8";
-const RULE = "#c4cad5";
+export const BG = `linear-gradient(160deg, ${MOKAFE_GREEN} 0%, #123820 100%)`;
+export const TITLE = "#ffffff";
+export const TEXT = "#f4f1e6";
+export const HEADER = "#d5e3d6";
+export const RULE = "#6f9a7c";
+/** Logo sheen (ThobeWear-style): a band of white sweeps across the wordmark every 6 s. */
+export const LOGO_SHINE = { color: "#ffffff", seconds: 6 };
+/** Slow green dust drifting behind the board, after the gold sparkles on thobewear.com. Gentle, so prices stay easy to read. */
+export const SPARKLES: SlideEffect = { type: "sparkles", color: "#6fc48a", highlight: "#f2fff5", strength: 0.7 };
 
 interface Spec {
   x: number;
@@ -46,7 +49,7 @@ function table(s: Spec): TableEl {
   return {
     id: uid(), type: "table", x: s.x, y: Math.round(y), w: s.w, h: tableMetrics({ ...base, gap }).total,
     ...base, gap, colWidth: s.colWidth, uppercase: true, fontFamily: FONT,
-    titleColor: TITLE, titleGlow: "", titleBg: MOKAFE_GREEN, headerColor: TEXT, color: TEXT, priceColor: TEXT,
+    titleColor: TITLE, titleGlow: "", titleBg: "", headerColor: HEADER, color: TEXT, priceColor: TITLE,
   };
 }
 
@@ -108,7 +111,7 @@ export function mokafeDesign(assets: { logo: string; cups: string; refresher: st
       ["Pumpkin Spice Latte", "7.0", "8.0", "7.0", "8.0"], ["Pumpkin Spice Matcha", "7.5", "8.5", "7.5", "8.5"],
       ["Cinnamon Banana Bread Matcha", "7.5", "8.5", "7.5", "8.5"], ["Caramel Apple Pie Latte", "7.0", "8.0", "7.0", "8.0"],
     ]) }),
-    image(assets.cups, 600, 935, 550, 145),
+    image(assets.cups, 600, 935, 550, 145, { blend: "screen" }), // shot on black: let the green show through
 
     rule(1222, 60, 955),
 
@@ -131,8 +134,8 @@ export function mokafeDesign(assets: { logo: string; cups: string; refresher: st
     table({ x: 1265, w: 500, colWidth: 70, title: "", columns: [], firstRowY: 909, rows: [
       { name: "Syrups", note: "Vanilla, Hazelnut, Chocolate, Brown Sugar,\nWhite Mocha, Caramel, Lavender, Strawberry,\nPistachio, Pumpkin Spice, Nutella, Sweet Cold\nFoam (.50)", prices: [] },
     ] }),
-    image(assets.refresher, 1683, 756, 237, 324),
+    image(assets.refresher, 1683, 756, 237, 324, { blend: "screen" }),
   ];
 
-  return { slides: [{ id: uid(), duration: 30, background: BG, elements }] };
+  return { slides: [{ id: uid(), duration: 30, background: BG, effect: { ...SPARKLES }, elements }] };
 }

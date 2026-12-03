@@ -1,16 +1,23 @@
-// Applies Mokafé's green branding to the Mokafé menus already in a running Boardly instance:
-// category titles become cream-on-forest-green badges like the store signs (no glow: it looked blurry on TVs),
-// and the logo gets a periodic green shine.
-// Safe to run more than once. Your own colour changes to other elements are left alone.
+// Gives the Mokafé menus already in a running Boardly instance the current Mokafé look: the board itself is the
+// forest green of the store signs with white lettering, the drink photos sit on it without their black boxes,
+// green sparkles drift slowly behind everything, and the logo has a periodic white shine.
+// Safe to run more than once. Colours you changed yourself are left alone.
 //
 //   npm run mokafe:green
 //   BASE=https://menus.example.com ADMIN_EMAIL=you@x.com ADMIN_PASSWORD=... npm run mokafe:green
-import { LOGO_SHINE, MOKAFE_GREEN, TITLE } from "../src/lib/mokafe.ts";
+import { BG, HEADER, LOGO_SHINE, RULE, SPARKLES, TEXT, TITLE } from "../src/lib/mokafe.ts";
 
 const BASE = process.env.BASE || "http://localhost:3000";
 const ADMIN = { email: process.env.ADMIN_EMAIL || "admin@boardly.local", password: process.env.ADMIN_PASSWORD || "admin1234" };
-// earlier looks this script replaces: the original blue, then a lime green with a glow
-const OLD_TITLES = ["#6f93e6", "#8dbf45"], OLD_GLOWS = ["#2f4fd0", "#4f7d14"], OLD_SHINES = ["#7fb83a"];
+// Earlier looks this script replaces: navy board with blue titles, then lime titles with a glow, then cream-on-green badges.
+const OLD = {
+  backgrounds: ["#060c18"],
+  titles: ["#6f93e6", "#8dbf45", "#f4f1e6"],
+  text: ["#e0e8f8"],
+  rules: ["#c4cad5"],
+  shines: ["#7fb83a", "#4f9a66"],
+};
+const was = (list, v) => typeof v === "string" && list.includes(v.toLowerCase());
 
 let cookie = "";
 async function call(method, url, body) {
@@ -33,22 +40,36 @@ if (!org) { console.error("No Mokafé Coffee House franchise found. Run `npm run
 const menus = (await call("GET", "/api/menus")).filter((m) => m.org_id === org.id);
 for (const summary of menus) {
   const m = await call("GET", `/api/menus/${summary.id}`);
-  let titles = 0, logos = 0;
-  const slides = m.design.slides.map((s) => ({
-    ...s,
-    elements: s.elements.map((e) => {
-      if (e.type === "table" && e.title && (OLD_TITLES.includes(e.titleColor) || OLD_GLOWS.includes(e.titleGlow))) {
-        titles++;
-        return { ...e, titleColor: TITLE, titleGlow: "", titleBg: MOKAFE_GREEN };
-      }
-      if (e.type === "image" && e.shine && OLD_SHINES.includes(e.shine.color)) { logos++; return { ...e, shine: { ...LOGO_SHINE } }; }
-      // the logo is the image across the top-left of the board
-      if (e.type === "image" && !e.shine && e.y < 200 && e.h <= 220 && e.x < 400) { logos++; return { ...e, shine: { ...LOGO_SHINE } }; }
-      return e;
-    }),
-  }));
-  if (!titles && !logos) { console.log(`  ${m.name}: already green, nothing to change`); continue; }
+  let changed = 0;
+  const slides = m.design.slides.map((s) => {
+    if (!was(OLD.backgrounds, s.background)) return s; // not one of the old Mokafé boards (or already green)
+    changed++;
+    return {
+      ...s, background: BG, effect: s.effect ?? { ...SPARKLES },
+      elements: s.elements.map((e) => {
+        if (e.type === "table") {
+          return {
+            ...e, titleGlow: "", titleBg: "",
+            titleColor: was(OLD.titles, e.titleColor) ? TITLE : e.titleColor,
+            headerColor: was(OLD.text, e.headerColor) ? HEADER : e.headerColor,
+            color: was(OLD.text, e.color) ? TEXT : e.color,
+            priceColor: was(OLD.text, e.priceColor) ? TITLE : e.priceColor,
+          };
+        }
+        if (e.type === "text" && was(OLD.text, e.color)) return { ...e, color: TEXT };
+        if (e.type === "shape" && was(OLD.rules, e.fill)) return { ...e, fill: RULE };
+        if (e.type === "image") {
+          // the logo is the image across the top-left of the board; every other picture is a photo shot on black
+          const logo = !!e.shine || (e.y < 200 && e.h <= 220 && e.x < 400);
+          if (!logo) return { ...e, blend: "screen" };
+          return !e.shine || was(OLD.shines, e.shine.color) ? { ...e, shine: { ...LOGO_SHINE } } : e;
+        }
+        return e;
+      }),
+    };
+  });
+  if (!changed) { console.log(`  ${m.name}: already on the green board, nothing to change`); continue; }
   await call("PUT", `/api/menus/${m.id}`, { version: m.version, design: { ...m.design, slides } });
-  console.log(`  ${m.name}: ${titles} category title${titles === 1 ? "" : "s"} now green sign badges${logos ? ", logo shine updated" : ""}`);
+  console.log(`  ${m.name}: ${changed} slide${changed === 1 ? "" : "s"} moved to the green sign board`);
 }
 console.log(`Done. TVs pick up the change within a minute.`);

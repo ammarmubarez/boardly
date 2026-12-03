@@ -39,7 +39,7 @@ export function normalizeElement(raw: Record<string, any>, assetIds: Set<string>
       if (!assetIds.has(raw.assetId)) throw new ToolError(`assetId must be one of the uploaded files listed in <uploads> (got ${JSON.stringify(raw.assetId)})`);
       const fit = raw.fit === "cover" ? "cover" : "contain";
       return type === "image"
-        ? { ...box, type, assetId: raw.assetId, fit, radius: num(raw.radius, 0, 0, 2000),
+        ? { ...box, type, assetId: raw.assetId, fit, radius: num(raw.radius, 0, 0, 2000), ...(raw.blend === "screen" ? { blend: "screen" as const } : {}),
             ...(isObj(raw.shine) ? { shine: { color: color(raw.shine.color, "#ffffff"), seconds: num(raw.shine.seconds, 6, 1, 120) } } : {}) }
         : { ...box, type, assetId: raw.assetId, fit };
     }
@@ -144,6 +144,9 @@ export function runTool(ctx: ToolContext, name: string, input: unknown): string 
       const slide = slideAt(ctx, input.slide);
       if (typeof input.background === "string") slide.background = color(input.background, slide.background);
       if (typeof input.duration === "number") slide.duration = num(input.duration, slide.duration, 1, 600);
+      if (input.sparkles === false) delete slide.effect;
+      else if (isObj(input.sparkles)) slide.effect = { type: "sparkles", color: color(input.sparkles.color, "#ffffff"),
+        highlight: color(input.sparkles.highlight, "#ffffff"), strength: num(input.sparkles.strength, 0.6, 0.1, 1) };
       ctx.changed = true;
       return "slide updated";
     }

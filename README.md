@@ -159,10 +159,19 @@ running, `npm run seed:mokafe` creates the franchise, a store, uploads the image
 (`src/lib/mokafe.ts`) and prints the store code to type on the TV. It works against any deployment
 (`BASE=... ADMIN_EMAIL=... ADMIN_PASSWORD=...`) and refuses to run twice.
 
-Branding: Mokafé's green is the forest green of its store signs (`#1f5a33`). Category titles are cream-on-green
-badges like the signs (no glow: it looked blurry on TVs), and the logo has a **shine**: a band of lighter green sweeps
-across it every 6 seconds, the same effect as the ThobeWear logo. To apply this to Mokafé menus created before, run
-`npm run mokafe:green` (safe to run again).
+Branding: the Mokafé board is its store sign. The whole background is the sign's forest green (`#1f5a33`, deepening
+towards one corner) with white lettering, the drink photos sit on it without their black boxes, the logo has a
+**shine** (a band of white sweeps across it every 6 seconds, the same effect as the ThobeWear logo), and green
+**sparkles** drift slowly behind everything. No glows: they looked blurry on TVs. To give Mokafé menus created before
+this look, run `npm run mokafe:green` (safe to run again).
+
+**Sparkles** are a moving backdrop any slide can have (click the slide background → *Moving backdrop*): a field of
+twinkling dust drifting in slow waves, after the gold one on thobewear.com, in any two colours. It is drawn with WebGL
+at 30 fps behind the slide's content; where WebGL isn't available the slide just shows its plain background. Keep the
+strength low behind prices.
+
+**Hide black background** (select a photo) lets the board show through the dark parts of a picture shot on black, so
+it sits on a coloured board without a black box around it.
 
 **Shine** is available on any image or text in the editor: select it and click *✦ Shine* in the floating toolbar, or
 use the Shine section in the right panel to pick the colour and how often it sweeps. On images it lights up only the
