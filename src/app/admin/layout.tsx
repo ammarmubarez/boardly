@@ -10,6 +10,7 @@ export default async function AdminLayout({ children }: { children: React.ReactN
   const items: NavItem[] = [{ href: "/admin", label: "Home", icon: "home" }];
   if (u.role === "location_manager") items.push({ href: `/admin/locations/${u.location_id}`, label: "My store", icon: "store" });
   else items.push({ href: "/admin/locations", label: "Stores", icon: "store" });
+  items.push({ href: "/admin/prices", label: "Prices", icon: "tag" });
   const who = u.name || u.email;
   const initials = who.split(/[\s@.]+/).filter(Boolean).slice(0, 2).map((s) => s[0]!.toUpperCase()).join("");
 

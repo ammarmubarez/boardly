@@ -1,10 +1,11 @@
 "use client";
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { CANVAS_H, CANVAS_W, DEFAULT_SHINE, FONTS, blankSlide, tableHeight, uid, type Design, type El, type ImageEl, type MenuEl, type Slide, type TableEl, type TextEl } from "@/lib/design";
+import { CANVAS_H, CANVAS_W, DEFAULT_SHINE, FONTS, blankSlide, tableHeight, uid, type Design, type El, type HtmlEl, type ImageEl, type MenuEl, type Slide, type TableEl, type TextEl } from "@/lib/design";
 import { SlideView } from "@/components/SlideView";
 import { Slideshow } from "@/components/Slideshow";
 import { EditableMenu, EditableTable, EditableText } from "@/components/InlineEdit";
+import { Assistant } from "./Assistant";
 
 type Handle = "move" | "n" | "s" | "e" | "w" | "ne" | "nw" | "se" | "sw";
 const HANDLES: { h: Handle; x: number; y: number; cursor: string }[] = [
@@ -19,9 +20,11 @@ interface Props {
   menu: { id: string; name: string; version: number; design: Design; orgId: string };
   scopeLabel: string;
   back: { href: string; label: string };
+  ai: boolean;
+  isAdmin: boolean;
 }
 
-export default function MenuEditor({ menu, scopeLabel, back }: Props) {
+export default function MenuEditor({ menu, scopeLabel, back, ai, isAdmin }: Props) {
   const [design, setDesign] = useState<Design>(menu.design);
   const designRef = useRef(design);
   const [name, setName] = useState(menu.name);
@@ -35,7 +38,7 @@ export default function MenuEditor({ menu, scopeLabel, back }: Props) {
   const [preview, setPreview] = useState(false);
   const [scale, setScale] = useState(0.5);
   const [editingId, setEditingId] = useState<string | null>(null);
-  const [tab, setTab] = useState<"elements" | "uploads" | "canva">("elements");
+  const [tab, setTab] = useState<"assistant" | "elements" | "uploads" | "canva">(ai ? "assistant" : "elements");
   const [dropping, setDropping] = useState(false);
 
   const stageRef = useRef<HTMLDivElement>(null);
@@ -308,6 +311,21 @@ export default function MenuEditor({ menu, scopeLabel, back }: Props) {
   };
 
 
+  const addHtml = () => addEl({
+    id: uid(), type: "html", x: 0, y: 0, w: CANVAS_W, h: CANVAS_H,
+    prices: [{ id: "p1", category: "Coffee", name: "Latte", size: "12 oz", price: "4.50" }, { id: "p2", category: "Coffee", name: "Latte", size: "16 oz", price: "5.25" }],
+    html: `<style>
+  .board { height: 100%; display: grid; place-content: center; gap: 24px; background: radial-gradient(circle at 30% 20%, #2b4d33, #0d1a12); color: #f4f1e6; font-family: Georgia, serif; text-align: center; }
+  h1 { font-size: 120px; margin: 0; letter-spacing: .04em; }
+  .row { font: 600 56px Helvetica, Arial, sans-serif; display: flex; gap: 60px; justify-content: center; }
+  .row b { color: #e9c46a; }
+</style>
+<div class="board">
+  <h1>Latte</h1>
+  <div class="row"><span>12 oz <b>{{price:p1}}</b></span><span>16 oz <b>{{price:p2}}</b></span></div>
+</div>`,
+  } as HtmlEl);
+
   const enterEdit = (el: El) => { if (textual(el)) { setSelectedId(el.id); setEditingId(el.id); } };
   const patchSel = (p: Record<string, unknown>, k?: string) => selected && patchEl(selected.id, p, k ?? `f:${selected.id}:${Object.keys(p)[0]}`);
   // table edits re-fit the element's height to its content
@@ -342,7 +360,7 @@ export default function MenuEditor({ menu, scopeLabel, back }: Props) {
 
       {/* tool rail + drawer (Canva-style) */}
       <div className="rail">
-        {([["elements", "Elements", "M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM17 13a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7z"], ["uploads", "Uploads", "M12 16V4M7 9l5-5 5 5M4 20h16"], ["canva", "Canva", "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM8.5 12a3.5 3.5 0 0 1 6.2-2.2M15.5 12a3.5 3.5 0 0 1-6.2 2.2"]] as const).map(([k, label, d]) => (
+        {([["assistant", "AI", "M12 3l1.8 4.7L18.5 9.5l-4.7 1.8L12 16l-1.8-4.7L5.5 9.5l4.7-1.8zM18.5 15l.9 2.1 2.1.9-2.1.9-.9 2.1-.9-2.1-2.1-.9 2.1-.9z"], ["elements", "Elements", "M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM17 13a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7z"], ["uploads", "Uploads", "M12 16V4M7 9l5-5 5 5M4 20h16"], ["canva", "Canva", "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM8.5 12a3.5 3.5 0 0 1 6.2-2.2M15.5 12a3.5 3.5 0 0 1-6.2 2.2"]] as const).map(([k, label, d]) => (
           <button key={k} className={tab === k ? "on" : ""} onClick={() => setTab(k)} aria-pressed={tab === k}>
             <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d={d} /></svg>
             {label}
@@ -350,6 +368,15 @@ export default function MenuEditor({ menu, scopeLabel, back }: Props) {
         ))}
       </div>
       <div className="drawer">
+        {tab === "assistant" && (
+          <Assistant menuId={menu.id} enabled={ai} isAdmin={isAdmin} getDesign={() => designRef.current}
+            apply={(d) => {
+              change(() => d);
+              setSelectedId(null); setEditingId(null);
+              setSlideIdx((i) => Math.min(i, d.slides.length - 1));
+              flash("Assistant's changes applied — Undo to take them back");
+            }} />
+        )}
         {tab === "elements" && (
           <>
             <h3>Text</h3>
@@ -359,6 +386,7 @@ export default function MenuEditor({ menu, scopeLabel, back }: Props) {
             <h3>Menu blocks</h3>
             <button className="tile" onClick={addTable}><b>Price table</b><span>Sizes in columns — 12 oz / 16 oz</span></button>
             <button className="tile" onClick={addMenu}><b>Price list</b><span>Name ······ $4.50</span></button>
+            <button className="tile" onClick={addHtml}><b>Custom board</b><span>Any design in HTML &amp; CSS — or ask the AI for one</span></button>
             <h3>Shapes</h3>
             <div className="tiles2">
               <button className="tile shape" onClick={addShape} aria-label="Rectangle"><i style={{ borderRadius: 2 }} /></button>
@@ -571,7 +599,7 @@ function ElementPanel({ el, patch, onDelete, onDuplicate, onFront, onBack, onRep
 }) {
   return (
     <>
-      <h3>{{ text: "Text", shape: "Shape", image: "Image", video: "Video", menu: "Price list", table: "Price table" }[el.type]}</h3>
+      <h3>{{ text: "Text", shape: "Shape", image: "Image", video: "Video", menu: "Price list", table: "Price table", html: "Custom board (HTML)" }[el.type]}</h3>
       <div className="btnrow">
         <button onClick={onDuplicate}>Duplicate</button>
         <button onClick={onFront}>To front</button>
@@ -607,6 +635,7 @@ function ElementPanel({ el, patch, onDelete, onDuplicate, onFront, onBack, onRep
       )}
       {el.type === "menu" && <MenuProps el={el} patch={patch} />}
       {el.type === "table" && <TableProps el={el} patch={patch} />}
+      {el.type === "html" && <HtmlProps el={el} patch={patch} />}
 
       <h3>Position &amp; size</h3>
       <div className="two">
@@ -781,6 +810,33 @@ function TableProps({ el, patch }: { el: TableEl; patch: (p: Record<string, unkn
         </div>
       ))}
       <button onClick={() => upd({ rows: [...el.rows, { name: "New item", prices: el.columns.map(() => "") }] }, "row-add")}>+ Add item</button>
+    </>
+  );
+}
+
+function HtmlProps({ el, patch }: { el: HtmlEl; patch: (p: Record<string, unknown>, key?: string) => void }) {
+  const setSlot = (i: number, p: Partial<HtmlEl["prices"][number]>) =>
+    patch({ prices: el.prices.map((s, j) => (j === i ? { ...s, ...p } : s)) }, `slot:${el.id}:${i}:${Object.keys(p)[0]}`);
+  const nextId = () => { let n = el.prices.length + 1; while (el.prices.some((p) => p.id === `p${n}`)) n++; return `p${n}`; };
+  return (
+    <>
+      <h3>Prices on this board</h3>
+      <p className="hint">Each price shows where the code says <code className="mono">{"{{price:ID}}"}</code>. Change them here, on the Prices page, or per store.</p>
+      <div className="slots">
+        {el.prices.map((p, i) => (
+          <div key={i} className="slot">
+            <code className="mono" title="Use {{price:ID}} in the code">{p.id}</code>
+            <input value={p.name} onChange={(e) => setSlot(i, { name: e.target.value })} placeholder="Item" aria-label="Item" />
+            <input value={p.size ?? ""} onChange={(e) => setSlot(i, { size: e.target.value })} placeholder="Size" aria-label="Size" />
+            <input value={p.price} onChange={(e) => setSlot(i, { price: e.target.value })} placeholder="Price" aria-label="Price" className="pr" />
+            <button className="sm" onClick={() => patch({ prices: el.prices.filter((_, j) => j !== i) }, "slot-del")} aria-label="Remove price">×</button>
+          </div>
+        ))}
+      </div>
+      <button className="sm" onClick={() => patch({ prices: [...el.prices, { id: nextId(), category: el.prices.at(-1)?.category ?? "", name: "", price: "" }] }, "slot-add")}>+ Add a price</button>
+      <h3>HTML &amp; CSS</h3>
+      <textarea className="html-code" value={el.html} spellCheck={false} rows={16} onChange={(e) => patch({ html: e.target.value }, `html:${el.id}`)} aria-label="HTML" />
+      <p className="hint">Scripts don&apos;t run on TVs; CSS animations do. Use <code className="mono">{"{{asset:ID}}"}</code> for an uploaded image.</p>
     </>
   );
 }

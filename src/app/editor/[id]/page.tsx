@@ -2,6 +2,7 @@ import { notFound } from "next/navigation";
 import { requireUser, getMenuFor, HttpError } from "@/lib/auth";
 import { q1 } from "@/lib/db";
 import MenuEditor from "./MenuEditor";
+import { aiEnabled } from "@/lib/ai";
 
 export const dynamic = "force-dynamic";
 
@@ -36,6 +37,8 @@ export default async function EditorPage({ params, searchParams }: { params: Pro
       menu={{ id: menu.id, name: menu.name, version: menu.version, design: menu.design, orgId: menu.org_id }}
       scopeLabel={loc ? `${org?.name} · ${loc.name} only` : `${org?.name} · all stores`}
       back={back}
+      ai={aiEnabled()}
+      isAdmin={u.role === "platform_admin"}
     />
   );
 }

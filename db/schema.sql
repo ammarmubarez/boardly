@@ -87,3 +87,14 @@ create table if not exists assets (
   size        integer not null,
   created_at  timestamptz not null default now()
 );
+
+-- A store's own price for an item on a franchise-wide menu (e.g. Mokafé Dearborn charges 25¢ more for lattes).
+-- `key` is "category|item|size" (see src/lib/prices.ts). TVs at that store show this price instead of the menu's.
+create table if not exists price_overrides (
+  location_id uuid not null references locations(id) on delete cascade,
+  menu_id     uuid not null references menus(id) on delete cascade,
+  key         text not null,
+  price       text not null,
+  updated_at  timestamptz not null default now(),
+  primary key (location_id, menu_id, key)
+);

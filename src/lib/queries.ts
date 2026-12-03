@@ -1,6 +1,7 @@
-import { q } from "./db";
+import { q, q1 } from "./db";
 import { locationScope, type User } from "./auth";
 import type { Design } from "./design";
+import { extractPrices, type PriceEntry } from "./prices";
 
 export const ONLINE_SECONDS = 90; // TVs poll every 30s
 
@@ -103,4 +104,56 @@ export async function storeFormOrgs(u: User, orgId?: string): Promise<StoreFormO
     menus: menus.filter((m) => m.org_id === o.id && !m.store).map(({ id, name }) => ({ id, name })),
     storeMenus: menus.filter((m) => m.org_id === o.id && m.store).map(({ id, name, store }) => ({ id, name, store: store! })),
   }));
+}
+
+// ---------------------------------------------------------------- prices across stores
+
+export interface PriceBook {
+  org: { id: string; name: string };
+  stores: { id: string; name: string }[];
+  menus: PriceBookMenu[];
+}
+export interface PriceBookMenu {
+  id: string;
+  name: string;
+  version: number;
+  /** null = franchise-wide (every store shows it; stores can have their own prices) */
+  storeId: string | null;
+  storeName: string | null;
+  /** the signed-in user may change the menu's own prices (franchise price, or the price of a store-only menu) */
+  canEditBase: boolean;
+  entries: PriceEntry[];
+  /** storeId -> key -> that store's own price */
+  overrides: Record<string, Record<string, string>>;
+}
+
+/** Everything the Prices page shows for one franchise, limited to what this user may see. */
+export async function priceBook(u: User, orgId: string): Promise<PriceBook | null> {
+  if (u.role !== "platform_admin" && u.org_id !== orgId) return null;
+  const org = await q1<{ id: string; name: string }>("select id, name from organizations where id = $1", [orgId]);
+  if (!org) return null;
+  const mine = u.role === "location_manager" ? u.location_id : null;
+  const stores = await q<{ id: string; name: string }>(
+    `select id, name from locations where org_id = $1 ${mine ? "and id = $2" : ""} order by name`, mine ? [orgId, mine] : [orgId]);
+  const menus = await q<any>(
+    `select m.id, m.name, m.version, m.design, m.location_id, l.name as store_name
+       from menus m left join locations l on l.id = m.location_id
+      where m.org_id = $1 ${mine ? "and (m.location_id is null or m.location_id = $2)" : ""}
+      order by m.location_id nulls first, l.name, m.name`, mine ? [orgId, mine] : [orgId]);
+  const ov = await q<{ location_id: string; menu_id: string; key: string; price: string }>(
+    `select o.location_id, o.menu_id, o.key, o.price from price_overrides o join menus m on m.id = o.menu_id
+      where m.org_id = $1 ${mine ? "and o.location_id = $2" : ""}`, mine ? [orgId, mine] : [orgId]);
+  return {
+    org,
+    stores,
+    menus: menus.map((m) => {
+      const overrides: Record<string, Record<string, string>> = {};
+      for (const o of ov) if (o.menu_id === m.id) (overrides[o.location_id] ??= {})[o.key] = o.price;
+      return {
+        id: m.id, name: m.name, version: m.version, storeId: m.location_id, storeName: m.store_name,
+        canEditBase: u.role !== "location_manager" || m.location_id === u.location_id,
+        entries: extractPrices(m.design), overrides,
+      };
+    }),
+  };
 }

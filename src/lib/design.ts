@@ -108,7 +108,29 @@ export interface TableEl extends Base {
   color: string;
   priceColor: string;
 }
-export type El = TextEl | ShapeEl | ImageEl | VideoEl | MenuEl | TableEl;
+/**
+ * One price inside a free-form HTML board. The board's markup shows it with {{price:ID}}, so prices stay
+ * editable (Prices page, per-store prices, AI) however the board itself is designed.
+ */
+export interface PriceSlot {
+  id: string;
+  category: string;
+  name: string;
+  size?: string;
+  price: string;
+}
+/**
+ * Free-form board: any HTML + CSS (written by our designers or the AI assistant), drawn in a locked-down
+ * frame — no scripts, no network access beyond our own images. {{price:ID}} shows a price from `prices`,
+ * {{asset:ID}} is the URL of an uploaded image.
+ */
+export interface HtmlEl extends Base {
+  type: "html";
+  html: string;
+  prices: PriceSlot[];
+}
+export type El = TextEl | ShapeEl | ImageEl | VideoEl | MenuEl | TableEl | HtmlEl;
+export const ELEMENT_TYPES = ["text", "shape", "image", "video", "menu", "table", "html"] as const;
 
 export function tableMetrics(el: Pick<TableEl, "title" | "titleSize" | "itemSize" | "columns" | "rows" | "gap">) {
   const rowH = Math.round(el.itemSize * 1.3);
@@ -153,7 +175,8 @@ export function validateDesign(d: any): d is Design {
       typeof s.background === "string" &&
       Array.isArray(s.elements) &&
       s.elements.length <= 200 &&
-      s.elements.every((e: any) => e && typeof e.id === "string" && ["text", "shape", "image", "video", "menu", "table"].includes(e.type)),
+      s.elements.every((e: any) => e && typeof e.id === "string" && (ELEMENT_TYPES as readonly string[]).includes(e.type)
+        && (e.type !== "html" || (typeof e.html === "string" && e.html.length <= 200_000 && Array.isArray(e.prices)))),
   );
 }
 

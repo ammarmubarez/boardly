@@ -1,0 +1,197 @@
+import {
+  CANVAS_H, CANVAS_W, FONTS, ELEMENT_TYPES, tableHeight, uid,
+  type Design, type El, type PriceSlot, type Slide, type TableColumn, type TableRow,
+} from "./design";
+import { applyPrices, extractPrices } from "./prices";
+
+/**
+ * The design assistant's tools. They act on an in-memory copy of the menu that the editor sent; the result goes
+ * back to the editor as one undoable change, and nothing is saved until the person presses Save.
+ * Every input is checked here: tool inputs are streamed and arrive unvalidated.
+ */
+export class ToolError extends Error {}
+
+const num = (v: unknown, d: number, min = -10_000, max = 10_000) => (typeof v === "number" && Number.isFinite(v) ? Math.min(max, Math.max(min, v)) : d);
+const s = (v: unknown, d: string, max = 2_000) => (typeof v === "string" ? v.slice(0, max) : d);
+const color = (v: unknown, d: string) => (typeof v === "string" && v.length <= 60 ? v : d);
+const isObj = (v: unknown): v is Record<string, any> => !!v && typeof v === "object" && !Array.isArray(v);
+
+/** Fill in defaults and coerce an element the model wrote into one every renderer can draw. */
+export function normalizeElement(raw: Record<string, any>, assetIds: Set<string>): El {
+  const type = raw.type;
+  if (!ELEMENT_TYPES.includes(type)) throw new ToolError(`type must be one of ${ELEMENT_TYPES.join(", ")}`);
+  const box = {
+    id: typeof raw.id === "string" && raw.id ? raw.id.slice(0, 40) : uid(),
+    x: Math.round(num(raw.x, 100)), y: Math.round(num(raw.y, 100)),
+    w: Math.round(num(raw.w, 600, 24, CANVAS_W * 2)), h: Math.round(num(raw.h, 200, 24, CANVAS_H * 2)),
+  };
+  const font = s(raw.fontFamily, FONTS[0].value, 200);
+  switch (type as El["type"]) {
+    case "text":
+      return { ...box, type, text: s(raw.text, ""), fontSize: num(raw.fontSize, 48, 8, 600), fontFamily: font,
+        fontWeight: ([400, 700, 900] as const).find((w) => w === raw.fontWeight) ?? (num(raw.fontWeight, 700) >= 800 ? 900 : num(raw.fontWeight, 700) >= 600 ? 700 : 400),
+        color: color(raw.color, "#ffffff"), align: (["left", "center", "right"] as const).find((a) => a === raw.align) ?? "left",
+        ...(isObj(raw.shine) ? { shine: { color: color(raw.shine.color, "#ffffff"), seconds: num(raw.shine.seconds, 6, 1, 120) } } : {}) };
+    case "shape":
+      return { ...box, type, fill: color(raw.fill, "#333333"), radius: num(raw.radius, 0, 0, 2000), opacity: num(raw.opacity, 1, 0, 1) };
+    case "image":
+    case "video": {
+      if (!assetIds.has(raw.assetId)) throw new ToolError(`assetId must be one of the uploaded files listed in <uploads> (got ${JSON.stringify(raw.assetId)})`);
+      const fit = raw.fit === "cover" ? "cover" : "contain";
+      return type === "image"
+        ? { ...box, type, assetId: raw.assetId, fit, radius: num(raw.radius, 0, 0, 2000),
+            ...(isObj(raw.shine) ? { shine: { color: color(raw.shine.color, "#ffffff"), seconds: num(raw.shine.seconds, 6, 1, 120) } } : {}) }
+        : { ...box, type, assetId: raw.assetId, fit };
+    }
+    case "menu":
+      return { ...box, type, title: s(raw.title, "", 200), fontFamily: font,
+        items: (Array.isArray(raw.items) ? raw.items : []).slice(0, 80).map((it: any) => ({
+          name: s(it?.name, "", 200), price: s(it?.price, "", 24), ...(it?.description ? { description: s(it.description, "", 400) } : {}) })),
+        titleSize: num(raw.titleSize, 56, 8, 300), itemSize: num(raw.itemSize, 38, 8, 200),
+        titleColor: color(raw.titleColor, "#ffd166"), color: color(raw.color, "#ffffff"), priceColor: color(raw.priceColor, "#ffd166") };
+    case "table": {
+      const columns: TableColumn[] = (Array.isArray(raw.columns) ? raw.columns : []).slice(0, 8).map((c: any) => ({
+        label: s(c?.label, "", 40), ...(c?.group ? { group: s(c.group, "", 40) } : {}), ...(typeof c?.dx === "number" ? { dx: num(c.dx, 0, -200, 200) } : {}) }));
+      const rows: TableRow[] = (Array.isArray(raw.rows) ? raw.rows : []).slice(0, 80).map((r: any) => ({
+        name: s(r?.name, "", 200), ...(r?.note ? { note: s(r.note, "", 400) } : {}),
+        prices: columns.map((_, i) => s(Array.isArray(r?.prices) ? r.prices[i] : "", "", 24)) }));
+      const t = { title: s(raw.title, "", 200), columns, rows, titleSize: num(raw.titleSize, 32, 8, 300), itemSize: num(raw.itemSize, 26, 8, 200),
+        ...(typeof raw.gap === "number" ? { gap: num(raw.gap, 0, 0, 400) } : {}) };
+      return { ...box, type, ...t, h: tableHeight(t), fontFamily: font, colWidth: num(raw.colWidth, 90, 20, 600), uppercase: !!raw.uppercase,
+        titleColor: color(raw.titleColor, "#ffd166"), titleGlow: color(raw.titleGlow, ""), ...(raw.titleBg ? { titleBg: color(raw.titleBg, "") } : {}),
+        headerColor: color(raw.headerColor, "#c0c5ce"), color: color(raw.color, "#ffffff"), priceColor: color(raw.priceColor, "#ffffff") };
+    }
+    case "html": {
+      const html = s(raw.html, "", 200_000);
+      if (/<script|\son\w+\s*=|javascript:/i.test(html)) throw new ToolError("html boards cannot contain scripts or event handlers; use CSS animations instead");
+      const prices: PriceSlot[] = (Array.isArray(raw.prices) ? raw.prices : []).slice(0, 400).map((p: any, i: number) => ({
+        id: typeof p?.id === "string" && /^[\w-]{1,40}$/.test(p.id) ? p.id : `p${i + 1}`,
+        category: s(p?.category, "", 120), name: s(p?.name, "", 200), ...(p?.size ? { size: s(p.size, "", 40) } : {}), price: s(p?.price, "", 24) }));
+      return { ...box, type, html, prices };
+    }
+  }
+  throw new ToolError("unknown element type");
+}
+
+/** A short warning list for an html board: slots never shown, or placeholders without a slot. */
+function htmlWarnings(el: El): string[] {
+  if (el.type !== "html") return [];
+  const used = new Set([...el.html.matchAll(/\{\{\s*price:([\w-]+)\s*\}\}/g)].map((m) => m[1]));
+  const ids = new Set(el.prices.map((p) => p.id));
+  return [
+    ...[...ids].filter((id) => !used.has(id)).map((id) => `price slot ${id} is never shown ({{price:${id}}} missing)`),
+    ...[...used].filter((id) => !ids.has(id)).map((id) => `{{price:${id}}} has no matching entry in prices`),
+  ];
+}
+
+export interface ToolContext {
+  design: Design;
+  assetIds: Set<string>;
+  changed: boolean;
+}
+
+function slideAt(ctx: ToolContext, i: unknown): Slide {
+  if (typeof i !== "number" || !Number.isInteger(i) || i < 0 || i >= ctx.design.slides.length)
+    throw new ToolError(`slide must be a slide number from 0 to ${ctx.design.slides.length - 1}`);
+  return ctx.design.slides[i];
+}
+function elAt(slide: Slide, id: unknown) {
+  const idx = slide.elements.findIndex((e) => e.id === id);
+  if (idx < 0) throw new ToolError(`no element with id ${JSON.stringify(id)} on that slide`);
+  return idx;
+}
+
+/** Runs one tool call against the in-memory design and returns the text the model sees. */
+export function runTool(ctx: ToolContext, name: string, input: unknown): string {
+  if (!isObj(input)) throw new ToolError("input must be an object");
+  const d = ctx.design;
+  switch (name) {
+    case "get_slide":
+      return JSON.stringify(slideAt(ctx, input.slide));
+    case "update_element": {
+      const slide = slideAt(ctx, input.slide);
+      const idx = elAt(slide, input.id);
+      if (!isObj(input.changes)) throw new ToolError("changes must be an object of fields to set");
+      const { id: _drop, ...changes } = input.changes;
+      const next = normalizeElement({ ...slide.elements[idx], ...changes, id: slide.elements[idx].id }, ctx.assetIds);
+      slide.elements[idx] = next;
+      ctx.changed = true;
+      return ["updated", ...htmlWarnings(next)].join("; ");
+    }
+    case "add_element": {
+      const slide = slideAt(ctx, input.slide);
+      if (!isObj(input.element)) throw new ToolError("element must be an object");
+      if (slide.elements.length >= 200) throw new ToolError("this slide already has 200 elements");
+      const el = normalizeElement({ ...input.element, id: undefined }, ctx.assetIds);
+      slide.elements.push(el); // later elements draw on top
+      ctx.changed = true;
+      return [`added ${el.type} with id ${el.id}`, ...htmlWarnings(el)].join("; ");
+    }
+    case "delete_element": {
+      const slide = slideAt(ctx, input.slide);
+      slide.elements.splice(elAt(slide, input.id), 1);
+      ctx.changed = true;
+      return "deleted";
+    }
+    case "reorder_element": {
+      const slide = slideAt(ctx, input.slide);
+      const [el] = slide.elements.splice(elAt(slide, input.id), 1);
+      if (input.to === "back") slide.elements.unshift(el); else slide.elements.push(el);
+      ctx.changed = true;
+      return `moved to the ${input.to === "back" ? "back" : "front"}`;
+    }
+    case "set_slide": {
+      const slide = slideAt(ctx, input.slide);
+      if (typeof input.background === "string") slide.background = color(input.background, slide.background);
+      if (typeof input.duration === "number") slide.duration = num(input.duration, slide.duration, 1, 600);
+      ctx.changed = true;
+      return "slide updated";
+    }
+    case "add_slide": {
+      if (d.slides.length >= 50) throw new ToolError("a menu can have at most 50 slides");
+      d.slides.push({ id: uid(), background: color(input.background, "#111111"), duration: num(input.duration, 12, 1, 600), elements: [] });
+      ctx.changed = true;
+      return `added slide ${d.slides.length - 1}`;
+    }
+    case "delete_slide": {
+      slideAt(ctx, input.slide);
+      if (d.slides.length < 2) throw new ToolError("a menu needs at least one slide");
+      d.slides.splice(input.slide as number, 1);
+      ctx.changed = true;
+      return `deleted; the menu now has ${d.slides.length} slide(s)`;
+    }
+    case "set_prices": {
+      if (!Array.isArray(input.changes) || !input.changes.length) throw new ToolError("changes must be a non-empty list of {key, price}");
+      const map: Record<string, string> = {};
+      for (const c of input.changes) {
+        if (!isObj(c) || typeof c.key !== "string" || typeof c.price !== "string") throw new ToolError("each change needs key and price strings");
+        map[c.key] = c.price.trim().slice(0, 24);
+      }
+      const res = applyPrices(d, map);
+      ctx.design = res.design;
+      if (res.changed) ctx.changed = true;
+      return `${res.changed} price(s) changed` + (res.missing.length ? `; unknown keys (see <prices>): ${res.missing.join(", ")}` : "");
+    }
+  }
+  throw new ToolError(`unknown tool ${name}`);
+}
+
+/** Human-readable progress line for the editor while a tool runs. */
+export function describeTool(name: string, input: any): string {
+  const n = typeof input?.slide === "number" ? ` on slide ${input.slide + 1}` : "";
+  switch (name) {
+    case "get_slide": return `Looking at slide ${num(input?.slide, 0) + 1}`;
+    case "update_element": return `Editing an element${n}`;
+    case "add_element": return `Adding ${input?.element?.type === "html" ? "a custom board" : input?.element?.type === "table" ? "a price table" : `a ${input?.element?.type ?? "element"}`}${n}`;
+    case "delete_element": return `Removing an element${n}`;
+    case "reorder_element": return `Reordering layers${n}`;
+    case "set_slide": return `Changing slide ${num(input?.slide, 0) + 1}`;
+    case "add_slide": return "Adding a slide";
+    case "delete_slide": return "Removing a slide";
+    case "set_prices": return `Updating ${Array.isArray(input?.changes) ? input.changes.length : ""} price(s)`;
+  }
+  return "Working";
+}
+
+/** The price list the model can refer to by key. */
+export const priceList = (d: Design) => extractPrices(d).map((e) => `${e.key} = ${e.price}`).join("\n");

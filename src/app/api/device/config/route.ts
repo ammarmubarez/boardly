@@ -2,6 +2,7 @@ import { route, json } from "@/lib/api";
 import { q1, q } from "@/lib/db";
 import { HttpError } from "@/lib/auth";
 import { sha256 } from "@/lib/crypto";
+import { applyPrices } from "@/lib/prices";
 
 /**
  * The TV polls this every ~30s. It doubles as the heartbeat (updates last_seen_at).
@@ -26,8 +27,16 @@ export const GET = route(async (req) => {
 
   await q("update screens set last_seen_at = now() where id = $1", [row.screen_id]);
 
-  const etag = row.menu_id ? `${row.menu_id}:${row.version}` : "none";
+  // this store's own prices for a franchise-wide menu; they are part of the etag so a price change reaches the TV
+  const overrides = row.menu_id
+    ? await q<{ key: string; price: string }>("select key, price from price_overrides where location_id = $1 and menu_id = $2 order by key", [row.location_id, row.menu_id])
+    : [];
+  const priceTag = overrides.length ? ":" + sha256(JSON.stringify(overrides)).slice(0, 12) : "";
+  const etag = row.menu_id ? `${row.menu_id}:${row.version}${priceTag}` : "none";
   const base = { screenName: row.screen_name, locationName: row.location_name, etag, identifyMs: row.identify_ms };
   if (new URL(req.url).searchParams.get("etag") === etag) return json({ ...base, unchanged: true });
-  return json({ ...base, design: row.design ?? null });
+  const design = row.design && overrides.length
+    ? applyPrices(row.design, Object.fromEntries(overrides.map((o) => [o.key, o.price]))).design
+    : row.design;
+  return json({ ...base, design: design ?? null });
 });

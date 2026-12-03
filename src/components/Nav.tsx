@@ -6,6 +6,7 @@ const icons = {
   home: <path d="M3 11 12 3l9 8v9a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z" />,
   store: <path d="M4 9V4h16v5M3 9l1.5 4h15L21 9M4 9h16M5 13v7h14v-7M10 20v-4h4v4" />,
   menu: <path d="M5 3h14v18H5zM8.5 8h7M8.5 12h7M8.5 16h4" />,
+  tag: <path d="M3 12V4a1 1 0 0 1 1-1h8l9 9-9 9zM7.5 7.5h.01" />,
   franchise: <path d="M3 21V8l6-4v17M9 21V11l6-3v13M15 21h6V12l-6-1" />,
 };
 

@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
-import { CANVAS_H, CANVAS_W, tableMetrics, type El, type MenuEl, type Shine, type Slide, type TableEl } from "@/lib/design";
+import { htmlBoardDoc } from "@/lib/prices";
+import { CANVAS_H, CANVAS_W, tableMetrics, type El, type HtmlEl, type MenuEl, type Shine, type Slide, type TableEl } from "@/lib/design";
 
 const useIsoLayoutEffect = typeof window !== "undefined" ? useLayoutEffect : useEffect;
 
@@ -121,6 +122,18 @@ function MenuBlock({ el }: { el: MenuEl }) {
   );
 }
 
+/**
+ * Free-form HTML board in a locked-down frame: sandbox="" means no scripts, forms or navigation, and the
+ * page's own Content-Security-Policy blocks loading anything from other sites.
+ */
+function HtmlBlock({ el }: { el: HtmlEl }) {
+  const [origin, setOrigin] = useState("");
+  useEffect(() => setOrigin(window.location.origin), []);
+  if (!origin) return null;
+  return <iframe title="Menu board" sandbox="" srcDoc={htmlBoardDoc(el, origin)} scrolling="no"
+    style={{ width: "100%", height: "100%", border: 0, display: "block", pointerEvents: "none", background: "transparent" }} />;
+}
+
 /** Renders the *content* of one element. Positioning is done by the caller. */
 export function ElementContent({ el, playVideo = true }: { el: El; playVideo?: boolean }) {
   switch (el.type) {
@@ -164,6 +177,8 @@ export function ElementContent({ el, playVideo = true }: { el: El; playVideo?: b
       return <MenuBlock el={el} />;
     case "table":
       return <TableBlock el={el} />;
+    case "html":
+      return <HtmlBlock el={el} />;
   }
 }
 

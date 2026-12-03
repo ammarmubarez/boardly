@@ -59,12 +59,13 @@ Dev uses an embedded Postgres (PGlite) stored in `.data/`, and a seeded admin: `
 | `menus` | menu designs (franchise-wide or store-only) |
 | `users`, `sessions` | dashboard logins and their sign-in sessions |
 | `assets` | uploaded images and videos |
+| `price_overrides` | a store's own price for an item on a franchise-wide menu |
 
 Set `DATABASE_URL` to use a hosted Postgres instead (see Deploy). New columns are added automatically at startup, so restart the server after pulling. Open `/player` in another browser tab to act as a TV.
 
 ```bash
 npm run typecheck
-npm run e2e        # 59 API checks against the running server (BASE=http://localhost:3000)
+npm run e2e        # 73 API checks against the running server (BASE=http://localhost:3000)
 ```
 
 ## Deploy
@@ -76,6 +77,8 @@ Any Node host (Fly, Render, Railway, a VPS) plus a Postgres database.
 | `DATABASE_URL` | Postgres connection string. The schema in `db/schema.sql` is applied automatically at startup. |
 | `BOOTSTRAP_ADMIN_EMAIL`, `BOOTSTRAP_ADMIN_PASSWORD` | Creates the first platform admin when the users table is empty. Remove afterwards. |
 | `STORAGE_DIR` | Where uploaded images/videos are kept (default `./storage`). |
+| `ANTHROPIC_API_KEY` | Turns on the AI assistant (editor and Prices page). Create one at console.anthropic.com → API keys. Without it everything else works and the AI tab explains how to switch it on. |
+| `AI_MODEL`, `AI_EFFORT` | Optional. Model (default Claude Opus 5.5) and how hard it thinks: `low`, `medium` (default), `high`, `xhigh`, `max`. |
 
 `npm run build && npm start`. Serve it over **HTTPS** (session cookies are `Secure` in production, and Android blocks
 cleartext traffic).
@@ -109,6 +112,41 @@ Each menu is JSON (`src/lib/design.ts`): a list of 1920×1080 slides, each with 
 with optional small text under an item. Row heights are fixed and derived from the font sizes, so the editor, preview
 and TV always agree; names that are too wide for their column are squeezed to fit instead of running into the prices.
 
+**Custom boards (HTML)** (`+ Custom board`) are for anything the blocks above can't do: any layout, type, gradients,
+SVG, CSS animation. The markup is drawn in a locked-down frame on the TV (no scripts, nothing loaded from other sites
+except Google Fonts). Prices are never typed into the markup: each is a slot (`{{price:p1}}`) listed in the right
+panel, so a custom board's prices still show on the Prices page and can differ per store. `{{asset:ID}}` is the URL of
+an uploaded image.
+
+**TVs draw text sharp.** The player lays each slide out at the screen's real size (CSS `zoom`) rather than shrinking a
+1920×1080 picture, and the editor offers a solid *title badge* instead of a glow (glows are blurs and look soft on a TV).
+
+## Prices across stores
+
+**Prices** in the sidebar lists every price on every menu of a franchise: one row per item and size, one column for
+the menu's price, and one column per store for franchise-wide menus. An empty store cell means "same as the menu";
+typing a price there gives that store its own price, which only that store's TVs show (TVs pick it up within a
+minute). Search narrows the list, and *Change shown prices by* adds an amount or a percentage to everything shown, for
+the menu price or one store. Nothing is saved until *Save prices*. Store managers see their own store and can set only
+their store's prices on franchise-wide menus.
+
+Prices are found inside the designs themselves (price tables, price lists, custom-board slots) and keyed by
+`category|item|size` (`src/lib/prices.ts`), so there is no second copy of the menu to keep in sync.
+
+## AI assistant
+
+With `ANTHROPIC_API_KEY` set, Claude works in two places:
+
+- **Editor → AI tab.** Ask for anything ("use our green, bigger titles, add a seasonal slide"), attach a photo of a
+  menu to have it rebuilt as an editable board, or have it design a custom board. It edits the menu with tools
+  (add/update/delete elements, slides, prices: `src/lib/ai-tools.ts`) and streams its progress; the result lands as
+  one change that **Undo** takes back, and nothing reaches the TVs until **Save**.
+- **Prices → Ask the assistant.** "Raise every latte 25¢ at Dearborn", "+5% on iced drinks". The answer appears as
+  highlighted, unsaved edits to review, then *Save prices*.
+
+The key stays on the server (`src/lib/ai.ts`). Requests use adaptive thinking, prompt caching of the instructions,
+and automatic fallback to another model if a request is declined.
+
 **Canva:** designs made in Canva can be exported (Share → Download → PNG or MP4, 1920×1080) and dropped in with
 *Image / video*. Image slides can't be edited as text afterwards. Deep Canva integration (editing inside Canva and
 syncing back) uses the Canva Connect API, which needs a Canva developer app and approval; it fits on top of the
@@ -121,9 +159,9 @@ running, `npm run seed:mokafe` creates the franchise, a store, uploads the image
 (`src/lib/mokafe.ts`) and prints the store code to type on the TV. It works against any deployment
 (`BASE=... ADMIN_EMAIL=... ADMIN_PASSWORD=...`) and refuses to run twice.
 
-Branding: Mokafé's signature green is the logo's `#38570a`. Category titles use a brighter tint of it (`#8dbf45`) with
-a deep-green glow so they read on the dark board, and the logo has a **shine**: a green band sweeps across it every
-6 seconds, the same effect as the ThobeWear logo. To apply this to Mokafé menus created before, run
+Branding: Mokafé's green is the forest green of its store signs (`#1f5a33`). Category titles are cream-on-green
+badges like the signs (no glow: it looked blurry on TVs), and the logo has a **shine**: a band of lighter green sweeps
+across it every 6 seconds, the same effect as the ThobeWear logo. To apply this to Mokafé menus created before, run
 `npm run mokafe:green` (safe to run again).
 
 **Shine** is available on any image or text in the editor: select it and click *✦ Shine* in the floating toolbar, or
@@ -132,9 +170,9 @@ artwork's own pixels, so it works best on a logo with a transparent background.
 
 ## What's tested
 
-- `npm run e2e`: 39 checks — login, franchise/store creation, code pairing, tenant isolation between franchises,
+- `npm run e2e`: 73 checks — login, franchise/store creation, code pairing, tenant isolation between franchises,
   store-manager limits, menu inheritance and per-screen override, optimistic-locking conflicts, uploads and HTTP Range,
-  screen revocation, code rotation. Passes on both the dev server and the production build.
+  screen revocation, code rotation, per-store prices reaching only that store's TVs, price permissions, custom boards. Passes on both the dev server and the production build.
 - Browser walkthrough (Playwright): admin flows, editor drag/resize/undo/save, TV pairing with a wrong then right code,
   persistence across reload.
 
@@ -144,5 +182,7 @@ artwork's own pixels, so it works best on a logo with a transparent background.
 - Rate limits (login, code entry) are in-memory; use a shared store if you run more than one instance.
 - Uploads are on local disk; swap `src/lib/storage.ts` for S3/R2 before running multiple instances.
 - No password reset / invite emails yet — owners get a temporary password you set.
-- Not yet built: day-part scheduling (breakfast → lunch), per-store price overrides on a franchise menu, screen
+- The AI assistant was tested against a stand-in for the Claude API (same wire format); try it with a real key
+  before charging for it.
+- Not yet built: day-part scheduling (breakfast → lunch), billing/plans, item availability ("sold out"), screen
   screenshots / remote reboot, billing, audit log, more fonts, Canva Connect.

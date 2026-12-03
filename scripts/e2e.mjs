@@ -111,6 +111,35 @@ check("manager can't delete store", (await mgr.req("DELETE", `/api/locations/${l
 check("manager can't open the franchise-wide menu", (await mgr.req("GET", `/api/menus/${menu.id}`)).status === 404);
 
 // --- assets ---
+// --- prices: one place for every store's prices ---
+const LATTE = "hot|latte|hot 12 oz"; // category|item|size of the price table saved above
+check("store B shows the franchise menu", (await owner.req("PATCH", `/api/locations/${locB.id}`, { defaultMenuId: menu.id })).status === 200);
+const tvB = new Client();
+const enrB = await tvB.req("POST", "/api/device/enroll", { code: locB.enroll_code });
+const authTvB = { authorization: `Bearer ${enrB.data.token}` };
+const before = (await tvB.req("GET", "/api/device/config", null, authTvB)).data;
+const latteIn = (cfgData) => cfgData.design.slides[0].elements.find((e) => e.id === "tb1").rows[0].prices[0];
+const book = (await owner.req("GET", `/api/prices?org=${org.id}`)).data;
+check("price book lists the table's prices", book.menus.find((m) => m.id === menu.id)?.entries.some((e) => e.key === LATTE && e.price === "4"));
+check("manager can't change the franchise price", (await mgr.req("PUT", "/api/prices", { menuId: menu.id, version: 3, base: { [LATTE]: "9" } })).status === 404);
+check("manager sets their store's own price", (await mgr.req("PUT", "/api/prices", { menuId: menu.id, stores: { [locB.id]: { [LATTE]: "4.75" } } })).status === 200);
+check("manager can't set another store's price", (await mgr.req("PUT", "/api/prices", { menuId: menu.id, stores: { [locA.id]: { [LATTE]: "1" } } })).status === 404);
+check("unknown item rejected", (await owner.req("PUT", "/api/prices", { menuId: menu.id, stores: { [locB.id]: { "nope|nope|": "1" } } })).status === 400);
+const after = (await tvB.req("GET", `/api/device/config?etag=${encodeURIComponent(before.etag)}`, null, authTvB)).data;
+check("store price reaches that store's TV", !after.unchanged && latteIn(after) === "4.75" && latteIn(before) === "4");
+const ownerBase = await owner.req("PUT", "/api/prices", { menuId: menu.id, version: 3, base: { [LATTE]: "4.25" } });
+check("owner changes the franchise price", ownerBase.status === 200 && ownerBase.data.version === 4);
+check("stale price save -> 409", (await owner.req("PUT", "/api/prices", { menuId: menu.id, version: 3, base: { [LATTE]: "5" } })).status === 409);
+check("store's own price still wins", latteIn((await tvB.req("GET", "/api/device/config", null, authTvB)).data) === "4.75");
+check("clearing a store price falls back to the menu", (await owner.req("PUT", "/api/prices", { menuId: menu.id, stores: { [locB.id]: { [LATTE]: null } } })).status === 200
+  && latteIn((await tvB.req("GET", "/api/device/config", null, authTvB)).data) === "4.25");
+const menu4 = (await owner.req("GET", `/api/menus/${menu.id}`)).data;
+const board = { id: "h1", type: "html", x: 0, y: 0, w: 1920, h: 1080, html: "<h1>Mochas {{price:m1}}</h1>", prices: [{ id: "m1", category: "Hot", name: "Mocha", size: "12 oz", price: "5" }] };
+check("html board saves", (await owner.req("PUT", `/api/menus/${menu.id}`, { version: menu4.version, design: { slides: [{ ...menu4.design.slides[0], elements: [...menu4.design.slides[0].elements, board] }] } })).status === 200);
+check("html board prices are in the price book", (await owner.req("GET", `/api/prices?org=${org.id}`)).data.menus.find((m) => m.id === menu.id).entries.some((e) => e.key === "hot|mocha|12 oz" && e.price === "5"));
+const aiStatus = (await owner.req("GET", "/api/ai/design")).data.enabled;
+check("AI route answers 503 when no key is set, or is enabled", aiStatus || (await owner.req("POST", "/api/ai/prices", { orgId: org.id, instruction: "x" })).status === 503);
+
 const png = Uint8Array.from(Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==", "base64"));
 const fd = new FormData();
 fd.append("file", new Blob([png], { type: "image/png" }), "dot.png");
