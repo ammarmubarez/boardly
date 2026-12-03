@@ -197,6 +197,21 @@ towards one corner) with white lettering, the drink photos sit on it without the
 **sparkles** drift slowly behind everything. No glows: they looked blurry on TVs. To give Mokafé menus created before
 this look, run `npm run mokafe:green` (safe to run again).
 
+**Original menus.** `assets/mokafe/reference/Astoria-TV1-Drinks-original.pdf` and `Astoria-TV2-Food-original.pdf` are
+the boards as Mokafé designed them. `npm run mokafe:originals` rebuilds both as editable menus in that look (black
+board, engraved titles, Glacial Indifference type, the original photos from `assets/mokafe/original/`), named
+"Screen 1 – Drinks" and "Screen 2 – Food". They are franchise menus, so every Mokafé store can use them, and every
+price is in a price table, so prices stay editable per store. The script then puts them on a store's screens: the
+screen named like "1"/"Drinks" and the one named like "2"/"Food", adding screens that are missing. Choose the store
+with `STORE_NAME="..."` when the franchise has several; `UPDATE=1` rebuilds menus that already exist (edits to them
+are replaced). Positions, sizes and line spacing were measured from the PDFs and checked by laying a screenshot of
+each board over the PDF. Two slips in the PDFs are fixed: the Draft latte prices read "7." / "8." and the seasonal
+prices sat half a line above their drinks. "PROTIEN" is spelled "Protein".
+
+Tables have three settings for matching a printed menu: *Title letters* (solid, outline, or engraved: hollow
+letters with fine diagonal lines), *Row height* and *Note size*. The fonts (Glacial Indifference, League Spartan,
+both SIL Open Font License) are served from `public/fonts/`.
+
 **Looks** (editor → *Looks*) are one-click colour schemes for a whole menu, each shown on the board being edited:
 the Mokafé looks tried while designing its board (sign green with and without sparkles, deep forest, near-black green
 with sign badges or sage titles, navy with green badges, the original navy) and starting points for other brands

@@ -826,9 +826,15 @@ function TableProps({ el, patch }: { el: TableEl; patch: (p: Record<string, unkn
         <Num label="Title size" value={el.titleSize} min={8} onChange={(n) => upd({ titleSize: Math.max(8, n) }, `ts:${el.id}`)} />
         <Num label="Item size" value={el.itemSize} min={8} onChange={(n) => upd({ itemSize: Math.max(8, n) }, `is:${el.id}`)} />
         <Num label="Price column width" value={el.colWidth} min={20} onChange={(n) => patch({ colWidth: Math.max(20, n) })} />
+        <Num label="Row height" value={el.rowHeight ?? Math.round(el.itemSize * 1.3)} min={8} onChange={(n) => upd({ rowHeight: Math.max(8, n) }, `rh:${el.id}`)} />
+        <Num label="Note size" value={el.noteSize ?? Math.round(el.itemSize * 0.62)} min={6} onChange={(n) => upd({ noteSize: Math.max(6, n) }, `ns:${el.id}`)} />
         <div><label>ALL CAPS</label>
           <select value={el.uppercase ? "1" : "0"} onChange={(e) => patch({ uppercase: e.target.value === "1" })}><option value="0">Off</option><option value="1">On</option></select></div>
         <div><label>Title color</label><input type="color" value={el.titleColor} onChange={(e) => patch({ titleColor: e.target.value })} /></div>
+        <div><label>Title letters</label>
+          <select value={el.titleLetters ?? ""} onChange={(e) => patch({ titleLetters: (e.target.value || undefined) as TableEl["titleLetters"] })}>
+            <option value="">Solid</option><option value="outline">Outline</option><option value="engraved">Engraved (outline + lines)</option>
+          </select></div>
         <div><label>Title badge</label>
           <div style={{ display: "flex", gap: 4 }}>
             <input type="color" value={el.titleBg || "#1f5a33"} onChange={(e) => patch({ titleBg: e.target.value })} />

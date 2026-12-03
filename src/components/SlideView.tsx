@@ -73,7 +73,7 @@ function TableBlock({ el }: { el: TableEl }) {
           <div style={{ minWidth: 0 }}>
             <FitText style={{ ...up, fontSize: el.itemSize, height: m.rowH, lineHeight: `${m.rowH}px` }}>{r.name}</FitText>
             {r.note && (
-              <div style={{ ...up, fontSize: Math.round(el.itemSize * 0.62), lineHeight: `${m.noteLineH}px`, whiteSpace: "pre", marginTop: -m.noteGap, opacity: 0.9 }}>{r.note}</div>
+              <div style={{ ...up, fontSize: m.noteSize, lineHeight: `${m.noteLineH}px`, whiteSpace: "pre", marginTop: -m.noteGap, opacity: 0.9 }}>{r.note}</div>
             )}
           </div>
           {el.columns.map((c, i) => (
@@ -85,8 +85,21 @@ function TableBlock({ el }: { el: TableEl }) {
   );
 }
 
-/** Category title of a price table: plain, glowing, or white-on-colour badge (like a shop sign). */
-export function tableTitleStyle(el: Pick<TableEl, "titleSize" | "titleColor" | "titleGlow" | "titleBg">): CSSProperties {
+/** Category title of a price table: plain, glowing, white-on-colour badge (like a shop sign), or hollow letters. */
+export function tableTitleStyle(el: Pick<TableEl, "titleSize" | "titleColor" | "titleGlow" | "titleBg" | "titleLetters">): CSSProperties {
+  if (el.titleLetters) {
+    const stroke = Math.max(1, Math.round(el.titleSize / 26 * 10) / 10);
+    const line = Math.max(1, Math.round(el.titleSize / 30));
+    return {
+      fontSize: el.titleSize, fontWeight: 700, lineHeight: 1, letterSpacing: "0.01em", color: "transparent",
+      WebkitTextStroke: `${stroke}px ${el.titleColor}`,
+      ...(el.titleLetters === "engraved" ? {
+        backgroundImage: `repeating-linear-gradient(135deg, ${el.titleColor} 0 ${line}px, transparent ${line}px ${line * 3.2}px)`,
+        WebkitBackgroundClip: "text", backgroundClip: "text",
+      } : {}),
+      ...(el.titleBg ? { display: "inline-block", backgroundColor: el.titleBg, padding: "0.2em 0.45em 0.16em", borderRadius: "0.18em" } : {}),
+    };
+  }
   return {
     fontSize: el.titleSize, fontWeight: 900, color: el.titleColor, lineHeight: 1,
     textShadow: el.titleGlow ? `0 0 8px ${el.titleGlow}, 0 0 20px ${el.titleGlow}` : undefined,

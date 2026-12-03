@@ -12,6 +12,9 @@ export const FONTS = [
   { label: "Bold Display", value: "Impact, 'Arial Black', sans-serif" },
   { label: "Friendly Rounded", value: "'Trebuchet MS', Verdana, sans-serif" },
   { label: "Typewriter", value: "'Courier New', monospace" },
+  // served from /public/fonts (SIL Open Font License), so every TV draws them the same
+  { label: "Glacial (Mokafé)", value: "'Glacial Indifference', Helvetica, Arial, sans-serif" },
+  { label: "League Spartan", value: "'League Spartan', Helvetica, Arial, sans-serif" },
 ];
 
 interface Base {
@@ -111,11 +114,17 @@ export interface TableEl extends Base {
   itemSize: number;
   colWidth: number;
   gap?: number; // space between the header and the first row
+  /** height of one row in px (default 1.3 x itemSize), for matching a printed menu's line spacing */
+  rowHeight?: number;
+  /** font size of the small line under an item (default 0.62 x itemSize) */
+  noteSize?: number;
   uppercase: boolean;
   titleColor: string;
   titleGlow: string; // "" for none
   /** Colour of a solid badge behind the title (like a shop sign), "" or absent for none. Crisp on TVs, unlike a glow. */
   titleBg?: string;
+  /** Hollow title letters: "outline", or "engraved" (outline filled with fine diagonal lines, like an etched sign). */
+  titleLetters?: "outline" | "engraved";
   headerColor: string;
   color: string;
   priceColor: string;
@@ -144,9 +153,10 @@ export interface HtmlEl extends Base {
 export type El = TextEl | ShapeEl | ImageEl | VideoEl | MenuEl | TableEl | HtmlEl;
 export const ELEMENT_TYPES = ["text", "shape", "image", "video", "menu", "table", "html"] as const;
 
-export function tableMetrics(el: Pick<TableEl, "title" | "titleSize" | "itemSize" | "columns" | "rows" | "gap">) {
-  const rowH = Math.round(el.itemSize * 1.3);
-  const noteLineH = Math.round(el.itemSize * 0.88);
+export function tableMetrics(el: Pick<TableEl, "title" | "titleSize" | "itemSize" | "columns" | "rows" | "gap" | "rowHeight" | "noteSize">) {
+  const rowH = el.rowHeight && el.rowHeight > 0 ? el.rowHeight : Math.round(el.itemSize * 1.3);
+  const noteSize = el.noteSize && el.noteSize > 0 ? el.noteSize : Math.round(el.itemSize * 0.62);
+  const noteLineH = el.noteSize && el.noteSize > 0 ? Math.round(el.noteSize * 1.375) : Math.round(el.itemSize * 0.88);
   const noteGap = Math.round(el.itemSize * 0.12);
   const hasGroups = el.columns.some((c) => c.group);
   const hasHeader = !!el.title || el.columns.some((c) => c.label);
@@ -155,7 +165,7 @@ export function tableMetrics(el: Pick<TableEl, "title" | "titleSize" | "itemSize
   const gapH = hasHeader ? (el.gap ?? Math.round(el.itemSize * 0.54)) : 0;
   const rowHeights = el.rows.map((r) => rowH + (r.note ? r.note.split("\n").length * noteLineH + noteGap : 0));
   const total = groupH + headerH + gapH + rowHeights.reduce((a, b) => a + b, 0);
-  return { rowH, noteLineH, noteGap, groupH, headerH, gapH, rowHeights, total, hasHeader, hasGroups };
+  return { rowH, noteSize, noteLineH, noteGap, groupH, headerH, gapH, rowHeights, total, hasHeader, hasGroups };
 }
 export const tableHeight = (el: Parameters<typeof tableMetrics>[0]) => tableMetrics(el).total;
 

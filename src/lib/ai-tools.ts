@@ -61,9 +61,12 @@ export function normalizeElement(raw: Record<string, any>, assetIds: Set<string>
         name: s(r?.name, "", 200), ...(r?.note ? { note: s(r.note, "", 400) } : {}),
         prices: columns.map((_, i) => s(Array.isArray(r?.prices) ? r.prices[i] : "", "", 24)) }));
       const t = { title: s(raw.title, "", 200), columns, rows, titleSize: num(raw.titleSize, 32, 8, 300), itemSize: num(raw.itemSize, 26, 8, 200),
-        ...(typeof raw.gap === "number" ? { gap: num(raw.gap, 0, 0, 400) } : {}) };
+        ...(typeof raw.gap === "number" ? { gap: num(raw.gap, 0, 0, 400) } : {}),
+        ...(typeof raw.rowHeight === "number" ? { rowHeight: num(raw.rowHeight, 30, 8, 400) } : {}),
+        ...(typeof raw.noteSize === "number" ? { noteSize: num(raw.noteSize, 14, 6, 200) } : {}) };
       return { ...box, type, ...t, h: tableHeight(t), fontFamily: font, colWidth: num(raw.colWidth, 90, 20, 600), uppercase: !!raw.uppercase,
         titleColor: color(raw.titleColor, "#ffd166"), titleGlow: color(raw.titleGlow, ""), ...(raw.titleBg ? { titleBg: color(raw.titleBg, "") } : {}),
+        ...(raw.titleLetters === "outline" || raw.titleLetters === "engraved" ? { titleLetters: raw.titleLetters } : {}),
         headerColor: color(raw.headerColor, "#c0c5ce"), color: color(raw.color, "#ffffff"), priceColor: color(raw.priceColor, "#ffffff") };
     }
     case "html": {

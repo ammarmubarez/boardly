@@ -4,6 +4,20 @@ import { apiUser, assertOrgAccess, HttpError } from "@/lib/auth";
 import { uniqueCode } from "@/lib/locations";
 import { TEMPLATES } from "@/lib/design";
 
+/** GET /api/locations[?orgId=] — the stores the signed-in user can see, each with its screens (for scripts). */
+export const GET = route(async (req) => {
+  const u = await apiUser();
+  const orgId = new URL(req.url).searchParams.get("orgId");
+  const where = u.role === "platform_admin" ? (orgId ? "l.org_id = $1" : "true")
+    : u.role === "org_owner" ? "l.org_id = $1" : "l.id = $1";
+  const param = u.role === "platform_admin" ? (orgId ? [orgId] : []) : u.role === "org_owner" ? [u.org_id] : [u.location_id];
+  const stores = await q<{ id: string; org_id: string; name: string; default_menu_id: string | null; enroll_code: string }>(
+    `select l.id, l.org_id, l.name, l.default_menu_id, l.enroll_code from locations l where ${where} order by l.created_at, l.name`, param);
+  const screens = stores.length ? await q<{ id: string; location_id: string; name: string; menu_id: string | null }>(
+    "select id, location_id, name, menu_id from screens where location_id = any($1::uuid[]) order by created_at, name", [stores.map((x) => x.id)]) : [];
+  return json(stores.map((x) => ({ ...x, screens: screens.filter((sc) => sc.location_id === x.id).map(({ location_id: _l, ...sc }) => sc) })));
+});
+
 /**
  * Add a store to a franchise. Platform admins can add to any org; franchise owners to their own.
  * Optional `menu` sets the store up in the same step:

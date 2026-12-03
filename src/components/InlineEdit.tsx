@@ -80,7 +80,7 @@ export function EditableTable({ el, commit }: { el: TableEl; commit: Commit<Tabl
               style={{ ...up, fontSize: el.itemSize, height: m.rowH, lineHeight: `${m.rowH}px` }} />
             {r.note !== undefined && r.note !== "" && (
               <textarea className="ie" rows={r.note.split("\n").length} value={r.note} onChange={(e) => setRow(ri, { note: e.target.value })}
-                style={{ ...up, fontSize: Math.round(el.itemSize * 0.62), lineHeight: `${m.noteLineH}px`, whiteSpace: "pre", marginTop: -m.noteGap, opacity: 0.9, resize: "none", overflow: "hidden", height: r.note.split("\n").length * m.noteLineH }} />
+                style={{ ...up, fontSize: m.noteSize, lineHeight: `${m.noteLineH}px`, whiteSpace: "pre", marginTop: -m.noteGap, opacity: 0.9, resize: "none", overflow: "hidden", height: r.note.split("\n").length * m.noteLineH }} />
             )}
           </div>
           {el.columns.map((_, ci) => (

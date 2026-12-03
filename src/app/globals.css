@@ -1,6 +1,11 @@
 /* Boardly dashboard. Modelled on Square's web dashboard: white surfaces, a quiet sidebar with the account
    block on top, black pill primary buttons, boxed inputs with the label inside, dialogs for every form.
    The editor (Canva-style) and the TV player (dark) have their own sections further down. */
+/* Board fonts, served with the app (SIL Open Font License, see public/fonts) */
+@font-face { font-family: "Glacial Indifference"; font-weight: 400; font-display: block; src: url("/fonts/glacial-indifference-400.woff2") format("woff2"); }
+@font-face { font-family: "Glacial Indifference"; font-weight: 700 900; font-display: block; src: url("/fonts/glacial-indifference-700.woff2") format("woff2"); }
+@font-face { font-family: "League Spartan"; font-weight: 700 900; font-display: block; src: url("/fonts/league-spartan-700.woff2") format("woff2"); }
+
 :root {
   --bg: #ffffff;
   --ink: #000000;
