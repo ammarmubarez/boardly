@@ -161,6 +161,8 @@ await cloud.end();
 
 console.log(`
 Done. Next:
-  - On the host, set APP_SECRET to the contents of ${path.join(".data", "app-secret")} (so saved AI keys keep working).
+  - Saved AI keys: either type them in again online (AI assistant), or, on Render, set Environment → APP_SECRET
+    to the contents of ${path.join(".data", "app-secret")} so they keep working. Do one or the other: changing
+    APP_SECRET later makes keys typed online unreadable.
   - Open your online Boardly and sign in.
   - Move the TVs: put BOARDLY_CLOUD_URL in .env.local here and start Boardly once more (see README, "Run it online").`);
