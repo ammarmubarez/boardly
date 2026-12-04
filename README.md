@@ -369,6 +369,9 @@ when no TV is nearby. The page plays the part of the Android TV app around the p
   closes Boardly's Home screen (three quick presses on the code screen open the server box, like the app), arrows move
   between controls the way Android's WebView does, Home leaves for a Google TV home screen and choosing Boardly there
   comes back, the mic opens a note about Google's assistant, and Power restarts the box.
+- **Full screen** (button, or F) fills the monitor with the TV picture at its real shape, remote docked beside it;
+  *Hide remote* gives the picture the whole width. In full screen, Backspace is Back and Esc leaves full screen. Where a
+  browser can't go full screen (an iPhone), it fills the window instead.
 - **Device settings:** the model (onn 4K box, 4K Pro, Full HD stick), the screen size the app sees (960×540 is what
   most boxes report), the installed app (0.3, 0.4, newest), and the internet on or off (the TV keeps showing its last
   menu, as a real one does).

@@ -57,7 +57,11 @@ export function Simulator({ stores, latest, showFranchise }: { stores: Store[]; 
   const [toast, setToast] = useState("");
   const [osd, setOsd] = useState<string>("");
   const [typing, setTyping] = useState<{ value: string } | null>(null);
-  const [width, setWidth] = useState(800);
+  const [box, setBox] = useState({ w: 800, h: 450 });
+  const [full, setFull] = useState<"" | "real" | "window">(""); // the browser's full screen, or filling the window where that isn't allowed
+  const [remoteShown, setRemoteShown] = useState(true);
+  const stage = useRef<HTMLDivElement>(null);
+  const wrap = useRef<HTMLDivElement>(null);
   const frame = useRef<HTMLIFrameElement>(null);
   const screen = useRef<HTMLDivElement>(null);
   const backPresses = useRef<number[]>([]);
@@ -172,15 +176,32 @@ export function Simulator({ stores, latest, showFranchise }: { stores: Store[]; 
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [current, dev?.power]);
 
-  // ---------- fit the TV picture to the page ----------
+  // ---------- fit the TV picture to the page (or to the whole screen) ----------
   useEffect(() => {
-    const el = screen.current;
+    const el = wrap.current;
     if (!el) return;
-    const ro = new ResizeObserver(() => setWidth(el.clientWidth));
+    const measure = () => setBox({ w: el.clientWidth, h: el.clientHeight });
+    const ro = new ResizeObserver(measure);
     ro.observe(el);
-    setWidth(el.clientWidth);
+    measure();
     return () => ro.disconnect();
   }, [!!dev]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // ---------- full screen ----------
+  useEffect(() => {
+    const onChange = () => setFull((f) => (document.fullscreenElement ? "real" : f === "real" ? "" : f));
+    document.addEventListener("fullscreenchange", onChange);
+    return () => document.removeEventListener("fullscreenchange", onChange);
+  }, []);
+  const toggleFull = useCallback(() => {
+    if (document.fullscreenElement) { document.exitFullscreen().catch(() => {}); return; }
+    if (fullRef.current === "window") { setFull(""); return; }
+    const el = stage.current;
+    if (el?.requestFullscreen) el.requestFullscreen({ navigationUI: "hide" }).catch(() => setFull("window"));
+    else setFull("window"); // e.g. iPhone: fill the browser window instead
+  }, []);
+  const fullRef = useRef(full);
+  fullRef.current = full;
 
   // ---------- the on-screen keyboard: shown while a text box on the TV has focus ----------
   useEffect(() => {
@@ -279,6 +300,8 @@ export function Simulator({ stores, latest, showFranchise }: { stores: Store[]; 
     const onKey = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement | null;
       if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.tagName === "SELECT" || t.isContentEditable)) return;
+      if (e.key === "f" || e.key === "F") { e.preventDefault(); toggleFull(); return; }
+      if (e.key === "Escape" && fullRef.current === "window") { e.preventDefault(); setFull(""); return; }
       const k = ({ ArrowUp: "up", ArrowDown: "down", ArrowLeft: "left", ArrowRight: "right", Enter: "ok", Escape: "back", Backspace: "back", h: "home", H: "home" } as Record<string, Key>)[e.key];
       if (!k) return;
       e.preventDefault();
@@ -338,6 +361,8 @@ export function Simulator({ stores, latest, showFranchise }: { stores: Store[]; 
   };
 
   if (!dev) return <div className="sim" />;
+  // the picture: the page's width, or as big as fits the screen in full screen
+  const width = full ? Math.max(100, Math.min(box.w, box.h * vw / vh)) : Math.max(100, box.w - 24);
   const scale = width / vw;
   const paired = !!safeGet(storeKey(dev.id, "boardly.token"));
   const voiceSupported = typeof window !== "undefined" && !!((window as any).SpeechRecognition || (window as any).webkitSpeechRecognition);
@@ -351,12 +376,22 @@ export function Simulator({ stores, latest, showFranchise }: { stores: Store[]; 
           </button>
         ))}
         <button className="sim-tab sim-add" onClick={addDevice}>+ Add a TV</button>
+        <button className="secondary sm sim-full-btn" onClick={toggleFull} title="Full screen (F)">
+          <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" /></svg>
+          Full screen
+        </button>
       </div>
 
-      <div className="sim-stage">
-        <div className="sim-tv-wrap">
+      <div className={`sim-stage${full ? " sim-full" : ""}${full && !remoteShown ? " sim-noremote" : ""}`} ref={stage}>
+        {full && (
+          <div className="sim-full-bar">
+            <button onClick={() => setRemoteShown((r) => !r)}>{remoteShown ? "Hide remote" : "Show remote"}</button>
+            <button onClick={toggleFull}>Exit full screen{full === "real" ? " (Esc)" : ""}</button>
+          </div>
+        )}
+        <div className="sim-tv-wrap" ref={wrap}>
           <div className="sim-tv">
-            <div className="sim-screen" ref={screen} style={{ height: width * vh / vw }} onClick={() => { try { win()?.focus(); } catch {} }}>
+            <div className="sim-screen" ref={screen} style={{ width: full ? width : undefined, height: width * vh / vw }} onClick={() => { try { win()?.focus(); } catch {} }}>
               {dev.power && (
                 <iframe key={`${dev.id}-${boot}`} ref={frame} title={`${dev.name} (simulated TV)`} src={`/player?sim=${dev.id}`}
                   style={{ width: vw, height: vh, transform: `scale(${scale})`, visibility: overlay && overlay.kind !== "voice" && overlay.kind !== "install" && overlay.kind !== "server" && overlay.kind !== "assistant" ? "hidden" : "visible" }} />
@@ -389,11 +424,11 @@ export function Simulator({ stores, latest, showFranchise }: { stores: Store[]; 
           )}
         </div>
 
-        <Remote press={(k) => press(k)} power={() => patch({ power: !dev.power })}
+        {(!full || remoteShown) && <Remote zoom={full ? Math.min(1, (box.h - 24) / 600) : 1} press={(k) => press(k)} power={() => patch({ power: !dev.power })}
           mic={() => { if (dev.power) setOverlay({ kind: "assistant" }); }}
           settings={() => dev.power && flash("Google TV settings would open here (not part of Boardly).")}
           volume={volumeOsd}
-          app={() => { if (dev.power) setOverlay({ kind: "otherApp" }); }} />
+          app={() => { if (dev.power) setOverlay({ kind: "otherApp" }); }} />}
       </div>
 
       <div className="sim-panels">
@@ -454,6 +489,7 @@ export function Simulator({ stores, latest, showFranchise }: { stores: Store[]; 
             <li><b>Back</b> (Esc) opens and closes Boardly&apos;s Home screen. Three quick presses on the code screen open the server box, like the app.</li>
             <li><b>Home</b> (H) leaves Boardly for the Google TV home; choose Boardly there to come back. <b>Downloader</b> installs the newest app, as staff do on a TV with 0.3.</li>
             <li><b>Mic</b> opens Google&apos;s assistant, outside Boardly. To talk to Boardly&apos;s AI, open the Editor and choose <b>Speak</b>{voiceSupported ? " (your computer's microphone works there)" : ""}.</li>
+            <li><b>Full screen</b> (F) shows the TV as big as your screen; the remote and keyboard keep working. In full screen, use Backspace for Back (Esc leaves full screen).</li>
             <li>Click the TV picture to use the keyboard straight on the TV.</li>
           </ul>
         </section>
@@ -590,8 +626,8 @@ function TvOverlay({ o, host, latest, onVoiceText, onVoiceDone, voiceSupported }
 }
 
 /** An onn-style Google TV remote. Buttons keep the keyboard focus where it was (onMouseDown preventDefault). */
-function Remote({ press, power, mic, settings, volume, app }: {
-  press: (k: Key) => void; power: () => void; mic: () => void; settings: () => void; volume: (d: number) => void; app: () => void;
+function Remote({ zoom = 1, press, power, mic, settings, volume, app }: {
+  zoom?: number; press: (k: Key) => void; power: () => void; mic: () => void; settings: () => void; volume: (d: number) => void; app: () => void;
 }) {
   const hold = (e: React.MouseEvent) => e.preventDefault();
   const btn = (k: Key, label: string, children: React.ReactNode, className = "") => (
@@ -599,7 +635,7 @@ function Remote({ press, power, mic, settings, volume, app }: {
   );
   const icon = (d: string) => <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d={d} /></svg>;
   return (
-    <div className="remote" aria-label="Remote control">
+    <div className="remote" aria-label="Remote control" style={zoom < 1 ? { zoom } : undefined}>
       <div className="rm-row rm-top">
         <button type="button" className="rm-btn rm-power" aria-label="Power" title="Power" onMouseDown={hold} onClick={power}>{icon("M12 3v8M6.3 7.3a8 8 0 1 0 11.4 0")}</button>
         <button type="button" className="rm-btn" aria-label="Settings" title="Settings" onMouseDown={hold} onClick={settings}>{icon("M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-2.8 1.2V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-2.8-1.2l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0-1.2-2.8H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.2-2.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 2.8-1.2V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 2.8 1.2l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0 1.2 2.8H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z")}</button>

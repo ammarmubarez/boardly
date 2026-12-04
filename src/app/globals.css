@@ -1009,3 +1009,22 @@ button.hist-toggle:hover { background: none; text-decoration: underline; }
   .sim-stage { grid-template-columns: minmax(0, 1fr); }
   .remote { position: static; margin: 0 auto; }
 }
+
+/* TV simulator in full screen (or filling the window where the browser won't go full screen) */
+.sim-tabs .sim-full-btn { margin-left: auto; display: inline-flex; align-items: center; gap: 6px; border-radius: 999px; padding: 0 14px; }
+.sim-stage.sim-full { position: fixed; inset: 0; z-index: 1000; background: #000; display: flex; gap: 20px; align-items: center; padding: 12px 16px; }
+.sim-stage:fullscreen { width: 100vw; height: 100vh; }
+.sim-full .sim-tv-wrap { flex: 1; align-self: stretch; display: flex; align-items: center; justify-content: center; position: relative; min-height: 0; }
+.sim-full .sim-tv { padding: 0; border-radius: 0; box-shadow: none; background: transparent; }
+.sim-full .sim-screen { border-radius: 0; }
+.sim-full .sim-brand-strip, .sim-full .sim-stand, .sim-full .sim-status { display: none; }
+.sim-full .sim-keyboard { position: absolute; left: 50%; bottom: 12px; transform: translateX(-50%); width: min(640px, 90%); z-index: 2; }
+.sim-full .remote { position: static; flex: none; }
+.sim-full-bar { position: absolute; top: 10px; right: 14px; z-index: 3; display: flex; gap: 8px; opacity: .35; transition: opacity .2s; }
+.sim-full-bar:hover, .sim-full-bar:focus-within { opacity: 1; }
+.sim-full-bar button { height: 30px; padding: 0 12px; border-radius: 999px; border: 1px solid #ffffff33; background: #1b1b1ecc; color: #e8eaed; font-size: 12px; font-weight: 600; cursor: pointer; }
+.sim-full:not(.sim-noremote) .sim-full-bar { right: 200px; }
+@media (max-width: 700px) {
+  .sim-stage.sim-full { flex-direction: column; padding: 8px; }
+  .sim-full:not(.sim-noremote) .sim-full-bar { right: 14px; }
+}
