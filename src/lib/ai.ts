@@ -29,6 +29,7 @@ Element types (fields besides id/type/x/y/w/h):
 - Item names and prices at least 24px (prefer 28-40), titles larger; strong contrast; keep 40px clear of the edges.
 - No blur: avoid glows, text-shadows and blurred backgrounds behind text — they look soft on TVs. Prefer solid colour, badges, rules and spacing for emphasis.
 - Align columns of prices; group items into clear sections; leave breathing room.
+- Everything must fit: the TV squeezes a name, note or title that is wider than its space (and shrinks text that overflows its box), so when the owner says something doesn't fit, is cut off, overlaps the prices or asks to "scale to fit", give it real room: widen the table (w) or the name column (smaller colWidth, dx nearer 0 — a negative dx pulls a price column into the names), lower itemSize/noteSize, shorten line spacing, or move neighbours apart. Then call fit_to_slide. In a note, a line break is a real newline character in the string (JSON "\\n"), never a backslash followed by n.
 - Prefer table/menu elements for prices because they stay editable in the visual editor. Use an html board when the owner wants a look those blocks can't produce (custom layouts, decorative type, illustration, animation), and then make it genuinely distinctive and on-brand.
 
 # Pictures the owner attaches
@@ -59,6 +60,8 @@ const TOOLS: ToolDef[] = [
     parameters: { type: "object", properties: { background: { type: "string" }, duration: { type: "number" } }, required: [] } },
   { name: "delete_slide", description: "Delete a slide.",
     parameters: { type: "object", properties: { slide: slideProp }, required: ["slide"] } },
+  { name: "fit_to_slide", description: "Make everything fit on the TV: turns a typed \\n into real line breaks, matches table heights to their content, and moves (or shrinks) text, price lists, tables and custom boards that run off the 1920x1080 slide back inside it. Leave slide out to fit every slide. Use it when the owner asks to fit, scale to fit or stop things being cut off, and after big layout changes.",
+    parameters: { type: "object", properties: { slide: slideProp }, required: [] } },
   { name: "set_prices", description: "Change prices anywhere on the board by key from <prices>. Every place the item appears changes.",
     parameters: { type: "object", properties: { changes: { type: "array", items: { type: "object", properties: { key: { type: "string" }, price: { type: "string" } }, required: ["key", "price"] } } }, required: ["changes"] } },
 ];

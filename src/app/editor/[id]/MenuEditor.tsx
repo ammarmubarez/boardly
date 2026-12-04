@@ -1,6 +1,7 @@
 "use client";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
+import { fitDesign } from "@/lib/fit";
 import { CANVAS_H, CANVAS_W, DEFAULT_SHINE, EFFECTS, EFFECT_NAMES, type EffectType, shineTiming, FONTS, blankSlide, tableHeight, uid, type Design, type El, type HtmlEl, type ImageEl, type MenuEl, type Slide, type TableEl, type TextEl } from "@/lib/design";
 import { SlideView } from "@/components/SlideView";
 import { Slideshow } from "@/components/Slideshow";
@@ -179,6 +180,13 @@ export default function MenuEditor({ menu, scopeLabel, back, ai, aiSetup }: Prop
     if (!next) return;
     undo.current.push(designRef.current);
     designRef.current = next; setDesign(next); setDirty(next !== saved.current.design || name !== saved.current.name); lastKey.current = null;
+  };
+
+  const fitAll = () => {
+    const r = fitDesign(designRef.current);
+    if (r.design === designRef.current) { flash("Everything already fits the screen"); return; }
+    change(() => r.design);
+    flash(`Fitted: ${r.changes.slice(0, 2).join("; ")}${r.changes.length > 2 ? ` and ${r.changes.length - 2} more` : ""} — Undo to go back`);
   };
 
   // ---------- slides ----------
@@ -427,6 +435,7 @@ export default function MenuEditor({ menu, scopeLabel, back, ai, aiSetup }: Prop
           <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="m15 14 5-5-5-5" /><path d="M20 9H10a6 6 0 0 0 0 12h3" /></svg>
         </button>
         <span className="sep" />
+        <button className="secondary" onClick={fitAll} title="Fix line breaks, match table heights and bring anything that runs off a slide back onto it. Long names and notes are always squeezed to fit on the TV.">Fit to screen</button>
         <button className="secondary" onClick={() => setTab("looks")} title="Copy another menu's style (background art, colours, fonts, shines) onto this one">Sync style</button>
         <button className="secondary" onClick={() => setPreview(true)}>
           <svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor" aria-hidden><path d="M7 4v16l13-8z" /></svg>

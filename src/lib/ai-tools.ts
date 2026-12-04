@@ -3,6 +3,7 @@ import {
   type Design, type El, type PriceSlot, type Slide, type TableColumn, type TableRow,
 } from "./design";
 import { applyPrices, extractPrices } from "./prices";
+import { cleanBreaks, fitDesign } from "./fit";
 
 /**
  * The design assistant's tools. They act on an in-memory copy of the menu that the editor sent; the result goes
@@ -33,7 +34,7 @@ export function normalizeElement(raw: Record<string, any>, assetIds: Set<string>
   const font = s(raw.fontFamily, FONTS[0].value, 200);
   switch (type as El["type"]) {
     case "text":
-      return { ...box, type, text: s(raw.text, ""), fontSize: num(raw.fontSize, 48, 8, 600), fontFamily: font,
+      return { ...box, type, text: cleanBreaks(s(raw.text, "")), fontSize: num(raw.fontSize, 48, 8, 600), fontFamily: font,
         fontWeight: ([400, 700, 900] as const).find((w) => w === raw.fontWeight) ?? (num(raw.fontWeight, 700) >= 800 ? 900 : num(raw.fontWeight, 700) >= 600 ? 700 : 400),
         color: color(raw.color, "#ffffff"), align: (["left", "center", "right"] as const).find((a) => a === raw.align) ?? "left",
         ...(isObj(raw.shine) ? { shine: shineFrom(raw.shine) } : {}) };
@@ -59,7 +60,7 @@ export function normalizeElement(raw: Record<string, any>, assetIds: Set<string>
       const columns: TableColumn[] = (Array.isArray(raw.columns) ? raw.columns : []).slice(0, 8).map((c: any) => ({
         label: s(c?.label, "", 40), ...(c?.group ? { group: s(c.group, "", 40) } : {}), ...(typeof c?.dx === "number" ? { dx: num(c.dx, 0, -200, 200) } : {}) }));
       const rows: TableRow[] = (Array.isArray(raw.rows) ? raw.rows : []).slice(0, 80).map((r: any) => ({
-        name: s(r?.name, "", 200), ...(r?.note ? { note: s(r.note, "", 400) } : {}),
+        name: s(r?.name, "", 200), ...(r?.note ? { note: cleanBreaks(s(r.note, "", 400)) } : {}),
         prices: columns.map((_, i) => s(Array.isArray(r?.prices) ? r.prices[i] : "", "", 24)) }));
       const t = { title: s(raw.title, "", 200), columns, rows, titleSize: num(raw.titleSize, 32, 8, 300), itemSize: num(raw.itemSize, 26, 8, 200),
         ...(typeof raw.gap === "number" ? { gap: num(raw.gap, 0, 0, 400) } : {}),
@@ -173,6 +174,12 @@ export function runTool(ctx: ToolContext, name: string, input: unknown): string 
       ctx.changed = true;
       return `deleted; the menu now has ${d.slides.length} slide(s)`;
     }
+    case "fit_to_slide": {
+      const only = input.slide === undefined || input.slide === null ? undefined : (slideAt(ctx, input.slide), input.slide as number);
+      const res = fitDesign(d, only);
+      if (res.design !== d) { ctx.design = res.design; ctx.changed = true; }
+      return res.changes.length ? `fitted: ${res.changes.join("; ")}` : "everything already fits";
+    }
     case "set_prices": {
       if (!Array.isArray(input.changes) || !input.changes.length) throw new ToolError("changes must be a non-empty list of {key, price}");
       const map: Record<string, string> = {};
@@ -201,6 +208,7 @@ export function describeTool(name: string, input: any): string {
     case "set_slide": return `Changing slide ${num(input?.slide, 0) + 1}`;
     case "add_slide": return "Adding a slide";
     case "delete_slide": return "Removing a slide";
+    case "fit_to_slide": return typeof input?.slide === "number" ? `Fitting slide ${input.slide + 1} to the screen` : "Fitting every slide to the screen";
     case "set_prices": return `Updating ${Array.isArray(input?.changes) ? input.changes.length : ""} price(s)`;
   }
   return "Working";

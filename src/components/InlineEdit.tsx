@@ -4,7 +4,7 @@
  * text is a real input. Row metrics come from tableMetrics so nothing jumps when you enter / leave edit mode.
  */
 import type { CSSProperties } from "react";
-import { tableMetrics, type MenuEl, type TableEl, type TextEl } from "@/lib/design";
+import { noteLines, tableMetrics, type MenuEl, type TableEl, type TextEl } from "@/lib/design";
 import { tableTitleStyle } from "@/components/SlideView";
 
 type Commit<T> = (p: Partial<T>, key: string) => void;
@@ -79,8 +79,8 @@ export function EditableTable({ el, commit }: { el: TableEl; commit: Commit<Tabl
             <input className="ie" value={r.name} placeholder="Item name" onChange={(e) => setRow(ri, { name: e.target.value })}
               style={{ ...up, fontSize: el.itemSize, height: m.rowH, lineHeight: `${m.rowH}px` }} />
             {r.note !== undefined && r.note !== "" && (
-              <textarea className="ie" rows={r.note.split("\n").length} value={r.note} onChange={(e) => setRow(ri, { note: e.target.value })}
-                style={{ ...up, fontSize: m.noteSize, lineHeight: `${m.noteLineH}px`, whiteSpace: "pre", marginTop: -m.noteGap, opacity: 0.9, resize: "none", overflow: "hidden", height: r.note.split("\n").length * m.noteLineH }} />
+              <textarea className="ie" rows={noteLines(r.note).length} value={noteLines(r.note).join("\n")} onChange={(e) => setRow(ri, { note: e.target.value })}
+                style={{ ...up, fontSize: m.noteSize, lineHeight: `${m.noteLineH}px`, whiteSpace: "pre", marginTop: -m.noteGap, opacity: 0.9, resize: "none", overflow: "hidden", height: noteLines(r.note).length * m.noteLineH }} />
             )}
           </div>
           {el.columns.map((_, ci) => (

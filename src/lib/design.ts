@@ -155,6 +155,9 @@ export interface HtmlEl extends Base {
 export type El = TextEl | ShapeEl | ImageEl | VideoEl | MenuEl | TableEl | HtmlEl;
 export const ELEMENT_TYPES = ["text", "shape", "image", "video", "menu", "table", "html"] as const;
 
+/** A row note's lines. "\n" starts a new line, whether it is a real line break or typed as backslash + n. */
+export const noteLines = (note?: string) => (note ? note.replace(/\\n/g, "\n").split("\n") : []);
+
 export function tableMetrics(el: Pick<TableEl, "title" | "titleSize" | "itemSize" | "columns" | "rows" | "gap" | "rowHeight" | "noteSize">) {
   const rowH = el.rowHeight && el.rowHeight > 0 ? el.rowHeight : Math.round(el.itemSize * 1.3);
   const noteSize = el.noteSize && el.noteSize > 0 ? el.noteSize : Math.round(el.itemSize * 0.62);
@@ -165,7 +168,7 @@ export function tableMetrics(el: Pick<TableEl, "title" | "titleSize" | "itemSize
   const groupH = hasGroups ? Math.round(el.itemSize * 1.5) : 0;
   const headerH = hasHeader ? Math.round(el.title ? Math.max(el.titleSize, el.itemSize) * 1.35 : el.itemSize * 1.15) : 0;
   const gapH = hasHeader ? (el.gap ?? Math.round(el.itemSize * 0.54)) : 0;
-  const rowHeights = el.rows.map((r) => rowH + (r.note ? r.note.split("\n").length * noteLineH + noteGap : 0));
+  const rowHeights = el.rows.map((r) => rowH + (r.note ? noteLines(r.note).length * noteLineH + noteGap : 0));
   const total = groupH + headerH + gapH + rowHeights.reduce((a, b) => a + b, 0);
   return { rowH, noteSize, noteLineH, noteGap, groupH, headerH, gapH, rowHeights, total, hasHeader, hasGroups };
 }

@@ -314,7 +314,16 @@ Each menu is JSON (`src/lib/design.ts`): a list of 1920×1080 slides, each with 
 
 **Price tables** (`+ Price table`) handle size columns such as *12 oz / 16 oz* and column groups such as *HOT / ICED*,
 with optional small text under an item. Row heights are fixed and derived from the font sizes, so the editor, preview
-and TV always agree; names that are too wide for their column are squeezed to fit instead of running into the prices.
+and TV always agree.
+
+**Everything fits on its own.** The TV squeezes a name, note or title that is wider than its space (past about 78%
+it also gets a little smaller, so letters never look too thin), names stop short of price columns nudged to the left
+(`dx`), notes may use the table's full width, and text that overflows its box is drawn smaller rather than cut off.
+A note's line break can be a real line break or typed as `\n`. **Fit to screen** (editor toolbar, and on the TV
+Editor) also fixes the data: typed `\n` becomes a real line break, table heights follow their content, and text,
+price lists, tables and custom boards that run off a slide are moved back on (a table taller than the slide is scaled
+down evenly). Pictures, videos and shapes are left as they are. The AI assistant has the same action
+(`fit_to_slide`, `src/lib/fit.ts`) and is told how to make room when asked to "scale to fit".
 
 **Custom boards (HTML)** (`+ Custom board`) are for anything the blocks above can't do: any layout, type, gradients,
 SVG, CSS animation. The markup is drawn in a locked-down frame on the TV (no scripts, nothing loaded from other sites

@@ -4,12 +4,18 @@ import { htmlBoardDoc } from "@/lib/prices";
 import { Sparkles } from "./Sparkles";
 import { Seasonal } from "./Seasonal";
 import { serverNow } from "@/lib/clock";
-import { CANVAS_H, CANVAS_W, shineTiming, tableMetrics, type El, type HtmlEl, type MenuEl, type Shine, type Slide, type TableEl } from "@/lib/design";
+import { CANVAS_H, CANVAS_W, noteLines, shineTiming, tableMetrics, type El, type HtmlEl, type MenuEl, type Shine, type Slide, type TableEl } from "@/lib/design";
 
 const useIsoLayoutEffect = typeof window !== "undefined" ? useLayoutEffect : useEffect;
 
-/** Single line of text that is squeezed horizontally (never wrapped) when it is wider than its box. */
-function FitText({ children, style }: { children: React.ReactNode; style?: CSSProperties }) {
+/** Squeezed further than this, letters look too narrow: the text is then also made smaller (scaled both ways). */
+const MIN_SQUEEZE = 0.78;
+
+/**
+ * Single line of text that always fits its box: when it is wider, it is squeezed horizontally (never wrapped,
+ * never overlapping what is next to it); past MIN_SQUEEZE it also shrinks in height so it stays readable.
+ */
+function FitText({ children, style, clip = true }: { children: React.ReactNode; style?: CSSProperties; clip?: boolean }) {
   const outer = useRef<HTMLDivElement>(null);
   const inner = useRef<HTMLSpanElement>(null);
   const [k, setK] = useState(1);
@@ -17,20 +23,47 @@ function FitText({ children, style }: { children: React.ReactNode; style?: CSSPr
     const measure = () => {
       const o = outer.current, i = inner.current;
       if (!o || !i) return;
-      const need = i.scrollWidth, avail = o.clientWidth;
+      const cs = getComputedStyle(o);
+      const need = i.scrollWidth, avail = o.clientWidth - (parseFloat(cs.paddingLeft) || 0) - (parseFloat(cs.paddingRight) || 0);
       const next = need > avail && avail > 0 ? avail / need : 1;
       setK((prev) => (Math.abs(prev - next) < 0.005 ? prev : next));
     };
     measure();
     document.fonts?.ready.then(measure).catch(() => {});
   });
+  const sy = k < MIN_SQUEEZE ? k / MIN_SQUEEZE : 1;
   return (
-    <div ref={outer} style={{ minWidth: 0, overflow: "hidden", whiteSpace: "nowrap", ...style }}>
-      <span ref={inner} style={{ display: "inline-block", transformOrigin: "left center", transform: k < 1 ? `scaleX(${k})` : undefined }}>
+    <div ref={outer} style={{ minWidth: 0, overflow: clip ? "hidden" : "visible", whiteSpace: "nowrap", ...style }}>
+      <span ref={inner} style={{ display: "inline-block", transformOrigin: "left center", transform: k < 1 ? `scale(${k}, ${sy})` : undefined }}>
         {children}
       </span>
     </div>
   );
+}
+
+/**
+ * Text box whose words always fit: when they need more room than the box has, the font is made smaller
+ * (a few quick passes) instead of the last lines being cut off.
+ */
+function FitBlock({ style, children, deps }: { style: CSSProperties; children: React.ReactNode; deps: unknown[] }) {
+  const box = useRef<HTMLDivElement>(null);
+  const [k, setK] = useState(1);
+  const key = JSON.stringify(deps);
+  const lastKey = useRef(key);
+  if (lastKey.current !== key) { lastKey.current = key; if (k !== 1) setK(1); }
+  useIsoLayoutEffect(() => {
+    const measure = () => {
+      const b = box.current;
+      if (!b) return;
+      const over = Math.max(b.scrollHeight / Math.max(1, b.clientHeight), b.scrollWidth / Math.max(1, b.clientWidth));
+      if (b.scrollHeight - b.clientHeight > 3 || b.scrollWidth - b.clientWidth > 3)
+        setK((prev) => (prev <= 0.3 ? prev : Math.max(0.3, prev * Math.min(0.97, 1 / Math.sqrt(over)))));
+    };
+    measure();
+    document.fonts?.ready.then(measure).catch(() => {});
+  });
+  const fs = typeof style.fontSize === "number" ? style.fontSize * k : style.fontSize;
+  return <div ref={box} style={{ ...style, fontSize: fs }}>{children}</div>;
 }
 
 function TableBlock({ el }: { el: TableEl }) {
@@ -42,6 +75,9 @@ function TableBlock({ el }: { el: TableEl }) {
   };
   const up: CSSProperties = el.uppercase ? { textTransform: "uppercase" } : {};
   const cell: CSSProperties = { display: "flex", alignItems: "center", justifyContent: "center", whiteSpace: "nowrap" };
+  // price columns nudged to the left (dx) reach into the name column: names and the title stop short of them
+  const reach = Math.max(0, ...el.columns.map((c, i) => -(c.dx ?? 0) - i * el.colWidth));
+  const nameEnd: CSSProperties = reach ? { paddingRight: Math.ceil(reach + el.itemSize * 0.3) } : {};
 
   // consecutive columns with the same group label share one header cell
   const groups: { label: string; start: number; span: number; dx: number }[] = [];
@@ -64,23 +100,26 @@ function TableBlock({ el }: { el: TableEl }) {
       )}
       {m.hasHeader && (
         <div style={{ ...grid, height: m.headerH, alignItems: "center", marginBottom: m.gapH }}>
-          <div style={{ ...up, whiteSpace: "nowrap", lineHeight: 1 }}><span style={tableTitleStyle(el)}>{el.title}</span></div>
-          {el.columns.map((c, i) => (
+          <FitText clip={false} style={{ ...up, lineHeight: 1, ...(el.columns.some((c) => c.label) ? nameEnd : { gridColumn: "1 / -1" }) }}><span style={tableTitleStyle(el)}>{el.title}</span></FitText>
+          {el.columns.some((c) => c.label) && el.columns.map((c, i) => (
             <div key={i} style={{ ...cell, color: el.headerColor, fontSize: el.itemSize, transform: c.dx ? `translateX(${c.dx}px)` : undefined }}>{c.label}</div>
           ))}
         </div>
       )}
       {el.rows.map((r, ri) => (
-        <div key={ri} style={{ ...grid, height: m.rowHeights[ri], alignItems: "start" }}>
-          <div style={{ minWidth: 0 }}>
-            <FitText style={{ ...up, fontSize: el.itemSize, height: m.rowH, lineHeight: `${m.rowH}px` }}>{r.name}</FitText>
-            {r.note && (
-              <div style={{ ...up, fontSize: m.noteSize, lineHeight: `${m.noteLineH}px`, whiteSpace: "pre", marginTop: -m.noteGap, opacity: 0.9 }}>{r.note}</div>
-            )}
-          </div>
+        <div key={ri} style={{ ...grid, height: m.rowHeights[ri], alignItems: "start", gridTemplateRows: `${m.rowH}px` }}>
+          <FitText style={{ ...up, fontSize: el.itemSize, height: m.rowH, lineHeight: `${m.rowH}px`, ...nameEnd }}>{r.name}</FitText>
           {el.columns.map((c, i) => (
             <div key={i} style={{ ...cell, height: m.rowH, fontSize: el.itemSize, color: el.priceColor, transform: c.dx ? `translateX(${c.dx}px)` : undefined }}>{r.prices[i] ?? ""}</div>
           ))}
+          {r.note && (
+            // below the prices, so a note may use the whole width of the table
+            <div style={{ gridColumn: "1 / -1", minWidth: 0, marginTop: -m.noteGap, opacity: 0.9 }}>
+              {noteLines(r.note).map((line, li) => (
+                <FitText key={li} style={{ ...up, fontSize: m.noteSize, height: m.noteLineH, lineHeight: `${m.noteLineH}px` }}>{line || "\u00a0"}</FitText>
+              ))}
+            </div>
+          )}
         </div>
       ))}
     </div>
@@ -166,9 +205,9 @@ function MenuBlock({ el }: { el: MenuEl }) {
       {el.items.map((it, i) => (
         <div key={i} style={{ marginBottom: el.itemSize * 0.45 }}>
           <div style={{ display: "flex", alignItems: "baseline", fontSize: el.itemSize, fontWeight: 600, lineHeight: 1.2 }}>
-            <span>{it.name}</span>
-            <span style={{ flex: 1, borderBottom: `3px dotted ${el.color}55`, margin: "0 14px", transform: "translateY(-6px)" }} />
-            <span style={{ color: el.priceColor, fontWeight: 800 }}>{it.price}</span>
+            <FitText style={{ flex: "0 1 auto" }}>{it.name}</FitText>
+            <span style={{ flex: "1 0 24px", borderBottom: `3px dotted ${el.color}55`, margin: "0 14px", transform: "translateY(-6px)" }} />
+            <span style={{ color: el.priceColor, fontWeight: 800, whiteSpace: "nowrap" }}>{it.price}</span>
           </div>
           {it.description && (
             <div style={{ fontSize: el.itemSize * 0.62, opacity: 0.75, marginTop: 2, lineHeight: 1.25 }}>{it.description}</div>
@@ -196,14 +235,14 @@ export function ElementContent({ el, playVideo = true }: { el: El; playVideo?: b
   switch (el.type) {
     case "text":
       return (
-        <div
+        <FitBlock deps={[el.text, el.fontSize, el.w, el.h, el.fontFamily, el.fontWeight]}
           style={{
             width: "100%", height: "100%", overflow: "hidden", whiteSpace: "pre-wrap", lineHeight: 1.15,
             fontSize: el.fontSize, fontWeight: el.fontWeight, fontFamily: el.fontFamily, color: el.color, textAlign: el.align,
           }}
         >
           {el.shine ? <ShineText sh={el.shine} color={el.color} text={el.text} /> : el.text}
-        </div>
+        </FitBlock>
       );
     case "shape":
       return <div style={{ width: "100%", height: "100%", background: el.fill, borderRadius: el.radius, opacity: el.opacity }} />;

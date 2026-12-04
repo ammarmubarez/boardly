@@ -1,6 +1,7 @@
 "use client";
 import { useCallback, useEffect, useMemo, useRef, useState, type MutableRefObject } from "react";
 import { CANVAS_W, type Design } from "@/lib/design";
+import { fitDesign } from "@/lib/fit";
 import { applyLook, applyLookToSlide, currentLook, suggestedLooks, type Look } from "@/lib/looks";
 import { SlideView } from "@/components/SlideView";
 import { ls, native } from "./native";
@@ -81,6 +82,15 @@ export function Editor({ backRef, onExit, onSaved }: {
     if (!draft) return;
     setHistory((h) => [...h, { design: draft, what }]);
     setDraft(design);
+    setFitMsg("");
+  };
+  const [fitMsg, setFitMsg] = useState("");
+  const fitScreen = () => {
+    if (!draft) return;
+    const r = fitDesign(draft);
+    if (r.design === draft) { setFitMsg("Everything already fits. Long names and notes are squeezed to fit on their own."); return; }
+    setFitMsg("");
+    change(r.design, "fit to screen");
   };
   const undo = () => {
     const last = history[history.length - 1];
@@ -178,9 +188,10 @@ export function Editor({ backRef, onExit, onSaved }: {
         <button className="th-cta ed-save" data-nav disabled={!dirty || saving || !!saved} onClick={save}>
           {saving ? "Saving…" : saved ? "Saved ✓" : menu.shared ? `Save for ${data.store}` : "Save"}
         </button>
+        <button className="ed-btn" data-nav disabled={saving} onClick={fitScreen}>Fit to screen</button>
         <button className="ed-btn" data-nav disabled={!dirty || saving} onClick={undo}>Undo{history.length ? ` (${history.length})` : ""}</button>
         <button className="ed-btn" data-nav disabled={saving} onClick={() => (dirty && !saved ? setConfirmLeave(true) : onExit())}>{dirty && !saved ? "Discard" : "Close"}</button>
-        <span className={`ed-msg${error ? " th-error" : ""}`}>{saved || error || (dirty ? `Changes: ${summary(whats)}` : "Try a look or ask the assistant. Nothing changes on the TV until you save.")}</span>
+        <span className={`ed-msg${error ? " th-error" : ""}`}>{saved || error || fitMsg || (dirty ? `Changes: ${summary(whats)}` : "Try a look or ask the assistant. Nothing changes on the TV until you save.")}</span>
       </footer>
 
       {confirmLeave && (
