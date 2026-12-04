@@ -24,7 +24,7 @@ export default async function StorePricesPage({ params }: { params: Promise<{ id
       <PageHead
         crumb={<>
           {u.role === "platform_admin" && <><Link href="/admin">Home</Link><i>/</i><Link href={`/admin/orgs/${loc.org_id}`}>{org.name}</Link><i>/</i></>}
-          {u.role === "org_owner" && <><Link href="/admin/locations">Stores</Link><i>/</i></>}
+          {u.role === "org_owner" && <><Link href={`/admin/orgs/${loc.org_id}`}>{org.name}</Link><i>/</i></>}
           <Link href={`/admin/locations/${loc.id}`}>{loc.name}</Link><i>/</i><span>Prices</span>
         </>}
         title={loc.name}

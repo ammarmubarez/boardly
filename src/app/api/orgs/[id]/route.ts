@@ -1,7 +1,19 @@
-import { route, json } from "@/lib/api";
+import { route, json, body, str } from "@/lib/api";
 import { q, q1 } from "@/lib/db";
-import { apiUser, canManageOrgs, HttpError } from "@/lib/auth";
+import { apiUser, assertOrgAccess, canManageOrgs, HttpError } from "@/lib/auth";
 import { deleteAsset } from "@/lib/storage";
+
+/** Rename a franchise: platform admins, or an owner of that franchise. */
+export const PATCH = route<{ params: Promise<{ id: string }> }>(async (req, { params }) => {
+  const u = await apiUser();
+  const { id } = await params;
+  if (u.role === "location_manager") throw new HttpError(403, "Not allowed");
+  await assertOrgAccess(u, id);
+  const name = str((await body(req)).name, "name");
+  const org = await q1<{ id: string; name: string }>("update organizations set name = $2 where id = $1 returning id, name", [id, name]);
+  if (!org) throw new HttpError(404, "Not found");
+  return json(org);
+});
 
 /** Delete a franchise and everything under it (stores, screens, menus, logins, uploaded files). */
 export const DELETE = route<{ params: Promise<{ id: string }> }>(async (_req, { params }) => {

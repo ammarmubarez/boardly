@@ -5,8 +5,8 @@ import type { AiTarget } from "./ai-config";
 /** Why there's no assistant: a store without its own key, or a franchise without one (and no server default). */
 export function noAi(storeName?: string | null) {
   return storeName
-    ? `The AI assistant isn't set up for ${storeName} yet. Each store uses its own AI key, so its usage is billed to that store — the franchise owner adds it on the store's AI tab.`
-    : "The AI assistant isn't switched on for this franchise yet. A franchise owner can add an AI key under AI assistant in the sidebar.";
+    ? `The AI assistant isn't set up for ${storeName} yet. Each store uses its own AI key, so its usage is billed to that store — the franchise owner adds it on the franchise's AI assistant tab.`
+    : "The AI assistant isn't switched on for this franchise yet. A franchise owner can add an AI key on the franchise's AI assistant tab.";
 }
 
 /** Franchise owners manage their franchise's and its stores' AI keys; platform admins any. Store managers can't. */

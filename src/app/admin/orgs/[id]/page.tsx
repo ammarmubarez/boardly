@@ -2,37 +2,48 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { requireUser } from "@/lib/auth";
 import { q, q1 } from "@/lib/db";
-import { listLocations, menusFor, storeFormOrgs } from "@/lib/queries";
+import { listLocations, listScreensTree, menusFor, storeFormOrgs, treeMenus } from "@/lib/queries";
 import { MenusTable } from "@/components/MenusTable";
-import { LocationsTable } from "@/components/LocationsTable";
+import { StoreTree } from "@/components/StoreTree";
+import { FranchiseTabs } from "@/components/FranchiseTabs";
 import { AddLoginButton, CreateLocationButton, CreateMenuButton, OrgActions } from "@/components/forms";
 import { PageHead, Section, Tile, Tiles } from "@/components/page";
 
-/** Franchise detail: platform admins see every location of a brand here. */
+/**
+ * A franchise's own page, for platform admins and the franchise's owners: its stores and their TVs (each editable
+ * in place from its ··· menu), its menus and owner logins. The AI assistant tab holds every AI key of the franchise.
+ */
 export default async function OrgPage({ params }: { params: Promise<{ id: string }> }) {
   const u = await requireUser();
-  if (u.role !== "platform_admin") notFound();
   const { id } = await params;
+  if (u.role === "location_manager" || (u.role === "org_owner" && u.org_id !== id)) notFound();
   const org = await q1<{ id: string; name: string; created_at: string }>("select * from organizations where id = $1", [id]);
   if (!org) notFound();
+  const admin = u.role === "platform_admin";
 
-  const locations = await listLocations(u, id);
-  const owners = await q<{ id: string; email: string; name: string }>("select id, email, name from users where org_id = $1 and role = 'org_owner' order by email", [id]);
-  const menus = await menusFor(id);
-  const formOrgs = await storeFormOrgs(u, id);
+  const [locations, screensTree, owners, menus, formOrgs, allMenus] = await Promise.all([
+    listLocations(u, id),
+    listScreensTree(u, id),
+    q<{ id: string; email: string; name: string }>("select id, email, name from users where org_id = $1 and role = 'org_owner' order by email", [id]),
+    menusFor(id),
+    storeFormOrgs(u, id),
+    treeMenus(u, id),
+  ]);
   const here = `/admin/orgs/${id}`;
   const createMenu = <CreateMenuButton orgId={org.id} orgName={org.name} locations={locations.map((l) => ({ id: l.id, name: l.name }))} from={here} secondary />;
   const screens = locations.reduce((a, l) => a + l.screens, 0);
   const online = locations.reduce((a, l) => a + l.online, 0);
+  const addStore = (secondary?: boolean) => <CreateLocationButton orgs={formOrgs} orgId={org.id} secondary={secondary} />;
 
   return (
     <>
       <PageHead
-        crumb={<><Link href="/admin">Home</Link><i>/</i><span>{org.name}</span></>}
+        crumb={admin ? <><Link href="/admin">Home</Link><i>/</i><span>{org.name}</span></> : undefined}
         title={org.name}
-        sub={`Customer since ${new Date(org.created_at).toLocaleDateString("en-US", { month: "long", year: "numeric" })}`}
-        actions={<><OrgActions org={org} /><CreateLocationButton orgs={formOrgs} /></>}
+        sub={admin ? `Customer since ${new Date(org.created_at).toLocaleDateString("en-US", { month: "long", year: "numeric" })}` : "Your franchise"}
+        actions={<><OrgActions org={org} canDelete={admin} />{addStore()}</>}
       />
+      <FranchiseTabs id={org.id} on="overview" />
       <Tiles>
         <Tile label="Stores" value={locations.length} />
         <Tile label="TVs connected" value={screens} />
@@ -40,11 +51,12 @@ export default async function OrgPage({ params }: { params: Promise<{ id: string
         <Tile label="Menus" value={menus.length} />
       </Tiles>
 
-      <Section title="Stores">
-        <LocationsTable rows={locations} showOrg={false} search={locations.length > 6} emptyAction={<CreateLocationButton orgs={formOrgs} secondary />} />
+      <Section title="Stores & TVs" sub="Use a row's ··· menu to edit a store, add or change its screens, or set up its AI assistant.">
+        <StoreTree orgs={[{ id: org.id, name: org.name }]} stores={locations} screens={screensTree} showOrg={false}
+          menus={allMenus} formOrgs={formOrgs} emptyAction={addStore(true)} />
       </Section>
 
-      <Section title="Menus" sub="Franchise-wide menus can go on any store's screens. You can edit any of them on the owner's behalf."
+      <Section title="Menus" sub="Franchise-wide menus can go on any store's screens."
         aside={<><Link className="link" href={`/admin/prices?org=${org.id}`}>Franchise prices</Link>{menus.length > 0 && createMenu}</>}>
         <MenusTable rows={menus} from={here} canDelete={() => true} emptyAction={createMenu} />
       </Section>

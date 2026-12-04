@@ -78,7 +78,7 @@ Set `DATABASE_URL` to use a hosted Postgres instead (see Deploy). New columns ar
 
 ```bash
 npm run typecheck
-npm run e2e        # 86 API checks against the running server (BASE=http://localhost:3000)
+npm run e2e        # 144 API checks against the running server (BASE=http://localhost:3000)
 ```
 
 ## Deploy
@@ -303,11 +303,12 @@ shown again.
   never borrows another store's, the franchise's or the server's key. Create each store's key in the provider account
   (or project, e.g. one OpenAI project per store) you bill that store from, and the provider's bill for that key is
   the store's bill.
-- **AI assistant** in the sidebar lists every store with its key and this month's requests and tokens, and holds the
-  **franchise key** for franchise-wide work (franchise menus, Franchise prices). Without one, franchise-wide work uses
-  the server's default key if set.
-- **Store managers** use the assistant at their store but can't see or change its key; their **AI assistant** link
-  opens the store's AI tab, which says whether it's on and shows the store's usage.
+- **Franchise → AI assistant** (the tab on each franchise's page) lists every store with its key and this month's
+  requests and tokens; *Add key* / *Manage* sets a store's key in place. It also holds the **franchise key** for
+  franchise-wide work (franchise menus, Franchise prices). Without one, franchise-wide work uses the server's default
+  key if set. A store's ··· menu in the Stores tree opens the same dialog.
+- **Store managers** use the assistant at their store but can't see or change its key; the store's AI tab says whether
+  it's on and shows the store's usage.
 
 Every request is logged in `ai_usage` against the key that paid for it (store, provider, model, provider calls,
 input and output tokens), and shown month by month on the store's AI tab, to check the provider's bill against.
@@ -399,7 +400,7 @@ best on a logo with a transparent background.
 
 ## What's tested
 
-- `npm run e2e`: 114 checks — login, franchise/store creation, code pairing, tenant isolation between franchises,
+- `npm run e2e`: 144 checks — login, one-step franchise creation (owner, first stores, shared menu), franchise page access, store creation, code pairing, tenant isolation between franchises,
   store-manager limits, menu inheritance and per-screen override, optimistic-locking conflicts, uploads and HTTP Range,
   screen revocation, code rotation, per-store prices reaching only that store's TVs, price permissions, custom boards. Passes on both the dev server and the production build.
 - Browser walkthrough (Playwright): admin flows, editor drag/resize/undo/save, TV pairing with a wrong then right code,

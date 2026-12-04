@@ -7,7 +7,7 @@ export const ONLINE_SECONDS = 45; // TVs poll every 10s
 
 export interface LocationRow {
   id: string; org_id: string; org_name: string; name: string; address: string; city: string; state: string;
-  enroll_code: string; default_menu_id: string | null; menu_name: string | null; screens: number; online: number; waiting: number;
+  zip: string; phone: string; timezone: string; enroll_code: string; default_menu_id: string | null; menu_name: string | null; screens: number; online: number; waiting: number;
 }
 
 /** Stores the user may see, with screen counts. Optionally narrowed to one franchise. */
@@ -17,7 +17,7 @@ export async function listLocations(u: User, orgId?: string): Promise<LocationRo
   let where = scope.where;
   if (orgId) { params.push(orgId); where += ` and l.org_id = $${params.length}`; }
   return q<LocationRow>(
-    `select l.id, l.org_id, o.name as org_name, l.name, l.address, l.city, l.state, l.enroll_code,
+    `select l.id, l.org_id, o.name as org_name, l.name, l.address, l.city, l.state, l.zip, l.phone, l.timezone, l.enroll_code,
             l.default_menu_id, m.name as menu_name,
             (count(s.id) filter (where s.token_hash is not null))::int as screens,
             (count(s.id) filter (where s.token_hash is not null and s.last_seen_at > now() - interval '${ONLINE_SECONDS} seconds'))::int as online,
@@ -34,19 +34,21 @@ export async function listLocations(u: User, orgId?: string): Promise<LocationRo
 }
 
 export interface ScreenTreeRow {
-  id: string; location_id: string; name: string; menu_name: string | null; claimed: boolean; online: boolean; last_seen_at: string | null;
+  id: string; location_id: string; name: string; menu_id: string | null; menu_name: string | null; claimed: boolean; online: boolean; last_seen_at: string | null;
 }
 
-/** Every screen in the stores the user may see, for the Stores tree. */
-export async function listScreensTree(u: User): Promise<ScreenTreeRow[]> {
+/** Every screen in the stores the user may see (optionally one franchise's), for the Stores tree. */
+export async function listScreensTree(u: User, orgId?: string): Promise<ScreenTreeRow[]> {
   const scope = locationScope(u, "l", 1);
+  const params = [...scope.params];
+  if (orgId) params.push(orgId);
   const rows = await q<ScreenTreeRow>(
-    `select s.id, s.location_id, s.name, m.name as menu_name, (s.token_hash is not null) as claimed,
+    `select s.id, s.location_id, s.name, s.menu_id, m.name as menu_name, (s.token_hash is not null) as claimed,
             (s.token_hash is not null and s.last_seen_at > now() - interval '${ONLINE_SECONDS} seconds') as online, s.last_seen_at
        from screens s join locations l on l.id = s.location_id left join menus m on m.id = s.menu_id
-      where ${scope.where}
+      where ${scope.where}${orgId ? ` and l.org_id = $${params.length}` : ""}
       order by s.name`,
-    scope.params,
+    params,
   );
   return rows.map((r) => ({ ...r, last_seen_at: r.last_seen_at && new Date(r.last_seen_at).toISOString() }));
 }
@@ -76,6 +78,16 @@ export function assignableMenus(loc: { id: string; org_id: string }) {
     "select id, name, location_id from menus where org_id = $1 and (location_id is null or location_id = $2) order by name",
     [loc.org_id, loc.id],
   );
+}
+
+export interface TreeMenu { id: string; name: string; org_id: string; location_id: string | null }
+
+/** Every menu of the franchises the user may see (optionally one), so the Stores tree can offer the right ones per store. */
+export function treeMenus(u: User, orgId?: string): Promise<TreeMenu[]> {
+  if (u.role === "location_manager") return q<TreeMenu>(
+    "select id, name, org_id, location_id from menus where org_id = $1 and (location_id is null or location_id = $2) order by name", [u.org_id, u.location_id]);
+  const id = u.role === "org_owner" ? u.org_id : orgId;
+  return q<TreeMenu>(`select id, name, org_id, location_id from menus ${id ? "where org_id = $1" : ""} order by name`, id ? [id] : []);
 }
 
 export const when = (d: string | Date | null) =>

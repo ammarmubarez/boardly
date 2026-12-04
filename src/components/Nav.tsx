@@ -12,13 +12,19 @@ const icons = {
   franchise: <path d="M3 21V8l6-4v17M9 21V11l6-3v13M15 21h6V12l-6-1" />,
 };
 
-export interface NavItem { href: string; label: string; icon: keyof typeof icons; match?: string }
+export interface NavItem {
+  href: string; label: string; icon: keyof typeof icons; match?: string;
+  /** other sections that light this item when nothing more specific does */
+  also?: string[];
+}
 
 export function Nav({ items }: { items: NavItem[] }) {
   const path = usePathname();
-  const hits = (i: NavItem) => { const base = i.match ?? i.href; return base === "/admin" ? path === "/admin" : path === base || path.startsWith(base + "/"); };
-  // the most specific item wins, e.g. a store's AI tab lights "AI assistant", not "My store"
-  const current = items.filter(hits).sort((a, b) => (b.match ?? b.href).length - (a.match ?? a.href).length)[0];
+  const under = (base: string) => (base === "/admin" ? path === "/admin" : path === base || path.startsWith(base + "/"));
+  const hits = (i: NavItem) => under(i.match ?? i.href);
+  // the most specific item wins; failing that, one that claims the section ("My franchise" for its stores' pages)
+  const current = items.filter(hits).sort((a, b) => (b.match ?? b.href).length - (a.match ?? a.href).length)[0]
+    ?? items.find((i) => i.also?.some(under));
   return (
     <nav className="nav-list">
       {items.map((i) => {

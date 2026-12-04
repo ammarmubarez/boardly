@@ -11,6 +11,7 @@ import { ActionsMenu, Field, Kebab, Modal } from "./ui";
 import { HelperConnect } from "./HelperConnect";
 import type { StoreFormOrg } from "@/lib/queries";
 import { TIMEZONES } from "@/lib/stores";
+import { MIN_PASSWORD, temporaryPassword } from "@/lib/passwords";
 
 /** Runs an async action, surfaces errors, refreshes server data on success. */
 export function useAction() {
@@ -49,45 +50,156 @@ export function LogoutButton() {
 
 // ---------------------------------------------------------------- franchises
 
-export function CreateOrgButton() {
-  const { busy, error, run, router, setError } = useAction();
+export function CreateOrgButton({ label = "Create franchise", secondary }: { label?: string; secondary?: boolean }) {
   const [open, setOpen] = useState(false);
-  const [f, setF] = useState({ name: "", ownerName: "", ownerEmail: "", ownerPassword: "" });
-  const set = (k: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement>) => setF({ ...f, [k]: e.target.value });
-  const close = () => { setOpen(false); setError(""); };
   return (
     <>
-      <button type="button" className="primary" onClick={() => setOpen(true)}>Create franchise</button>
-      <Modal open={open} onClose={close} title="Create franchise">
-        <form id="org-form" onSubmit={(e) => { e.preventDefault(); run(async () => {
-          const org = await api("POST", "/api/orgs", { ...f, ownerEmail: f.ownerEmail || undefined });
-          router.push(`/admin/orgs/${org.id}`);
-        }); }}>
-          <Field label="Brand name"><input value={f.name} onChange={set("name")} required autoFocus placeholder="Tony's Pizzeria" /></Field>
-          <div className="fld-group">
-            <div className="fld-group-title">Owner login <span className="muted">(optional)</span></div>
-            <Field label="Owner name"><input value={f.ownerName} onChange={set("ownerName")} /></Field>
-            <Field label="Owner email"><input type="email" value={f.ownerEmail} onChange={set("ownerEmail")} /></Field>
-            <Field label="Temporary password" hint="At least 8 characters. The owner can change it later.">
-              <input type="text" value={f.ownerPassword} onChange={set("ownerPassword")} required={!!f.ownerEmail} minLength={f.ownerEmail ? 8 : undefined} />
-            </Field>
-          </div>
-          {error && <div className="err">{error}</div>}
-          <div className="dialog-foot inner"><Footer busy={busy} onCancel={close} submit="Create" /></div>
-        </form>
-      </Modal>
+      <button type="button" className={secondary ? "secondary" : "primary"} onClick={() => setOpen(true)}>{label}</button>
+      {open && <CreateOrgDialog onClose={() => setOpen(false)} />}
     </>
   );
 }
 
-export function OrgActions({ org }: { org: { id: string; name: string } }) {
-  const { run, router } = useAction();
+interface CreatedOrg { id: string; name: string; stores: { id: string; name: string; enroll_code: string }[] }
+
+/**
+ * One dialog for a new franchise: the brand, its owner's login (with a temporary password made up for you), its
+ * first stores and a starting menu. Ends on a page with what to send the owner and each store's TV code.
+ */
+function CreateOrgDialog({ onClose }: { onClose: () => void }) {
+  const { busy, error, run, router, setError } = useAction();
+  const [f, setF] = useState(() => ({ name: "", ownerName: "", ownerEmail: "", ownerPassword: temporaryPassword(), template: "" }));
+  const [stores, setStores] = useState([{ name: "", city: "" }]);
+  const [done, setDone] = useState<{ org: CreatedOrg; owner: { email: string; password: string } | null } | null>(null);
+  const [copied, setCopied] = useState(false);
+  const set = (k: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => setF({ ...f, [k]: e.target.value });
+  const setStore = (i: number, k: "name" | "city", v: string) => setStores(stores.map((x, j) => (j === i ? { ...x, [k]: v } : x)));
+  const close = () => { setError(""); onClose(); };
+
+  if (done) {
+    const url = typeof window === "undefined" ? "/login" : `${window.location.origin}/login`;
+    const text = done.owner && `Your Boardly login for ${done.org.name}\nSign in at: ${url}\nEmail: ${done.owner.email}\nTemporary password: ${done.owner.password}\nYou'll choose your own password the first time you sign in.`;
+    return (
+      <Modal open onClose={close} title={`${done.org.name} is ready`} width={560}>
+        {done.owner && (
+          <>
+            <p className="dialog-lead">Send these to the owner. The password only works until they choose their own.</p>
+            <dl className="share-box">
+              <dt>Sign in at</dt><dd>{url}</dd>
+              <dt>Email</dt><dd>{done.owner.email}</dd>
+              <dt>Temporary password</dt><dd><code className="mono">{done.owner.password}</code></dd>
+            </dl>
+          </>
+        )}
+        {done.org.stores.length > 0 && (
+          <>
+            <div className="fld-group-title">Store codes</div>
+            <p className="muted small">Each store's TVs connect with its code. You'll find them again on each store's page.</p>
+            <ul className="list code-list">
+              {done.org.stores.map((st) => <li key={st.id}><b>{st.name}</b><code className="mono">{st.enroll_code.slice(0, 4)} {st.enroll_code.slice(4)}</code></li>)}
+            </ul>
+          </>
+        )}
+        <div className="dialog-foot inner">
+          {text && <button type="button" className="secondary" onClick={async () => {
+            try { await navigator.clipboard.writeText(text); setCopied(true); } catch { setCopied(false); }
+          }}>{copied ? "Copied" : "Copy sign-in details"}</button>}
+          <span className="sp" />
+          <button type="button" className="secondary" onClick={close}>Close</button>
+          <button type="button" className="primary" onClick={() => { router.push(`/admin/orgs/${done.org.id}`); onClose(); }}>Open {done.org.name}</button>
+        </div>
+      </Modal>
+    );
+  }
+
+  const filled = stores.filter((x) => x.name.trim());
   return (
-    <ActionsMenu items={[
-      { label: "Delete franchise", danger: true, onClick: () => {
-        if (confirm(`Delete ${org.name} and ALL of its stores, screens and menus? This cannot be undone.`)) run(() => api("DELETE", `/api/orgs/${org.id}`), () => router.push("/admin"));
-      } },
-    ]} />
+    <Modal open onClose={close} title="Create franchise" width={600}>
+      <form onSubmit={(e) => { e.preventDefault(); run(async () => {
+        const email = f.ownerEmail.trim();
+        const org: CreatedOrg = await api("POST", "/api/orgs", {
+          name: f.name, ownerName: f.ownerName, ownerEmail: email || undefined, ownerPassword: email ? f.ownerPassword : undefined,
+          stores: filled, template: f.template || undefined,
+        });
+        setDone({ org, owner: email ? { email, password: f.ownerPassword } : null });
+      }); }}>
+        <Field label="Brand name"><input value={f.name} onChange={set("name")} required autoFocus placeholder="Mokafé" /></Field>
+
+        <div className="fld-group">
+          <div className="fld-group-title">Owner login <span className="muted">(optional — you can add it later on Team)</span></div>
+          <div className="fld-row even">
+            <Field label="Owner name"><input value={f.ownerName} onChange={set("ownerName")} autoComplete="off" /></Field>
+            <Field label="Owner email"><input type="email" value={f.ownerEmail} onChange={set("ownerEmail")} autoComplete="off" /></Field>
+          </div>
+          {f.ownerEmail.trim() && (
+            <div className="fld-with-btn">
+              <Field label="Temporary password" hint="Made up for you. They choose their own the first time they sign in.">
+                <input type="text" value={f.ownerPassword} onChange={set("ownerPassword")} required minLength={MIN_PASSWORD} autoComplete="off" />
+              </Field>
+              <button type="button" className="secondary" onClick={() => setF({ ...f, ownerPassword: temporaryPassword() })}>New password</button>
+            </div>
+          )}
+        </div>
+
+        <div className="fld-group">
+          <div className="fld-group-title">Stores <span className="muted">(optional — add more any time)</span></div>
+          {stores.map((st, i) => (
+            <div className="new-store" key={i}>
+              <Field label={`Store ${i + 1} name`}><input value={st.name} onChange={(e) => setStore(i, "name", e.target.value)} placeholder={i === 0 ? "Mokafé – Downtown" : ""} /></Field>
+              <Field label="City"><input value={st.city} onChange={(e) => setStore(i, "city", e.target.value)} /></Field>
+              <button type="button" className="icon" aria-label={`Remove store ${i + 1}`} disabled={stores.length === 1 && !st.name && !st.city}
+                onClick={() => setStores(stores.length === 1 ? [{ name: "", city: "" }] : stores.filter((_, j) => j !== i))}>
+                <svg viewBox="0 0 24 24" width="16" height="16" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden><path d="M6 6l12 12M18 6L6 18" /></svg>
+              </button>
+            </div>
+          ))}
+          <button type="button" className="link" onClick={() => setStores([...stores, { name: "", city: "" }])}>+ Add another store</button>
+          <Field label="Menu on their TVs" hint="A franchise menu every store shares: edit it once and every store updates.">
+            <select value={f.template} onChange={set("template")}>
+              <option value="">Set up later</option>
+              {Object.entries(TEMPLATES).map(([k, t]) => <option key={k} value={k}>Start from the {t.label} template</option>)}
+            </select>
+          </Field>
+        </div>
+
+        {error && <div className="err">{error}</div>}
+        <div className="dialog-foot inner">
+          <Footer busy={busy} onCancel={close} busyText="Creating…"
+            submit={filled.length ? `Create with ${filled.length} store${filled.length === 1 ? "" : "s"}` : "Create franchise"} />
+        </div>
+      </form>
+    </Modal>
+  );
+}
+
+/** Rename (franchise owners and admins) and delete (admins) a franchise. */
+export function OrgActions({ org, canDelete }: { org: { id: string; name: string }; canDelete: boolean }) {
+  const { run, router } = useAction();
+  const [rename, setRename] = useState(false);
+  return (
+    <>
+      <ActionsMenu items={[
+        { label: "Rename franchise", onClick: () => setRename(true) },
+        ...(canDelete ? [{ label: "Delete franchise", danger: true, onClick: () => {
+          if (confirm(`Delete ${org.name} and ALL of its stores, screens and menus? This cannot be undone.`)) run(() => api("DELETE", `/api/orgs/${org.id}`), () => router.push("/admin"));
+        } }] : []),
+      ]} />
+      {rename && <EditOrgDialog org={org} onClose={() => setRename(false)} />}
+    </>
+  );
+}
+
+export function EditOrgDialog({ org, onClose }: { org: { id: string; name: string }; onClose: () => void }) {
+  const { busy, error, run } = useAction();
+  const [name, setName] = useState(org.name);
+  return (
+    <Modal open onClose={onClose} title="Rename franchise">
+      <form onSubmit={(e) => { e.preventDefault(); run(() => api("PATCH", `/api/orgs/${org.id}`, { name }), onClose); }}>
+        <Field label="Brand name"><input value={name} onChange={(e) => setName(e.target.value)} required autoFocus /></Field>
+        {error && <div className="err">{error}</div>}
+        <div className="dialog-foot inner"><Footer busy={busy} onCancel={onClose} submit="Save" /></div>
+      </form>
+    </Modal>
   );
 }
 
@@ -124,10 +236,20 @@ type MenuChoice = "existing" | "copy" | "new" | "later";
  * One dialog to add a store: franchise, address, contact, and which menu its screens show.
  * "Save & add another" keeps the dialog open (same franchise) for brands with many locations.
  */
-export function CreateLocationButton({ orgs, label = "Add store", secondary }: { orgs: StoreFormOrg[]; label?: string; secondary?: boolean }) {
-  const { busy, error, run, router, setError } = useAction();
+export function CreateLocationButton({ orgs, orgId, label = "Add store", secondary }: { orgs: StoreFormOrg[]; orgId?: string; label?: string; secondary?: boolean }) {
   const [open, setOpen] = useState(false);
-  const [orgId, setOrgId] = useState(orgs[0]?.id ?? "");
+  if (orgs.length === 0) return null;
+  return (
+    <>
+      <button type="button" className={secondary ? "secondary" : "primary"} onClick={() => setOpen(true)}>{label}</button>
+      {open && <CreateLocationDialog orgs={orgs} orgId={orgId} onClose={() => setOpen(false)} />}
+    </>
+  );
+}
+
+export function CreateLocationDialog({ orgs, orgId: startOrg, onClose }: { orgs: StoreFormOrg[]; orgId?: string; onClose: () => void }) {
+  const { busy, error, run, router, setError } = useAction();
+  const [orgId, setOrgId] = useState(startOrg && orgs.some((o) => o.id === startOrg) ? startOrg : orgs[0]?.id ?? "");
   const [f, setF] = useState<StoreFields>(blankStore());
   const org = orgs.find((o) => o.id === orgId);
   const franchiseMenus = org?.menus ?? [];
@@ -144,7 +266,7 @@ export function CreateLocationButton({ orgs, label = "Add store", secondary }: {
     const o = orgs.find((x) => x.id === id);
     setMenuId(o?.menus[0]?.id ?? ""); setCopyFrom(o?.storeMenus[0]?.id ?? ""); setChoice(firstChoice(o));
   };
-  const close = () => { setOpen(false); setError(""); if (added.length) router.refresh(); setAdded([]); };
+  const close = () => { setError(""); if (added.length) router.refresh(); onClose(); };
   const submit = (another: boolean) => run(async () => {
     const menu = choice === "existing" && menuId ? { menuId }
       : choice === "copy" && copyFrom ? { copyFrom }
@@ -154,14 +276,11 @@ export function CreateLocationButton({ orgs, label = "Add store", secondary }: {
     else router.push(`/admin/locations/${loc.id}`);
   });
 
-  if (orgs.length === 0) return null;
   return (
-    <>
-      <button type="button" className={secondary ? "secondary" : "primary"} onClick={() => setOpen(true)}>{label}</button>
-      <Modal open={open} onClose={close} title="Add store" width={560}>
+    <Modal open onClose={close} title="Add store" width={560}>
         <form onSubmit={(e) => { e.preventDefault(); submit(false); }}>
           {added.length > 0 && <div className="notice ok">Added {added.join(", ")}. Add the next location below.</div>}
-          {orgs.length > 1 && (
+          {orgs.length > 1 && !startOrg && (
             <Field label="Franchise"><select value={orgId} onChange={(e) => pickOrg(e.target.value)}>{orgs.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}</select></Field>
           )}
           <div id="store-name-first" tabIndex={-1} />
@@ -218,46 +337,57 @@ export function CreateLocationButton({ orgs, label = "Add store", secondary }: {
             <button type="submit" className="primary" disabled={busy}>{busy ? "Saving…" : "Add store"}</button>
           </div>
         </form>
-      </Modal>
+    </Modal>
+  );
+}
+
+export interface EditableStore { id: string; name: string; address: string; city: string; state: string; zip: string; phone: string; timezone: string; default_menu_id: string | null }
+
+export function EditLocationButton({ loc, menus, canDelete, redirect, label = "Edit store" }: {
+  loc: EditableStore; menus: { id: string; name: string; location_id: string | null }[]; canDelete: boolean; redirect: string; label?: string;
+}) {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <button type="button" className="secondary" onClick={() => setOpen(true)}>{label}</button>
+      {open && <EditLocationDialog loc={loc} menus={menus} canDelete={canDelete} redirect={redirect} onClose={() => setOpen(false)} />}
     </>
   );
 }
 
-export function EditLocationButton({ loc, menus, canDelete, redirect, label = "Edit store" }: {
-  loc: { id: string; name: string; address: string; city: string; state: string; zip: string; phone: string; timezone: string; default_menu_id: string | null };
-  menus: { id: string; name: string; location_id: string | null }[];
-  canDelete: boolean; redirect: string; label?: string;
+export function EditLocationDialog({ loc, menus, canDelete, redirect, onClose }: {
+  loc: EditableStore; menus: { id: string; name: string; location_id: string | null }[];
+  canDelete: boolean;
+  /** where to go after deleting the store (stays put when it's the page you're on) */
+  redirect: string;
+  onClose: () => void;
 }) {
   const { busy, error, run, router, setError } = useAction();
-  const [open, setOpen] = useState(false);
   const [f, setF] = useState<StoreFields>({ name: loc.name, address: loc.address, city: loc.city, state: loc.state, zip: loc.zip ?? "", phone: loc.phone ?? "", timezone: loc.timezone });
   const [defaultMenuId, setDefaultMenuId] = useState(loc.default_menu_id ?? "");
   const set = (k: keyof StoreFields) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => setF({ ...f, [k]: e.target.value });
-  const close = () => { setOpen(false); setError(""); };
+  const close = () => { setError(""); onClose(); };
   return (
-    <>
-      <button type="button" className="secondary" onClick={() => setOpen(true)}>{label}</button>
-      <Modal open={open} onClose={close} title="Edit store" width={560}>
-        <form onSubmit={(e) => { e.preventDefault(); run(() => api("PATCH", `/api/locations/${loc.id}`, { ...f, defaultMenuId: defaultMenuId || null }), close); }}>
-          <StoreFieldset f={f} set={set} autoFocus />
-          <Field label="Default menu" hint="Shown on every screen that has no menu of its own.">
-            <select value={defaultMenuId} onChange={(e) => setDefaultMenuId(e.target.value)}>
-              <option value="">None</option>
-              {menus.map((m) => <option key={m.id} value={m.id}>{m.name}{m.location_id ? "" : " (franchise-wide)"}</option>)}
-            </select>
-          </Field>
-          {error && <div className="err">{error}</div>}
-          <div className="dialog-foot inner">
-            <Footer busy={busy} onCancel={close} submit="Save" extra={canDelete && (
-              <button type="button" className="link danger" disabled={busy}
-                onClick={() => { if (confirm(`Delete ${loc.name}? Its screens will disconnect.`)) run(() => api("DELETE", `/api/locations/${loc.id}`), () => router.push(redirect)); }}>
-                Delete store
-              </button>
-            )} />
-          </div>
-        </form>
-      </Modal>
-    </>
+    <Modal open onClose={close} title={`Edit ${loc.name}`} width={560}>
+      <form onSubmit={(e) => { e.preventDefault(); run(() => api("PATCH", `/api/locations/${loc.id}`, { ...f, defaultMenuId: defaultMenuId || null }), close); }}>
+        <StoreFieldset f={f} set={set} autoFocus />
+        <Field label="Default menu" hint="Shown on every screen that has no menu of its own.">
+          <select value={defaultMenuId} onChange={(e) => setDefaultMenuId(e.target.value)}>
+            <option value="">None</option>
+            {menus.map((m) => <option key={m.id} value={m.id}>{m.name}{m.location_id ? "" : " (franchise-wide)"}</option>)}
+          </select>
+        </Field>
+        {error && <div className="err">{error}</div>}
+        <div className="dialog-foot inner">
+          <Footer busy={busy} onCancel={close} submit="Save" extra={canDelete && (
+            <button type="button" className="link danger" disabled={busy}
+              onClick={() => { if (confirm(`Delete ${loc.name}? Its screens will disconnect.`)) run(() => api("DELETE", `/api/locations/${loc.id}`), () => { close(); router.push(redirect); }); }}>
+              Delete store
+            </button>
+          )} />
+        </div>
+      </form>
+    </Modal>
   );
 }
 
@@ -503,29 +633,69 @@ export function ConnectTvButton({ locationId, screens, menus, secondary, canInst
 }
 
 export function AddScreenButton({ locationId, menus, secondary }: { locationId: string; menus: { id: string; name: string; location_id: string | null }[]; secondary?: boolean }) {
-  const { busy, error, run, setError } = useAction();
   const [open, setOpen] = useState(false);
-  const [name, setName] = useState("");
-  const [menuId, setMenuId] = useState("");
-  const close = () => { setOpen(false); setError(""); };
   return (
     <>
       <button type="button" className={secondary ? "secondary" : "primary"} onClick={() => setOpen(true)}>Add screen</button>
-      <Modal open={open} onClose={close} title="Add screen">
-        <form onSubmit={(e) => { e.preventDefault(); run(() => api("POST", `/api/locations/${locationId}/screens`, { name, menuId: menuId || undefined }), () => { setName(""); setMenuId(""); close(); }); }}>
-          <p className="dialog-lead">A screen is one TV. When the TV enters the store code it picks its screen from this list.</p>
-          <Field label="Screen name"><input value={name} onChange={(e) => setName(e.target.value)} required autoFocus placeholder="TV 2 – Food" /></Field>
-          <Field label="Shows">
-            <select value={menuId} onChange={(e) => setMenuId(e.target.value)}>
-              <option value="">Store default menu</option>
-              {menus.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
-            </select>
-          </Field>
-          {error && <div className="err">{error}</div>}
-          <div className="dialog-foot inner"><Footer busy={busy} onCancel={close} submit="Add screen" /></div>
-        </form>
-      </Modal>
+      {open && <AddScreenDialog locationId={locationId} menus={menus} onClose={() => setOpen(false)} />}
     </>
+  );
+}
+
+export function AddScreenDialog({ locationId, storeName, menus, onClose }: { locationId: string; storeName?: string; menus: { id: string; name: string }[]; onClose: () => void }) {
+  const { busy, error, run, setError } = useAction();
+  const [name, setName] = useState("");
+  const [menuId, setMenuId] = useState("");
+  const close = () => { setError(""); onClose(); };
+  return (
+    <Modal open onClose={close} title={storeName ? `Add screen to ${storeName}` : "Add screen"}>
+      <form onSubmit={(e) => { e.preventDefault(); run(() => api("POST", `/api/locations/${locationId}/screens`, { name, menuId: menuId || undefined }), close); }}>
+        <p className="dialog-lead">A screen is one TV. When the TV enters the store code it picks its screen from this list.</p>
+        <Field label="Screen name"><input value={name} onChange={(e) => setName(e.target.value)} required autoFocus placeholder="TV 2 – Food" /></Field>
+        <Field label="Shows">
+          <select value={menuId} onChange={(e) => setMenuId(e.target.value)}>
+            <option value="">Store default menu</option>
+            {menus.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
+          </select>
+        </Field>
+        {error && <div className="err">{error}</div>}
+        <div className="dialog-foot inner"><Footer busy={busy} onCancel={close} submit="Add screen" /></div>
+      </form>
+    </Modal>
+  );
+}
+
+/** Rename a screen, change what it shows, or delete it, from anywhere (the Stores tree). */
+export function EditScreenDialog({ screen, menus, onClose }: {
+  screen: { id: string; name: string; menu_id: string | null; claimed: boolean };
+  menus: { id: string; name: string }[];
+  onClose: () => void;
+}) {
+  const { busy, error, run, setError } = useAction();
+  const [name, setName] = useState(screen.name);
+  const [menuId, setMenuId] = useState(screen.menu_id ?? "");
+  const close = () => { setError(""); onClose(); };
+  return (
+    <Modal open onClose={close} title={`Edit ${screen.name}`}>
+      <form onSubmit={(e) => { e.preventDefault(); run(() => api("PATCH", `/api/screens/${screen.id}`, { name: name.trim(), menuId: menuId || null }), close); }}>
+        <Field label="Screen name"><input value={name} onChange={(e) => setName(e.target.value)} required maxLength={100} autoFocus /></Field>
+        <Field label="Shows" hint={screen.claimed ? "The TV changes within 10 seconds." : undefined}>
+          <select value={menuId} onChange={(e) => setMenuId(e.target.value)}>
+            <option value="">Store default menu</option>
+            {menus.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
+          </select>
+        </Field>
+        {error && <div className="err">{error}</div>}
+        <div className="dialog-foot inner">
+          <Footer busy={busy} onCancel={close} submit="Save" extra={
+            <button type="button" className="link danger" disabled={busy}
+              onClick={() => { if (confirm(`Delete "${screen.name}"?${screen.claimed ? " Its TV will return to the code-entry screen." : ""}`)) run(() => api("DELETE", `/api/screens/${screen.id}`), close); }}>
+              Delete screen
+            </button>
+          } />
+        </div>
+      </form>
+    </Modal>
   );
 }
 

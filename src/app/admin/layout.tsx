@@ -9,11 +9,10 @@ export default async function AdminLayout({ children }: { children: React.ReactN
   const u = await requireUser();
   const roleLabel = { platform_admin: "Platform admin", org_owner: "Franchise owner", location_manager: "Store manager" }[u.role];
   const items: NavItem[] = [{ href: "/admin", label: "Home", icon: "home" }];
+  // AI keys live with the franchise (its AI assistant tab) and each store (its AI tab), not in the sidebar
   if (u.role === "location_manager") items.push({ href: `/admin/locations/${u.location_id}`, label: "My store", icon: "store" });
-  else items.push({ href: "/admin/locations", label: "Stores", icon: "store" });
-  items.push(u.role === "location_manager"
-    ? { href: `/admin/locations/${u.location_id}/ai`, label: "AI assistant", icon: "spark" }
-    : { href: "/admin/ai", label: "AI assistant", icon: "spark" });
+  else if (u.role === "org_owner") items.push({ href: `/admin/orgs/${u.org_id}`, label: "My franchise", icon: "franchise", also: ["/admin/locations"] });
+  else items.push({ href: "/admin/locations", label: "Stores", icon: "store", also: ["/admin/orgs"] });
   if (u.role !== "location_manager") items.push({ href: "/admin/team", label: "Team", icon: "team" });
   const who = u.name || u.email;
   const online = cloudUrl();

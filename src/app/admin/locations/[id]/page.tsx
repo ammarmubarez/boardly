@@ -34,7 +34,7 @@ export default async function LocationPage({ params }: { params: Promise<{ id: s
     <CreateMenuButton orgId={loc.org_id} orgName={org.name} locations={[{ id: loc.id, name: loc.name }]} defaultLocationId={loc.id}
       lockedLocationId={canManage ? undefined : loc.id} from={here} secondary={secondary} />
   );
-  const redirectTo = u.role === "platform_admin" ? `/admin/orgs/${loc.org_id}` : "/admin/locations";
+  const redirectTo = `/admin/orgs/${loc.org_id}`;
   const canInstall = localToolsEnabled() && (u.role === "platform_admin" || u.role === "org_owner");
   const connectTv = (secondary?: boolean) => (
     <ConnectTvButton locationId={loc.id} menus={menus} secondary={secondary} canInstall={canInstall}
@@ -58,7 +58,7 @@ export default async function LocationPage({ params }: { params: Promise<{ id: s
       <PageHead
         crumb={<>
           {u.role === "platform_admin" && <><Link href="/admin">Home</Link><i>/</i><Link href={`/admin/orgs/${loc.org_id}`}>{org.name}</Link><i>/</i></>}
-          {u.role === "org_owner" && <><Link href="/admin/locations">Stores</Link><i>/</i></>}
+          {u.role === "org_owner" && <><Link href={`/admin/orgs/${loc.org_id}`}>{org.name}</Link><i>/</i></>}
           <span>{loc.name}</span>
         </>}
         title={loc.name}

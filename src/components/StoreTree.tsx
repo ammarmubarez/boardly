@@ -2,24 +2,35 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
-import type { LocationRow, ScreenTreeRow } from "@/lib/queries";
+import type { LocationRow, ScreenTreeRow, StoreFormOrg, TreeMenu } from "@/lib/queries";
 import { Empty } from "./page";
+import { Kebab } from "./ui";
+import { AddScreenDialog, CreateLocationDialog, EditLocationDialog, EditOrgDialog, EditScreenDialog } from "./forms";
+import { AiDialog } from "./AiDialog";
 
 const OPEN_KEY = "boardly.storeTree.closed";
 
 /**
  * Stores as a tree: franchise → store → screen, in one table (like Square's "Category / Item / Variation" reports).
- * Every level folds; what's folded is remembered in this browser.
+ * Every level folds; what's folded is remembered in this browser. Every row has a ··· menu to edit it in place:
+ * add a store to a franchise, edit a store's details, add or edit its screens, set up its AI assistant.
  */
-export function StoreTree({ orgs, stores, screens, showOrg, emptyAction }: {
+export function StoreTree({ orgs, stores, screens, showOrg, emptyAction, menus = [], formOrgs = [] }: {
   orgs: { id: string; name: string }[];
   stores: LocationRow[];
   screens: ScreenTreeRow[];
   /** more than one franchise to show: add the franchise level */
   showOrg: boolean;
   emptyAction?: ReactNode;
+  /** every menu of these franchises, for the edit dialogs */
+  menus?: TreeMenu[];
+  /** franchises stores can be added to (with their menus), for "Add store" */
+  formOrgs?: StoreFormOrg[];
 }) {
   const router = useRouter();
+  const [dialog, setDialog] = useState<Dialog | null>(null);
+  const closeDialog = () => setDialog(null);
+  const menusAt = (l: { id: string; org_id: string }) => menus.filter((m) => m.org_id === l.org_id && (!m.location_id || m.location_id === l.id));
   const [term, setTerm] = useState("");
   const [closed, setClosed] = useState<Set<string>>(new Set());
   useEffect(() => {
@@ -104,12 +115,19 @@ export function StoreTree({ orgs, stores, screens, showOrg, emptyAction }: {
                   <td><StorePill l={l} /></td>
                   <td>{l.menu_name ?? <span className="muted">—</span>}</td>
                   <td><code className="mono">{l.enroll_code.slice(0, 4)} {l.enroll_code.slice(4)}</code></td>
-                  <td className="right"><Link className="btn secondary sm" href={href}>Screens &amp; menus</Link></td>
+                  <td className="right">
+                    <Kebab label={`${l.name} actions`} items={[
+                      { label: "Edit store details", onClick: () => setDialog({ k: "editStore", store: l }) },
+                      { label: "Add screen", onClick: () => setDialog({ k: "addScreen", store: l }) },
+                      { label: "AI assistant", onClick: () => setDialog({ k: "ai", orgId: l.org_id, storeId: l.id, name: l.name }) },
+                      { label: "Open store page", onClick: () => router.push(href) },
+                    ]} />
+                  </td>
                 </tr>,
               ];
               if (isOpen(l.id)) {
                 for (const s of tvs) rows.push(
-                  <tr key={s.id} className="clickable t-screen" onClick={open(href)}>
+                  <tr key={s.id} className="clickable t-screen" onClick={(e) => { if (!(e.target as HTMLElement).closest("a,button")) setDialog({ k: "editScreen", screen: s, store: l }); }}>
                     <td>
                       <span className="t-name" style={{ paddingLeft: (lvl + 2) * 28 }}>
                         <span className="t-chev-space" aria-hidden />
@@ -120,7 +138,12 @@ export function StoreTree({ orgs, stores, screens, showOrg, emptyAction }: {
                     <td><ScreenStatus s={s} /></td>
                     <td>{s.menu_name ?? <span className="muted">{l.menu_name ? `${l.menu_name} (store default)` : "—"}</span>}</td>
                     <td />
-                    <td />
+                    <td className="right">
+                      <Kebab label={`${s.name} actions`} items={[
+                        { label: "Edit screen", onClick: () => setDialog({ k: "editScreen", screen: s, store: l }) },
+                        { label: "Open store page", onClick: () => router.push(href) },
+                      ]} />
+                    </td>
                   </tr>,
                 );
               }
@@ -142,7 +165,14 @@ export function StoreTree({ orgs, stores, screens, showOrg, emptyAction }: {
                 <td>{sc > 0 ? <span className={`pill ${on === sc ? "on" : on === 0 ? "off" : "wait"}`}>{on}/{sc} online</span> : <span className="muted">None</span>}</td>
                 <td />
                 <td />
-                <td />
+                <td className="right">
+                  <Kebab label={`${org.name} actions`} items={[
+                    ...(formOrgs.some((o) => o.id === org.id) ? [{ label: "Add store", onClick: () => setDialog({ k: "addStore", orgId: org.id }) }] : []),
+                    { label: "Rename franchise", onClick: () => setDialog({ k: "editOrg", org }) },
+                    { label: "AI assistant", onClick: () => router.push(`/admin/orgs/${org.id}/ai`) },
+                    { label: "Open franchise page", onClick: () => router.push(`/admin/orgs/${org.id}`) },
+                  ]} />
+                </td>
               </tr>,
               ...(isOpen(org.id) ? storeRows : []),
             ];
@@ -150,9 +180,26 @@ export function StoreTree({ orgs, stores, screens, showOrg, emptyAction }: {
           {tree.length === 0 && <tr><td colSpan={5} className="muted center">Nothing matches “{term}”.</td></tr>}
         </tbody>
       </table>
+      {/* dialogs live outside the table so clicks in them don't reach the rows */}
+      {dialog?.k === "addStore" && <CreateLocationDialog orgs={formOrgs} orgId={dialog.orgId} onClose={closeDialog} />}
+      {dialog?.k === "editOrg" && <EditOrgDialog org={dialog.org} onClose={closeDialog} />}
+      {dialog?.k === "editStore" && (
+        <EditLocationDialog loc={dialog.store} menus={menusAt(dialog.store)} canDelete redirect={typeof window === "undefined" ? "/admin/locations" : window.location.pathname} onClose={closeDialog} />
+      )}
+      {dialog?.k === "addScreen" && <AddScreenDialog locationId={dialog.store.id} storeName={dialog.store.name} menus={menusAt(dialog.store)} onClose={closeDialog} />}
+      {dialog?.k === "editScreen" && <EditScreenDialog screen={dialog.screen} menus={menusAt(dialog.store)} onClose={closeDialog} />}
+      {dialog?.k === "ai" && <AiDialog orgId={dialog.orgId} storeId={dialog.storeId} name={dialog.name} onClose={closeDialog} />}
     </>
   );
 }
+
+type Dialog =
+  | { k: "addStore"; orgId: string }
+  | { k: "editOrg"; org: { id: string; name: string } }
+  | { k: "editStore"; store: LocationRow }
+  | { k: "addScreen"; store: LocationRow }
+  | { k: "editScreen"; screen: ScreenTreeRow; store: LocationRow }
+  | { k: "ai"; orgId: string; storeId?: string; name: string };
 
 function Chevron({ open, onClick, label, empty }: { open: boolean; onClick: () => void; label: string; empty?: boolean }) {
   if (empty) return <span className="t-chev-space" aria-hidden />;

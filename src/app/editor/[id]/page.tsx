@@ -18,19 +18,19 @@ export default async function EditorPage({ params, searchParams }: { params: Pro
   const loc = menu.location_id ? await q1<{ name: string }>("select name from locations where id = $1", [menu.location_id]) : null;
 
   // Back goes to the store / franchise page the editor was opened from; otherwise the menu's own store or franchise.
-  let back = { href: "/admin/locations", label: "Stores" };
+  let back = { href: `/admin/orgs/${menu.org_id}`, label: "Franchise" };
   const fromStore = from?.match(/^\/admin\/locations\/([0-9a-f-]{36})$/)?.[1];
   const fromOrg = from?.match(/^\/admin\/orgs\/([0-9a-f-]{36})$/)?.[1];
   if (fromStore) {
     const l = await q1<{ name: string }>("select name from locations where id = $1 and org_id = $2", [fromStore, menu.org_id]);
     if (l) back = { href: from!, label: l.name };
-  } else if (fromOrg && u.role === "platform_admin" && fromOrg === menu.org_id) {
+  } else if (fromOrg && u.role !== "location_manager" && fromOrg === menu.org_id) {
     back = { href: from!, label: org?.name ?? "Franchise" };
   } else if (u.role === "location_manager") {
     back = { href: `/admin/locations/${u.location_id}`, label: "My store" };
   } else if (menu.location_id && loc) {
     back = { href: `/admin/locations/${menu.location_id}`, label: loc.name };
-  } else if (u.role === "platform_admin") {
+  } else {
     back = { href: `/admin/orgs/${menu.org_id}`, label: org?.name ?? "Franchise" };
   }
 
@@ -43,7 +43,7 @@ export default async function EditorPage({ params, searchParams }: { params: Pro
       back={back}
       ai={ai ? PROVIDER_NAME[ai.provider] : null}
       aiSetup={{
-        href: canManageAi(u, menu.org_id) ? (menu.location_id ? `/admin/locations/${menu.location_id}/ai` : `/admin/ai?org=${menu.org_id}`) : null,
+        href: canManageAi(u, menu.org_id) ? (menu.location_id ? `/admin/locations/${menu.location_id}/ai` : `/admin/orgs/${menu.org_id}/ai`) : null,
         scope: loc ? loc.name : org?.name ?? "this franchise",
         store: !!loc,
       }}

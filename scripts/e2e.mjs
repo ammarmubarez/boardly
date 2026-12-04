@@ -149,6 +149,31 @@ check("removed login is signed out and can't sign in", (await tmpC.req("PATCH", 
 await owner.req("POST", "/api/account/password", { current: "password123", next: "owner-pass-12" });
 check("Team page opens for the owner", (await page(owner, "/admin/team")).status === 200);
 
+// --- the franchise page belongs to the franchise: its owner opens it (with its AI tab), nobody else's owner does ---
+check("owner opens their franchise page", (await page(owner, `/admin/orgs/${org.id}`)).status === 200);
+check("owner opens their franchise's AI tab", (await page(owner, `/admin/orgs/${org.id}/ai`)).status === 200);
+check("owner can't open another franchise's page", (await page(owner, `/admin/orgs/${otherOrg.id}`)).status === 404);
+check("owner's Stores page goes to their franchise", (await page(owner, "/admin/locations")).to.endsWith(`/admin/orgs/${org.id}`));
+check("old AI page goes to the franchise's AI tab", (await page(owner, "/admin/ai")).to.endsWith(`/admin/orgs/${org.id}/ai`));
+check("store manager can't open the franchise page", (await page(mgr, `/admin/orgs/${org.id}`)).status === 404);
+check("owner renames their franchise", (await owner.req("PATCH", `/api/orgs/${org.id}`, { name: `Test Pizza Co ${suffix}` })).data?.name === `Test Pizza Co ${suffix}`);
+check("owner can't rename another franchise", (await owner.req("PATCH", `/api/orgs/${otherOrg.id}`, { name: "hax" })).status === 404);
+check("store manager can't rename the franchise", (await mgr.req("PATCH", `/api/orgs/${org.id}`, { name: "hax" })).status === 403);
+
+// --- a franchise in one step: owner login, first stores and a shared menu ---
+const quick = await admin.req("POST", "/api/orgs", {
+  name: `Quick Cafe ${suffix}`, ownerEmail: `quick-${suffix}@test.dev`, ownerPassword: "abcd-efgh-jkmn", template: "cafe",
+  stores: [{ name: "North", city: "Dallas" }, { name: "  " }, { name: "South" }],
+});
+check("create franchise with its first stores", quick.status === 201 && quick.data.stores?.length === 2 && quick.data.stores.every((x) => /^\d{8}$/.test(x.enroll_code)), JSON.stringify(quick.data));
+const quickStores = (await admin.req("GET", `/api/locations?orgId=${quick.data.id}`)).data;
+check("first stores show the franchise menu", !!quick.data.menuId && quickStores.length === 2 && quickStores.every((x) => x.default_menu_id === quick.data.menuId));
+const quickOwner = new Client();
+check("the new owner signs in with the temporary password", (await quickOwner.login({ email: `quick-${suffix}@test.dev`, password: "abcd-efgh-jkmn" })).status === 200);
+const taken = await admin.req("POST", "/api/orgs", { name: `Dup ${suffix}`, ownerEmail: `quick-${suffix}@test.dev`, ownerPassword: "abcd-efgh-jkmn", stores: [{ name: "X" }] });
+check("a taken owner email creates nothing", taken.status === 409 && !(await admin.req("GET", "/api/orgs")).data.some((o) => o.name === `Dup ${suffix}`));
+check("deleting the quick franchise", (await admin.req("DELETE", `/api/orgs/${quick.data.id}`)).status === 200);
+
 // --- assets ---
 // --- prices: one place for every store's prices ---
 const LATTE = "hot|latte|hot 12 oz"; // category|item|size of the price table saved above

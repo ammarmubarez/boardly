@@ -1,0 +1,16 @@
+import Link from "next/link";
+
+/** Overview | AI assistant tabs under a franchise's page head. */
+export function FranchiseTabs({ id, on }: { id: string; on: "overview" | "ai" }) {
+  const tabs = [
+    { key: "overview", label: "Stores & TVs", href: `/admin/orgs/${id}` },
+    { key: "ai", label: "AI assistant", href: `/admin/orgs/${id}/ai` },
+  ];
+  return (
+    <nav className="tabs" aria-label="Franchise">
+      {tabs.map((t) => (
+        <Link key={t.key} href={t.href} className={`tab${t.key === on ? " on" : ""}`} aria-current={t.key === on ? "page" : undefined}>{t.label}</Link>
+      ))}
+    </nav>
+  );
+}

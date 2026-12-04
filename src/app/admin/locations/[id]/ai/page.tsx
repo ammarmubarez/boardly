@@ -31,7 +31,7 @@ export default async function StoreAiPage({ params }: { params: Promise<{ id: st
       <PageHead
         crumb={<>
           {u.role === "platform_admin" && <><Link href="/admin">Home</Link><i>/</i><Link href={`/admin/orgs/${loc.org_id}`}>{org.name}</Link><i>/</i></>}
-          {u.role === "org_owner" && <><Link href="/admin/locations">Stores</Link><i>/</i></>}
+          {u.role === "org_owner" && <><Link href={`/admin/orgs/${loc.org_id}`}>{org.name}</Link><i>/</i></>}
           <Link href={`/admin/locations/${loc.id}`}>{loc.name}</Link><i>/</i><span>AI</span>
         </>}
         title={loc.name}
