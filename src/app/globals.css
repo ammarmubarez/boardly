@@ -335,6 +335,10 @@ ul.list li:last-child { border-bottom: 0; }
 .pb-foot em { font-style: normal; color: #4ade80; font-weight: 600; }
 
 /* ---------- TV player ---------- */
+/* TV offline for a minute: a small note in the corner (the menu keeps showing) */
+.offline-note { position: fixed; right: 1.2vw; bottom: 1.2vw; z-index: 50; display: flex; align-items: center; gap: .5vw; padding: .35vw .8vw;
+  border-radius: 999px; background: #000000a6; color: #ffffffd9; font: 500 max(11px, .75vw)/1.3 var(--font); pointer-events: none; }
+.offline-note i { width: .55vw; height: .55vw; min-width: 7px; min-height: 7px; border-radius: 50%; background: #f5a524; }
 .player-bg { position: fixed; inset: 0; background: #0e0e0f; color: #fff; font-family: var(--font); }
 .player-bg.center { display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; padding: 20px; }
 .player-bg .kicker { font-size: 20px; letter-spacing: .3em; color: #ffffff80; margin-bottom: 14px; font-weight: 600; }

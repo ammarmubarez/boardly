@@ -173,6 +173,14 @@ Updates: every push to this repository's branch makes Render build and restart t
 A small Kotlin kiosk that loads `/player` in a full-screen WebView, keeps the screen awake, retries every 10 s when the
 network drops (showing the last menu it had meanwhile), reloads every 6 h, and relaunches after a power cut.
 
+**When the internet or Boardly is down.** A TV that loses its connection keeps showing its menu. A TV that is
+*switched on* while the store's internet (or Boardly) is down also shows its last menu: the player page keeps a copy of
+itself, its code, its fonts and every picture and video of the current menu on the TV (a service worker,
+`public/player-sw.js`). After a minute offline a small "Offline · showing the saved menu" note appears in the corner; it
+goes away by itself when the connection is back, and changes made meanwhile arrive within 10 seconds. This is part of
+the player page, so TVs get it without an app update. It needs the online (https) Boardly; a laptop on the store's
+Wi-Fi (plain http) can't use it.
+
 **Boardly Helper: set up TVs from the dashboard (best for several TVs).** A website can't reach the TVs on a
 store's Wi-Fi, so a small Windows program does it: *Boardly Helper* (`helper/boardly-helper.cjs`, built into
 `Boardly Helper.exe` by `helper/build.mjs` after `next build`, downloadable at `/helper`).

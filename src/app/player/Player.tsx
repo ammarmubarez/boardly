@@ -15,6 +15,10 @@ const POLL_MS = 10_000;
 const IDENTIFIED_KEY = "boardly.identified";
 const IDENTIFY_MS = 5_000;
 const RELOADED_KEY = "boardly.reloadedAt";
+/** a check-in that hangs (Wi-Fi up, internet down) counts as offline after this */
+const FETCH_TIMEOUT_MS = 8_000;
+/** the small "offline" note only shows after this long, so a short blip never shows anything */
+export const OFFLINE_NOTE_MS = 60_000;
 
 interface Config { screenName: string; locationName: string; etag: string; design: Design | null }
 
@@ -22,6 +26,27 @@ type State =
   | { kind: "loading" }
   | { kind: "enroll" }
   | { kind: "running"; config: Config; offline: boolean };
+
+/**
+ * Offline fallback: a service worker keeps this page, its code, fonts and the menu's pictures on the TV, so a TV that
+ * starts while the internet or Boardly is down still shows its last menu (public/player-sw.js). Browsers only allow
+ * it on https and localhost, and it is off in development (code there changes without new file names).
+ */
+function registerOffline() {
+  if (process.env.NODE_ENV !== "production" || !("serviceWorker" in navigator)) return;
+  navigator.serviceWorker.register("/player-sw.js", { scope: "/player" }).catch(() => {});
+}
+/** Ask the service worker to keep the pictures and videos this menu shows (all slides, not only those shown so far). */
+function keepAssets(design: Design | null) {
+  try {
+    if (process.env.NODE_ENV !== "production" || !("serviceWorker" in navigator)) return;
+    // pictures are kept as assetId (elements), {{asset:ID}} (custom boards) or a full /api/assets/ID address
+    const ids = [...JSON.stringify(design ?? {}).matchAll(/(?:assetId\\?":\\?"|asset:|\/api\/assets\/)([0-9a-f]{8}-[0-9a-f-]{27})/g)].map((m) => m[1]);
+    const urls = [...new Set(ids)].map((id) => `/api/assets/${id}`);
+    const send = (sw: ServiceWorker | null | undefined) => sw?.postMessage({ type: "keep-assets", urls });
+    navigator.serviceWorker.ready.then((r) => send(r.active)).catch(() => {});
+  } catch {}
+}
 
 /** Storage the Boardly TV app provides (Android). It outlives the server's address changing, which localStorage doesn't. */
 type NativeStore = { get(k: string): string | null; set(k: string, v: string): void; remove(k: string): void; setServer?(url: string): void };
@@ -106,9 +131,11 @@ export default function Player() {
     if (!token) return setState({ kind: "enroll" });
     try {
       const sent = Date.now();
+      const abort = new AbortController();
+      const timer = setTimeout(() => abort.abort(), FETCH_TIMEOUT_MS);
       const res = await fetch(`/api/device/config?etag=${encodeURIComponent(etag.current)}`, {
-        headers: { authorization: `Bearer ${token}` }, cache: "no-store",
-      });
+        headers: { authorization: `Bearer ${token}` }, cache: "no-store", signal: abort.signal,
+      }).finally(() => clearTimeout(timer));
       const received = Date.now();
       if (res.status === 401) {
         // screen was removed or unpaired in the dashboard -> forget this device
@@ -129,6 +156,7 @@ export default function Player() {
       } else {
         cached.current = { screenName: data.screenName, locationName: data.locationName, etag: data.etag, design: data.design };
         ls.set(CACHE_KEY, JSON.stringify(cached.current));
+        keepAssets(data.design);
       }
       etag.current = data.etag;
       // "Identify" pressed in the dashboard: a small banner with this TV's name, once per click
@@ -143,13 +171,19 @@ export default function Player() {
       });
     } catch {
       // network down: keep showing the last known menu
-      if (cached.current) setState({ kind: "running", config: cached.current, offline: true });
+      if (cached.current) setState((prev) => (prev.kind === "running" && prev.offline ? prev : { kind: "running", config: cached.current!, offline: true }));
     }
   }, []);
 
   useEffect(() => {
     const raw = ls.get(CACHE_KEY);
     if (raw) { try { cached.current = JSON.parse(raw); etag.current = cached.current?.etag ?? ""; } catch {} }
+    // a TV that was showing a menu shows it straight away, before (or without) reaching Boardly
+    if (cached.current && ls.get(TOKEN_KEY)) {
+      setState({ kind: "running", config: cached.current, offline: false });
+      keepAssets(cached.current.design);
+    }
+    registerOffline();
     poll();
     const t = setInterval(poll, POLL_MS);
     return () => clearInterval(t);
@@ -165,7 +199,7 @@ export default function Player() {
   if (state.kind === "loading") return <div className="player-bg" />;
   if (state.kind === "enroll") return <EnrollScreen onDone={() => { etag.current = ""; cached.current = null; poll(); }} />;
 
-  const { config } = state;
+  const { config, offline } = state;
   const hasMenu = config.design && config.design.slides.length > 0;
   return (
     <>
@@ -176,8 +210,19 @@ export default function Player() {
         </TvStage>
       )}
       {banner && <div key={banner.id} className="identify" role="status">{banner.name}</div>}
+      {offline && <OfflineNote />}
     </>
   );
+}
+
+/** A small, quiet note in the corner once the TV has been offline for a minute: staff can see why prices aren't updating. */
+function OfflineNote() {
+  const [show, setShow] = useState(false);
+  useEffect(() => {
+    const t = setTimeout(() => setShow(true), OFFLINE_NOTE_MS);
+    return () => clearTimeout(t);
+  }, []);
+  return show ? <div className="offline-note" role="status"><i aria-hidden />Offline · showing the saved menu</div> : null;
 }
 
 interface Choice { id: string; name: string }
