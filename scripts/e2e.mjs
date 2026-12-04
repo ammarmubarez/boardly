@@ -258,4 +258,10 @@ check("a replacement TV can take the freed screen", again.data.choose?.some((c) 
 const swap = await new Client().req("POST", "/api/device/enroll", { code: multi.enroll_code, screenId: tv1.id });
 check("replacement keeps the screen's menu", swap.status === 201 && (await new Client().req("GET", "/api/device/config", null, { authorization: `Bearer ${swap.data.token}` })).data.design?.slides?.length >= 1);
 
+// a TV installs the app without signing in (Downloader → <site>/tv)
+const apk = await fetch(BASE + "/tv");
+const apkBytes = new Uint8Array(await apk.arrayBuffer());
+check("TV app downloads without signing in", apk.status === 200 && apk.headers.get("content-type") === "application/vnd.android.package-archive"
+  && apkBytes[0] === 0x50 && apkBytes[1] === 0x4b && apkBytes.length > 100_000);
+
 console.log(`\n${passed} checks passed${process.exitCode ? ", with FAILURES" : ""}`);

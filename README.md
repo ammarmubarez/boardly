@@ -163,7 +163,7 @@ TVs that are switched on keep it awake. For a server that never sleeps, change t
 
 From then on the laptop isn't needed at the store: change menus on the online Boardly from anywhere and the TVs pick
 it up within 10 seconds. With `BOARDLY_CLOUD_URL` set, the laptop's own dashboard shows a reminder to use the online one.
-Installing the app on a new TV still happens at the store (see below), and it then loads the online Boardly.
+New TVs need no laptop: they install the app from the online Boardly with the free Downloader app (see below).
 
 Updates: every push to this repository's branch makes Render build and restart the online Boardly by itself.
 
@@ -172,7 +172,20 @@ Updates: every push to this repository's branch makes Render build and restart t
 A small Kotlin kiosk that loads `/player` in a full-screen WebView, keeps the screen awake, retries every 10 s when the
 network drops (showing the last menu it had meanwhile), reloads every 6 h, and relaunches after a power cut.
 
-**Install from the dashboard (easiest).** When Boardly runs on your own computer (`npm run dev`), the store page's
+**Install on the TV, no computer (easiest).** The online Boardly hands out the app at `/tv`. On the TV:
+
+1. Install **Downloader** (by AFTVnews) from the Google Play Store (Fire TV: Appstore).
+2. In Downloader type `boardly-4468.onrender.com/tv` and choose **Go**; allow Downloader to install apps if asked;
+   **Install**, then **Open**. (Play Protect may warn about an app from outside the store: *Install anyway*.)
+3. The app opens the online Boardly and shows a 6-character code; type it in **Connect a TV** on the store page.
+4. On Android 10+ (Google TV / onn) the app asks once for *Display over other apps*, which lets it reopen by itself
+   after a power cut: choose **Open setting** and turn it on. Missed it? Press Back three times → *Power-cut setting*.
+
+The **Connect a TV** dialog shows these steps with the right address (*Install it on the TV*). The app is built pointed at
+the online Boardly (`PLAYER_URL` in `android/gradle.properties`); if Boardly moves to its own domain, set
+`BOARDLY_CLOUD_URL` on the old server and installed TVs follow, then rebuild the app with the new address.
+
+**Install from a computer.** When Boardly runs on your own computer (`npm run dev`), the store page's
 **Connect a TV** dialog has *Install it from this computer*: type the TV's IP address and Boardly runs adb for you
 (connects, installs the APK below, lets it start after a power cut, and opens it pointed at this computer), then you type
 the code the TV shows. It finds adb on PATH, from winget, or in the Android SDK, and otherwise downloads Google's

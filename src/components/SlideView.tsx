@@ -115,26 +115,32 @@ export const assetUrl = (id: string) => `/api/assets/${id}`;
  * `sweep` seconds, then waits `pause` seconds. CSS keyframe percentages can't come from variables, so each
  * sweep/pause ratio gets its own small @keyframes rule, returned as `css` to render next to the element.
  */
-function shineAnim(sh: Shine, base: string | undefined, startedAt: number): { style: CSSProperties; css: string } {
+function shineAnim(sh: Shine, base: string | undefined, startedAt: number | null): { style: CSSProperties; css: string } {
   const { sweep, pause } = shineTiming(sh);
   const total = sweep + pause;
   // Every shine runs on the wall clock, not from when it appeared: all shines on a board, and every TV in the
   // store (their clocks are set over the internet), sweep at the same moment. A negative delay jumps the
   // animation forward to where the clock says it should be.
-  const delay = -(startedAt % Math.round(total * 1000));
+  const delay = -((startedAt ?? 0) % Math.round(total * 1000));
   const at = Math.round((sweep / total) * 1000) / 10;
   // background-position where the band is just off the left / right edge (text has a narrower band than images)
   const [from, to] = base === undefined ? [96, 4] : [86, 14];
   const name = `bd-sh-${base === undefined ? "i" : "t"}-${String(at).replace(".", "_")}`;
   return {
-    style: { "--shine": sh.color, "--shine-base": base, animation: `${name} ${total}s linear ${delay}ms infinite` } as CSSProperties,
+    // before the page is live (server render) the band waits off the edge: the clock is only read in the browser
+    style: { "--shine": sh.color, "--shine-base": base,
+      ...(startedAt === null ? { animation: "none", backgroundPosition: `${from}% 50%` } : { animation: `${name} ${total}s linear ${delay}ms infinite` }) } as unknown as CSSProperties,
     css: `@keyframes ${name}{0%{background-position:${from}% 50%}${at}%,100%{background-position:${to}% 50%}}`,
   };
 }
 
-/** The time this element appeared: its CSS animation starts then, so the clock offset is taken from it once. */
+/**
+ * The time this element's animation starts: read once, in the browser, right as the animation is applied. Server-rendered
+ * pages (dashboard previews) start without it, so the server's clock never fixes a shine's position.
+ */
 function useStartedAt() {
-  const [t] = useState(() => serverNow());
+  const [t, setT] = useState<number | null>(null);
+  useEffect(() => setT(serverNow()), []);
   return t;
 }
 

@@ -3,7 +3,8 @@ plugins {
     id("org.jetbrains.kotlin.android")
 }
 
-// Point the app at your deployment:  ./gradlew assembleRelease -PPLAYER_URL=https://menus.yourcompany.com/player
+// Where the app goes first: PLAYER_URL in gradle.properties (the online Boardly), or per build:
+//   gradle assembleRelease -PPLAYER_URL=https://menus.yourcompany.com/player
 val playerUrl: String = (project.findProperty("PLAYER_URL") as String?) ?: "https://CHANGE-ME.example.com/player"
 
 android {
@@ -16,8 +17,8 @@ android {
         // Fire TV Stick 4K / 4K Max / Lite (2020+), Fire TV Cube 2nd gen+, onn 4K / onn 4K Pro all qualify.
         minSdk = 28
         targetSdk = 34
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = 2
+        versionName = "0.2.0"
         buildConfigField("String", "PLAYER_URL", "\"$playerUrl\"")
     }
 

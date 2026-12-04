@@ -374,12 +374,14 @@ export function ConnectTvButton({ locationId, screens, menus, secondary, canInst
   const [name, setName] = useState("");
   const [menuId, setMenuId] = useState("");
   const [done, setDone] = useState("");
-  const [mode, setMode] = useState<"code" | "install">("code");
+  const [mode, setMode] = useState<"code" | "install" | "app">("code");
+  // this site's address, for typing into Downloader on the TV
+  const [host, setHost] = useState("");
   const [tvIp, setTvIp] = useState("");
   const [installed, setInstalled] = useState("");
   // the TV was pointed at the online Boardly: its code is typed in there
   const [elsewhere, setElsewhere] = useState("");
-  const show = () => { setElsewhere(""); setCode(""); setScreenId(firstFree); setName(""); setMenuId(""); setDone(""); setError(""); setMode("code"); setInstalled(""); setOpen(true); };
+  const show = () => { setElsewhere(""); setCode(""); setScreenId(firstFree); setName(""); setMenuId(""); setDone(""); setError(""); setMode("code"); setInstalled(""); setHost(window.location.host); setOpen(true); };
   const close = () => setOpen(false);
   const clean = code.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 6);
   return (
@@ -406,6 +408,23 @@ export function ConnectTvButton({ locationId, screens, menus, secondary, canInst
             {error && <div className="err">{error}</div>}
             <div className="dialog-foot inner"><Footer busy={busy} busyText="Installing…" onCancel={() => { setError(""); setMode("code"); }} submit={error ? "Try again" : "Install"} /></div>
           </form>
+        ) : mode === "app" && !done ? (
+          <div>
+            <p className="dialog-lead">Install the Boardly app with the TV&apos;s remote. It takes about two minutes, once per TV.</p>
+            <ol className="install-steps">
+              <li>On the TV, open the <b>Google Play Store</b> (Fire TV: <b>Appstore</b>) and install <b>Downloader</b> by AFTVnews.</li>
+              <li>Open Downloader, type <code className="tv-url">{host}/tv</code> and choose <b>Go</b>.</li>
+              <li>If the TV asks, allow Downloader to install apps (turn it on, then press Back). Choose <b>Install</b>, then <b>Open</b>.
+                <span className="muted small"> If Play Protect warns about the app, choose <i>Install anyway</i>.</span></li>
+              <li>Boardly asks once to <b>come back after a power cut</b>: choose <i>Open setting</i>, turn it on for Boardly, press Back.</li>
+              <li>The TV shows a 6-character code. Type it on the next step.</li>
+            </ol>
+            <div className="dialog-foot inner">
+              {canInstall && <button type="button" className="linkish toolbar-start" onClick={() => { setError(""); setMode("install"); }}>Install from this computer instead</button>}
+              <button type="button" className="secondary" onClick={close}>Close</button>
+              <button type="button" className="primary" onClick={() => setMode("code")}>Type the code</button>
+            </div>
+          </div>
         ) : elsewhere ? (
           <div>
             <p className="dialog-lead">Installed and opened on the TV at {installed}. It loads the online Boardly and shows a 6-character code: type it in
@@ -428,7 +447,7 @@ export function ConnectTvButton({ locationId, screens, menus, secondary, canInst
             {installed
               ? <p className="ok-note">Installed and opened on the TV at {installed}. It now shows a 6-character code; type it here.</p>
               : <p className="dialog-lead">Open the Boardly app on the TV. It shows a 6-character code; type it here.
-                  {canInstall && <> App not on the TV yet? <button type="button" className="linkish" onClick={() => { setError(""); setMode("install"); }}>Install it from this computer</button></>}</p>}
+                  {" "}App not on the TV yet? <button type="button" className="linkish" onClick={() => { setError(""); setMode("app"); }}>Install it on the TV</button></p>}
             <Field label="Code on the TV">
               <input className="pair-input" value={clean.length > 3 ? `${clean.slice(0, 3)} ${clean.slice(3)}` : clean} onChange={(e) => setCode(e.target.value)}
                 required autoFocus autoComplete="off" spellCheck={false} placeholder="K7Q 4MD" aria-label="Code shown on the TV" />

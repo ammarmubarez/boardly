@@ -8,10 +8,12 @@ import android.content.Intent
 import android.graphics.Color
 import android.graphics.Bitmap
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import android.provider.Settings
 import android.text.InputType
 import android.util.TypedValue
 import android.view.Gravity
@@ -35,7 +37,7 @@ import android.widget.TextView
  * Kiosk shell for the Boardly web player.
  *
  * All menu logic lives on the server (/player). This app only has to:
- *  - find the server: built in, set over adb ([handleIntent]), or found on the Wi-Fi ([Discovery]), and find it
+ *  - find the server: built in (the online Boardly), set over adb ([handleIntent]), or found on the Wi-Fi ([Discovery]), and find it
  *    again if the computer running Boardly gets a new address
  *  - run full-screen and never let the screen sleep
  *  - keep the WebView alive and recover from network drops / renderer crashes
@@ -81,6 +83,40 @@ class MainActivity : Activity() {
         setContentView(createLayout())
         val url = playerUrl()
         if (url == null) searchForServer() else web?.loadUrl(url)
+        handler.postDelayed({ askForAutoStart() }, 2_000)
+    }
+
+    /** Android 10+ (Google TV / onn) only lets the app reopen itself after a power cut with "Display over other apps". */
+    private fun needsAutoStartPermission() =
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && !Settings.canDrawOverlays(this)
+
+    /** Installed without a computer (e.g. with Downloader): ask once for the power-cut permission. */
+    private fun askForAutoStart() {
+        if (!needsAutoStartPermission() || prefs.getBoolean(KEY_AUTOSTART_ASKED, false) || dialogOpen || isFinishing) return
+        dialogOpen = true
+        AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+            .setTitle("Come back after a power cut")
+            .setMessage("So the menu comes back by itself after the power goes out, Boardly needs \"Display over other apps\".\n\n" +
+                "On the next screen, turn it on for Boardly, then press Back.")
+            .setPositiveButton("Open setting") { _, _ -> openAutoStartSetting() }
+            .setNegativeButton("Not now") { _, _ -> prefs.edit().putBoolean(KEY_AUTOSTART_ASKED, true).apply() }
+            .setOnDismissListener { dialogOpen = false }
+            .show()
+    }
+
+    /** The TV's "Display over other apps" page for Boardly; some TVs only have the general list or the app's page. */
+    private fun openAutoStartSetting() {
+        val app = Uri.parse("package:$packageName")
+        val pages = listOf(
+            Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, app),
+            Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION),
+            Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, app),
+        )
+        for (page in pages) {
+            try { startActivity(page); return } catch (_: Exception) { }
+        }
+        showStatus("Open Settings → Apps → Special app access → Display over other apps, and turn it on for Boardly.")
+        handler.postDelayed({ showStatus(null) }, 15_000)
     }
 
     /** Look for Boardly on this Wi-Fi; keep looking until it turns up. */
@@ -242,6 +278,7 @@ class MainActivity : Activity() {
             .setMessage("Type the address of the computer or website running Boardly. On your own network the computer's IP address is enough (port 3000 is added).")
             .setView(box)
             .setPositiveButton("Connect", null)
+            .apply { if (needsAutoStartPermission()) setNeutralButton("Power-cut setting") { _, _ -> openAutoStartSetting() } }
             .setOnDismissListener { dialogOpen = false }
             .create()
         dialog.setOnShowListener {
@@ -328,6 +365,7 @@ class MainActivity : Activity() {
 
     companion object {
         private const val KEY_URL = "player_url"
+        private const val KEY_AUTOSTART_ASKED = "autostart_asked"
         private const val RETRY_MS = 10_000L
         private const val SIX_HOURS_MS = 6 * 60 * 60 * 1000L
 

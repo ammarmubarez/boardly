@@ -517,6 +517,10 @@ ul.list li:last-child { border-bottom: 0; }
 .moved-note a { color: inherit; font-weight: 600; }
 .install-help { margin: 0 0 12px; padding-left: 18px; line-height: 1.5; }
 .install-help li + li { margin-top: 4px; }
+.install-steps { margin: 0 0 16px; padding-left: 20px; line-height: 1.55; }
+.install-steps li + li { margin-top: 8px; }
+.tv-url { display: inline-block; padding: 1px 8px; border-radius: 6px; background: var(--soft); border: 1px solid var(--line); font-size: 14px; font-weight: 600; letter-spacing: .01em; user-select: all; }
+.dialog-foot .toolbar-start { margin-right: auto; }
 
 /* Stores tree: franchise → store → TV */
 .toolbar-end { margin-left: auto; display: inline-flex; gap: 8px; align-items: center; font-size: 13px; }
