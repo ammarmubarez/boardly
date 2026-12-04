@@ -8,6 +8,8 @@
     <!-- Lets the boot receiver start the app on Android 10+ (Google TV / onn). Grant under
          Settings > Apps > Boardly > Display over other apps. Not needed on Fire OS 7. -->
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+    <!-- "Update the app" on the Home screen: the app installs its own newer version (Android asks to confirm). -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
     <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
     <uses-feature android:name="android.software.leanback" android:required="false" />
@@ -39,7 +41,11 @@
             <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
                 <action android:name="android.intent.action.QUICKBOOT_POWERON" />
+                <!-- after "Update the app": open again on the new version -->
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
             </intent-filter>
         </receiver>
+
+        <receiver android:name=".Updater$InstallResult" android:exported="false" />
     </application>
 </manifest>

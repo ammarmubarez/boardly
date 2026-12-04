@@ -32,6 +32,7 @@ import android.webkit.WebViewClient
 import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.TextView
+import org.json.JSONObject
 
 /**
  * Kiosk shell for the Boardly web player.
@@ -46,7 +47,11 @@ import android.widget.TextView
  * Pairing, the device token and the cached menu are kept by the page through [Store] (the app's own storage),
  * so they survive app restarts, reboots and the server's address changing.
  *
- * Typing the server address by hand: press Back three times quickly, or over adb:
+ * Back, Menu or OK on the remote opens the player's Home screen (store, choose the menu, settings, about, privacy,
+ * update the app); the page drives it, this app supplies the device details, settings and the updater ([Store]).
+ *
+ * Typing the server address by hand: Home → Settings → Boardly server; on the pairing screen press Back three times
+ * quickly; or over adb:
  *   adb shell am start -n com.boardly.player/.MainActivity --es url 192.168.1.23
  */
 class MainActivity : Activity() {
@@ -225,7 +230,13 @@ class MainActivity : Activity() {
                 setSupportZoom(false)
             }
             // the page keeps its device token here instead of only in localStorage, which belongs to one address
-            addJavascriptInterface(Store(context) { url -> handler.post { moveTo(url) } }, "BoardlyNative")
+            addJavascriptInterface(Store(context, object : Store.Host {
+                override fun moveTo(url: String) { handler.post { this@MainActivity.moveTo(url) } }
+                override fun changeServer() { handler.post { askForServer() } }
+                override fun powerCutSetting() { handler.post { openAutoStartSetting() } }
+                override fun needsPowerCut() = needsAutoStartPermission()
+                override fun installUpdate(url: String) { handler.post { updater.start(url) } }
+            }), "BoardlyNative")
             webViewClient = object : WebViewClient() {
                 override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
                     failed = false
@@ -309,6 +320,7 @@ class MainActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        Updater.InstallResult.listener = { state, message -> updateStatus(state, message, null) }
         handler.postDelayed(periodicReload, SIX_HOURS_MS)
         web?.onResume()
     }
@@ -320,6 +332,7 @@ class MainActivity : Activity() {
     }
 
     override fun onDestroy() {
+        Updater.InstallResult.listener = null
         handler.removeCallbacksAndMessages(null)
         web?.destroy()
         web = null
@@ -341,19 +354,36 @@ class MainActivity : Activity() {
                 or View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY)
     }
 
-    // Kiosk: Back must not exit a menu board (Home still works, so staff can leave the app).
-    // Three presses within 2 seconds open the server address instead.
+    // Kiosk: Back must not exit a menu board (Android's Home button still works, so staff can leave the app).
+    // Back and Menu open the player's Home screen. A page without one (pairing screen, older page, no server yet):
+    // three Back presses within 2 seconds open the server address instead.
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
-        if (event.keyCode == KeyEvent.KEYCODE_BACK) {
+        if (event.keyCode == KeyEvent.KEYCODE_BACK || event.keyCode == KeyEvent.KEYCODE_MENU) {
             if (event.action == KeyEvent.ACTION_UP) {
-                val now = SystemClock.uptimeMillis()
-                backPresses.addLast(now)
-                while (backPresses.isNotEmpty() && now - backPresses.first() > 2_000) backPresses.removeFirst()
-                if (backPresses.size >= 3) { backPresses.clear(); askForServer() }
+                val fn = if (event.keyCode == KeyEvent.KEYCODE_BACK) "boardlyBack" else "boardlyHome"
+                val w = web
+                if (w == null || failed) countBack() else w.evaluateJavascript(
+                    "(function(){try{return window.$fn?String(window.$fn()):'none'}catch(e){return 'none'}})()"
+                ) { result -> if (result == null || result.contains("none")) countBack() else backPresses.clear() }
             }
             return true
         }
         return super.dispatchKeyEvent(event)
+    }
+
+    private fun countBack() {
+        val now = SystemClock.uptimeMillis()
+        backPresses.addLast(now)
+        while (backPresses.isNotEmpty() && now - backPresses.first() > 2_000) backPresses.removeFirst()
+        if (backPresses.size >= 3) { backPresses.clear(); askForServer() }
+    }
+
+    /** "Update the app" on the Home screen; progress goes back to the page. */
+    private val updater by lazy { Updater(this) { state, message, pct -> updateStatus(state, message, pct) } }
+
+    private fun updateStatus(state: String, message: String, pct: Int?) {
+        val json = JSONObject().put("state", state).put("message", message).apply { if (pct != null) put("pct", pct) }.toString()
+        handler.post { web?.evaluateJavascript("window.boardlyUpdateStatus && window.boardlyUpdateStatus($json)", null) }
     }
 
     /** The Boardly this TV used has moved (e.g. from a laptop to the online Boardly): remember and load the new one. */
@@ -366,13 +396,35 @@ class MainActivity : Activity() {
         web?.loadUrl(url)
     }
 
-    /** Key-value storage for the player page (device token, cached menu), kept by the app; and the page's way to move it. */
-    class Store(context: Context, private val onServer: (String) -> Unit) {
+    /**
+     * The player page's link to this app (window.BoardlyNative): key-value storage (device token, cached menu) that
+     * outlives the server's address changing, moving to another server, and from 0.4 the Home screen's device details,
+     * settings and updater.
+     */
+    class Store(context: Context, private val host: Host) {
+        interface Host {
+            fun moveTo(url: String)
+            fun changeServer()
+            fun powerCutSetting()
+            fun needsPowerCut(): Boolean
+            fun installUpdate(url: String)
+        }
         private val p = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         @JavascriptInterface fun get(key: String): String? = p.getString(key, null)
         @JavascriptInterface fun set(key: String, value: String) { p.edit().putString(key, value).apply() }
         @JavascriptInterface fun remove(key: String) { p.edit().remove(key).apply() }
-        @JavascriptInterface fun setServer(url: String) = onServer(url)
+        @JavascriptInterface fun setServer(url: String) = host.moveTo(url)
+        @JavascriptInterface fun appInfo(): String = JSONObject()
+            .put("versionCode", BuildConfig.VERSION_CODE)
+            .put("versionName", BuildConfig.VERSION_NAME)
+            .put("model", Build.MODEL)
+            .put("manufacturer", Build.MANUFACTURER)
+            .put("android", Build.VERSION.RELEASE)
+            .put("needsPowerCut", host.needsPowerCut())
+            .toString()
+        @JavascriptInterface fun changeServer() = host.changeServer()
+        @JavascriptInterface fun powerCutSetting() = host.powerCutSetting()
+        @JavascriptInterface fun installUpdate(url: String) = host.installUpdate(url)
 
         companion object { const val PREFS = "boardly_page" }
     }

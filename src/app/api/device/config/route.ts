@@ -5,6 +5,7 @@ import { sha256 } from "@/lib/crypto";
 import { applyPrices } from "@/lib/prices";
 import { moveTo } from "@/lib/cloud";
 import { PLAYER_VERSION } from "@/lib/player-version";
+import { appVersionOf, recordGap } from "@/lib/device";
 
 /**
  * The TV polls this every ~10s. It doubles as the heartbeat (updates last_seen_at).
@@ -16,7 +17,7 @@ export const GET = route(async (req) => {
   if (!token) throw new HttpError(401, "Missing device token");
 
   const row = await q1<any>(
-    `select s.id as screen_id, s.name as screen_name, l.name as location_name, l.id as location_id,
+    `select s.id as screen_id, s.name as screen_name, s.last_seen_at, s.app_code, l.name as location_name, l.id as location_id,
             m.id as menu_id, m.version, m.design,
             case when s.identify_until > now() then (extract(epoch from s.identify_until) * 1000)::bigint::text end as identify_id
        from screens s
@@ -27,7 +28,16 @@ export const GET = route(async (req) => {
   );
   if (!row) throw new HttpError(401, "Unknown device");
 
-  await q("update screens set last_seen_at = now() where id = $1", [row.screen_id]);
+  // a long gap since the last check-in: the TV was offline or switched off (reported on the Analytics page, not the TV)
+  const sp = new URL(req.url).searchParams;
+  await recordGap({ id: row.screen_id, location_id: row.location_id, last_seen_at: row.last_seen_at }, Number(sp.get("offlineSince")) || null)
+    .catch((e) => console.error("[outage]", e));
+  const app = appVersionOf(req);
+  if (app && app.code !== row.app_code) {
+    await q("update screens set last_seen_at = now(), app_code = $2, app_version = $3 where id = $1", [row.screen_id, app.code, app.name]);
+  } else {
+    await q("update screens set last_seen_at = now() where id = $1", [row.screen_id]);
+  }
 
   // this store's own prices for a franchise-wide menu; they are part of the etag so a price change reaches the TV
   const overrides = row.menu_id
@@ -38,7 +48,7 @@ export const GET = route(async (req) => {
   const base = { screenName: row.screen_name, locationName: row.location_name, etag, identifyId: row.identify_id ?? null, moveTo: moveTo(req),
     // the TV keeps its shines on this clock, and reloads when its player page is older than this server
     now: Date.now(), player: PLAYER_VERSION };
-  if (new URL(req.url).searchParams.get("etag") === etag) return json({ ...base, unchanged: true });
+  if (sp.get("etag") === etag) return json({ ...base, unchanged: true });
   const design = row.design && overrides.length
     ? applyPrices(row.design, Object.fromEntries(overrides.map((o) => [o.key, o.price]))).design
     : row.design;

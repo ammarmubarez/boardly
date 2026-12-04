@@ -230,6 +230,33 @@ create index if not exists activity_org_idx on activity(org_id, created_at desc)
 create index if not exists activity_loc_idx on activity(location_id, created_at desc);
 create index if not exists activity_target_idx on activity(target_id, created_at desc);
 
+-- Which version of the Boardly TV app each TV runs (sent with every check-in; '' = 0.3 or older, which can't say).
+alter table screens add column if not exists app_version text not null default '';
+alter table screens add column if not exists app_code integer not null default 0;
+
+-- When a TV was off the network, seen when it checks in again after a gap. 'no_connection': the TV was on but couldn't
+-- reach Boardly (store internet down, Boardly down) — it showed its saved menu meanwhile. 'off': it didn't check in at
+-- all (switched off, unplugged, app closed). Shown on the Analytics page, never on the TV.
+create table if not exists screen_outages (
+  id          uuid primary key default gen_random_uuid(),
+  screen_id   uuid not null references screens(id) on delete cascade,
+  location_id uuid not null references locations(id) on delete cascade,
+  kind        text not null check (kind in ('no_connection', 'off')),
+  started_at  timestamptz not null,
+  ended_at    timestamptz not null,
+  created_at  timestamptz not null default now()
+);
+create index if not exists screen_outages_loc_idx on screen_outages(location_id, started_at desc);
+
+-- What each AI model costs, per million tokens, typed in on the Analytics page from the provider's price list.
+-- Used only to estimate what each store's assistant costs; the provider's own bill is the real number.
+create table if not exists ai_prices (
+  model         text primary key,
+  input_per_m   numeric not null,
+  output_per_m  numeric not null,
+  updated_at    timestamptz not null default now()
+);
+
 -- Hosted databases such as Supabase publish every table in the public schema through a web API for their
 -- browser roles (anon, authenticated). Boardly never uses that API: row level security with no policies shuts it,
 -- and those roles lose their grants. Boardly itself connects as the tables' owner, which RLS doesn't apply to.
@@ -238,7 +265,7 @@ declare t text;
 begin
   foreach t in array array['organizations','locations','menus','screens','users','sessions','assets','price_overrides',
                            'ai_settings','store_ai_settings','ai_usage','pairing_requests','asset_blobs',
-                           'helpers','helper_jobs','activity'] loop
+                           'helpers','helper_jobs','activity','screen_outages','ai_prices'] loop
     execute format('alter table %I enable row level security', t);
   end loop;
   if exists (select 1 from pg_roles where rolname = 'anon') then

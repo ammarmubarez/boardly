@@ -1,0 +1,71 @@
+"use client";
+/**
+ * The Boardly TV app's side of the player page (Android): its storage, and from app 0.4 its own details, settings and
+ * one-click update. On a browser or an older app these are missing and the page does without them.
+ */
+
+/** Storage the Boardly TV app provides (Android). It outlives the server's address changing, which localStorage doesn't. */
+export type NativeStore = {
+  get(k: string): string | null; set(k: string, v: string): void; remove(k: string): void; setServer?(url: string): void;
+  // app 0.4+
+  appInfo?(): string;             // JSON: AppInfo
+  changeServer?(): void;          // the app's "Boardly server" dialog
+  powerCutSetting?(): void;       // Android's "Display over other apps" page for Boardly
+  installUpdate?(url: string): void; // download the app from url and open Android's install screen; progress → window.boardlyUpdateStatus
+};
+export const native = (): NativeStore | null => {
+  try { return (window as unknown as { BoardlyNative?: NativeStore }).BoardlyNative ?? null; } catch { return null; }
+};
+
+/**
+ * This Boardly says it has moved online (BOARDLY_CLOUD_URL on the old one). The TV app saves the new address;
+ * the device token travels with it in the app's storage, so the TV stays paired. Returns true when leaving.
+ */
+export function followMove(moveTo: unknown): boolean {
+  if (typeof moveTo !== "string") return false;
+  let target: URL;
+  try { target = new URL(moveTo); } catch { return false; }
+  if (target.origin === window.location.origin || !/^https?:$/.test(target.protocol)) return false;
+  const n = native();
+  if (n?.setServer) n.setServer(target.href);
+  else window.location.href = target.href;
+  return true;
+}
+
+export const ls = {
+  get: (k: string) => {
+    const n = native();
+    try {
+      const v = n?.get(k);
+      if (v != null) return v;
+    } catch {}
+    let v: string | null = null;
+    try { v = localStorage.getItem(k); } catch {}
+    // a TV paired before the app kept the token: move it over
+    if (v != null && n) { try { n.set(k, v); } catch {} }
+    return v;
+  },
+  set: (k: string, v: string) => {
+    try { native()?.set(k, v); } catch {}
+    try { localStorage.setItem(k, v); } catch {}
+  },
+  del: (k: string) => {
+    try { native()?.remove(k); } catch {}
+    try { localStorage.removeItem(k); } catch {}
+  },
+};
+
+
+/** What the TV app (0.4+) says about itself and the device. */
+export interface AppInfo { versionCode: number; versionName: string; model: string; manufacturer: string; android: string; needsPowerCut: boolean }
+export function appInfo(): AppInfo | null {
+  try {
+    const raw = native()?.appInfo?.();
+    return raw ? (JSON.parse(raw) as AppInfo) : null;
+  } catch { return null; }
+}
+/** Sent with each check-in, so the dashboard knows which TVs have an old app. */
+export function appHeader(): Record<string, string> {
+  const a = appInfo();
+  return a ? { "x-boardly-app": `${a.versionCode} ${a.versionName}` } : {};
+}

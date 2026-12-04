@@ -79,7 +79,7 @@ Set `DATABASE_URL` to use a hosted Postgres instead (see Deploy). New columns ar
 
 ```bash
 npm run typecheck
-npm run e2e        # 144 API checks against the running server (BASE=http://localhost:3000)
+npm run e2e        # 198 API checks against the running server (BASE=http://localhost:3000)
 ```
 
 ## Deploy
@@ -176,10 +176,33 @@ network drops (showing the last menu it had meanwhile), reloads every 6 h, and r
 **When the internet or Boardly is down.** A TV that loses its connection keeps showing its menu. A TV that is
 *switched on* while the store's internet (or Boardly) is down also shows its last menu: the player page keeps a copy of
 itself, its code, its fonts and every picture and video of the current menu on the TV (a service worker,
-`public/player-sw.js`). After a minute offline a small "Offline · showing the saved menu" note appears in the corner; it
-goes away by itself when the connection is back, and changes made meanwhile arrive within 10 seconds. This is part of
-the player page, so TVs get it without an app update. It needs the online (https) Boardly; a laptop on the store's
-Wi-Fi (plain http) can't use it.
+`public/player-sw.js`). Nothing appears on the screen; changes made meanwhile arrive within 10 seconds of the connection
+coming back. The TV tells Boardly how long it was cut off, and **Analytics** lists it (*No internet* if it was on but
+couldn't connect, *Switched off* if it went quiet). Gaps under 90 seconds aren't recorded. This is part of the player
+page, so TVs get it without an app update. It needs the online (https) Boardly; a laptop on the store's Wi-Fi (plain
+http) can't use it.
+
+**Home screen on the TV.** Press **Back** (or **OK** / **Menu**) on the remote while the menu is showing to open Home;
+Back again or *Show the menu* returns to it, and Home closes by itself after 2 minutes untouched. Home has:
+
+- **Show the menu** (the big button).
+- **Choose the menu**: every menu the store can use, its own first; picking one puts it on this TV straight away, the
+  same as the *Showing* dropdown on the website, and it's recorded in History as made by that TV, with Undo. So after
+  changing or creating a menu on the website, either choose it for the TV on the website, or pick it on the TV.
+  *Use the store's menu* goes back to the store's default.
+- **Store** (name, franchise, address, phone, time zone), **Settings** (server address, power-cut setting, restart),
+  **Update the app**, **About** (app and player version, screen ID) and **Privacy** (the policy, also at `/privacy`).
+
+The Home screen is part of the player page, so every TV gets it. Back opens it on TV app 0.4 and newer; the 0.3 app
+uses Back for its own server dialog, so install 0.4 once on older TVs (below).
+
+**Update the app from the TV.** From 0.4 on, *Update the app* on Home downloads the newest app from `/tv`, checks it
+is Boardly and newer (`android/.../Updater.kt`), and hands it to Android, which asks once to confirm (**Install**,
+OK on the remote). The first time, Android also asks to allow Boardly to install apps (*Allow from this source*).
+The app restarts by itself afterwards, still paired. Menus and the player page never need this; only changes to the
+app itself (`android/`) do. After building a new app, copy the APK to `android/dist/boardly-player.apk` and update
+`android/dist/version.json` (`versionCode`, `versionName`) so TVs see it. The app sends its version with each check-in
+(`x-boardly-app` header), and Analytics shows which TVs run which version.
 
 **Boardly Helper: set up TVs from the dashboard (best for several TVs).** A website can't reach the TVs on a
 store's Wi-Fi, so a small Windows program does it: *Boardly Helper* (`helper/boardly-helper.cjs`, built into
@@ -244,7 +267,7 @@ code on the TV with the remote).
 - **Running the server on your own computer** for a store: `npm run dev` (or `npm run build && npm start`) listens on
   every network interface. Use the computer's IPv4 address (`ipconfig` on Windows) and allow Node.js through the
   firewall on private networks. Next's dev badge and error toasts are hidden on `/player`.
-- **Updates:** rebuild, then `adb install -r` again. Builds are signed with the fixed key in `android/app/debug.keystore`
+- **Updates:** on 0.4 and newer, *Update the app* on the TV's Home screen (above); otherwise rebuild, then `adb install -r` again. Builds are signed with the fixed key in `android/app/debug.keystore`
   (the standard public Android debug key), so an update installs in place and the TV stays paired. That key is fine for
   sideloading; use your own upload key if you publish to Google Play or the Amazon Appstore.
 - **Building:** with the Android SDK installed (`sdk.dir` in `android/local.properties`, or `ANDROID_HOME`):
@@ -315,6 +338,21 @@ on each franchise's **History** tab and on each store's **History** tab; filter 
 - Saves by the same person to the same thing within 10 minutes become one entry, so a burst of editor saves reads as
   one change. Logins, store codes and AI keys are listed but not undoable (passwords and keys are never stored in history).
 - Code: `src/lib/activity.ts` (recording, wording, undo), the `activity` table in `db/schema.sql`.
+
+## Analytics
+
+**Analytics** in the sidebar (the Boardly team only; others get a 404) is the page for running Boardly:
+
+- **Needs attention:** TVs offline now, TVs on an older app, stores with no default menu, screens never connected, AI
+  models without a price.
+- **Stores:** for each store, TVs online, internet outages and changes over 7 days, the oldest TV app, the last change,
+  and AI cost this month.
+- **TV outages** for the last 30 days, **AI usage** this month per store and model with estimated cost, the TV app
+  versions in use, and the **platform**: database size against its limit, uploads, the running version.
+- **AI prices** (dollars per million tokens) are typed in on the page (`ai_prices` table), since providers change them;
+  each store pays its provider with its own key, so these are estimates.
+- The database limit defaults to Supabase's free 500 MB; set `DB_LIMIT_MB` (e.g. 8192 on Pro) on Render to change it.
+- Code: `src/lib/analytics.ts`, `src/app/admin/analytics/page.tsx`.
 
 ## AI assistant
 
@@ -425,15 +463,16 @@ best on a logo with a transparent background.
 
 ## What's tested
 
-- `npm run e2e`: 183 checks — login, one-step franchise creation (owner, first stores, shared menu), franchise page access, store creation, code pairing, tenant isolation between franchises,
+- `npm run e2e`: 198 checks — login, one-step franchise creation (owner, first stores, shared menu), franchise page access, store creation, code pairing, tenant isolation between franchises,
   store-manager limits, menu inheritance and per-screen override, optimistic-locking conflicts, uploads and HTTP Range,
-  screen revocation, code rotation, per-store prices reaching only that store's TVs, price permissions, custom boards, history visibility per role and undo (including later changes and redo). Passes on both the dev server and the production build.
+  screen revocation, code rotation, per-store prices reaching only that store's TVs, price permissions, custom boards, history visibility per role and undo (including later changes and redo), the TV Home screen's menu choices and choosing a menu from the TV (with undo), app version reporting, Analytics access and AI prices, and the public privacy page. Passes on both the dev server and the production build.
 - Browser walkthrough (Playwright): admin flows, editor drag/resize/undo/save, TV pairing with a wrong then right code,
   persistence across reload.
 
 ## Known gaps / next steps
 
-- **Android app not yet run on a real TV** (above).
+- **Android app not yet run on a real TV** (above), including the 0.4 Home button and one-click update.
+- The privacy policy (`src/components/PrivacyText.tsx`) is a plain-language draft; have it reviewed before signing more franchises.
 - Rate limits (login, code entry) are in-memory; use a shared store if you run more than one instance.
 - Uploads are kept in the database (`asset_blobs`), which is fine for menus (Supabase's free plan holds 500 MB in all); move them to S3/R2 if franchises upload lots of video.
 - No password reset / invite emails yet — owners get a temporary password you set.

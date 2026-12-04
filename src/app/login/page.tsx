@@ -31,7 +31,7 @@ export default function LoginPage() {
           <Field label="Password"><input type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} required /></Field>
           {error && <div className="err">{error}</div>}
           <button className="primary block" disabled={busy}>{busy ? "Signing in…" : "Continue"}</button>
-          <p className="muted small">Need an account? Ask the Boardly team or your franchise owner for a login.</p>
+          <p className="muted small">Need an account? Ask the Boardly team or your franchise owner for a login. <a className="link" href="/privacy">Privacy</a></p>
         </form>
       </div>
       <aside className="login-promo" aria-hidden>

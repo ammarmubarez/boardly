@@ -394,6 +394,35 @@ check("TV app downloads without signing in", apk.status === 200 && apk.headers.g
     && (await page(otherOwner, `/admin/orgs/${org.id}/history`)).status !== 200 && (await page(mgr, `/admin/locations/${locA.id}/history`)).status === 404);
 }
 
+// --- TV Home screen: store details and choosing the menu from the TV; quiet outages; app version; analytics ---
+{
+  const home = await tvB.req("GET", "/api/device/home", null, authTvB);
+  check("TV home: its store and the menus it may show", home.status === 200 && !!home.data.store.name && home.data.menus.some((m) => m.id === menu.id && m.scope === "franchise")
+    && home.data.storeDefault?.id === menu.id && !home.data.menus.some((m) => m.id === storeMenu.id), JSON.stringify(home.data).slice(0, 300));
+  check("TV home: says which TV app is newest", home.data.app?.versionCode >= 4);
+  check("TV home needs the TV's token", (await new Client().req("GET", "/api/device/home")).status === 401);
+  check("TV can't pick another store's menu", (await tvB.req("POST", "/api/device/menu", { menuId: storeMenu.id }, authTvB)).status === 400);
+  const own = home.data.menus.find((m) => m.scope === "store");
+  check("TV picks a menu itself", (await tvB.req("POST", "/api/device/menu", { menuId: own.id }, authTvB)).status === 200
+    && (await tvB.req("GET", "/api/device/config", null, authTvB)).data.etag.startsWith(own.id));
+  const tvChange = (await owner.req("GET", `/api/activity?store=${locB.id}`)).data.items.find((a) => a.action === "screen.edit" && a.user_name.startsWith("TV"));
+  check("the TV's choice shows in History for the owner, and can be undone", !!tvChange && tvChange.can_undo && tvChange.summary.includes(own.name));
+  check("undo puts the TV back on the store's menu", (await owner.req("POST", `/api/activity/${tvChange.id}/undo`)).status === 200
+    && (await tvB.req("GET", "/api/device/config", null, authTvB)).data.etag.startsWith(menu.id));
+  check("TV goes back to the store default", (await tvB.req("POST", "/api/device/menu", { menuId: null }, authTvB)).status === 200);
+
+  // the app version comes with each check-in; analytics is for the Boardly team only
+  await tvB.req("GET", "/api/device/config", null, { ...authTvB, "x-boardly-app": "4 0.4.0" });
+  const html = await fetch(BASE + "/admin/analytics", { headers: { cookie: admin.cookie } }).then((r) => r.text());
+  check("analytics shows stores, TVs and app versions", html.includes("Needs attention") && html.includes("Boardly 0.4.0") && html.includes("TV outages"));
+  check("analytics is closed to owners and managers", (await page(owner, "/admin/analytics")).status === 404 && (await page(mgr, "/admin/analytics")).status === 404);
+  check("only admins set AI prices", (await owner.req("PUT", "/api/analytics/ai-prices", { model: "m", input: 1, output: 2 })).status === 403);
+  check("AI price saved", (await admin.req("PUT", "/api/analytics/ai-prices", { model: `test-model-${suffix}`, input: "3", output: "$15" })).status === 200);
+  check("bad AI price refused", (await admin.req("PUT", "/api/analytics/ai-prices", { model: "m", input: "lots", output: 1 })).status === 400);
+  check("AI price removed", (await admin.req("PUT", "/api/analytics/ai-prices", { model: `test-model-${suffix}`, input: "", output: "" })).status === 200);
+  check("privacy policy is public", (await fetch(BASE + "/privacy")).status === 200);
+}
+
 // --- Boardly Helper: a computer at the store installs the TV app and connects the TV, no code typed on the TV ---
 {
   const { spawn } = await import("node:child_process");

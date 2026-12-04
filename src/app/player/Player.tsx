@@ -4,6 +4,9 @@ import type { Design } from "@/lib/design";
 import { Slideshow } from "@/components/Slideshow";
 import { measure } from "@/lib/clock";
 import { PLAYER_VERSION } from "@/lib/player-version";
+import { appHeader, followMove, ls } from "./native";
+import { TvStage } from "./TvStage";
+import { Home } from "./Home";
 
 const TOKEN_KEY = "boardly.token";
 /** a device token made on this TV, waiting for someone to connect it from the dashboard */
@@ -17,10 +20,10 @@ const IDENTIFY_MS = 5_000;
 const RELOADED_KEY = "boardly.reloadedAt";
 /** a check-in that hangs (Wi-Fi up, internet down) counts as offline after this */
 const FETCH_TIMEOUT_MS = 8_000;
-/** the small "offline" note only shows after this long, so a short blip never shows anything */
-export const OFFLINE_NOTE_MS = 60_000;
+/** when this TV started failing to reach Boardly (kept across restarts); sent with the next check-in that works */
+const OFFLINE_SINCE_KEY = "boardly.offlineSince";
 
-interface Config { screenName: string; locationName: string; etag: string; design: Design | null }
+export interface Config { screenName: string; locationName: string; etag: string; design: Design | null }
 
 type State =
   | { kind: "loading" }
@@ -48,74 +51,11 @@ function keepAssets(design: Design | null) {
   } catch {}
 }
 
-/** Storage the Boardly TV app provides (Android). It outlives the server's address changing, which localStorage doesn't. */
-type NativeStore = { get(k: string): string | null; set(k: string, v: string): void; remove(k: string): void; setServer?(url: string): void };
-const native = (): NativeStore | null => {
-  try { return (window as unknown as { BoardlyNative?: NativeStore }).BoardlyNative ?? null; } catch { return null; }
-};
-
-/**
- * This Boardly says it has moved online (BOARDLY_CLOUD_URL on the old one). The TV app saves the new address;
- * the device token travels with it in the app's storage, so the TV stays paired. Returns true when leaving.
- */
-function followMove(moveTo: unknown): boolean {
-  if (typeof moveTo !== "string") return false;
-  let target: URL;
-  try { target = new URL(moveTo); } catch { return false; }
-  if (target.origin === window.location.origin || !/^https?:$/.test(target.protocol)) return false;
-  const n = native();
-  if (n?.setServer) n.setServer(target.href);
-  else window.location.href = target.href;
-  return true;
-}
-
-const ls = {
-  get: (k: string) => {
-    const n = native();
-    try {
-      const v = n?.get(k);
-      if (v != null) return v;
-    } catch {}
-    let v: string | null = null;
-    try { v = localStorage.getItem(k); } catch {}
-    // a TV paired before the app kept the token: move it over
-    if (v != null && n) { try { n.set(k, v); } catch {} }
-    return v;
-  },
-  set: (k: string, v: string) => {
-    try { native()?.set(k, v); } catch {}
-    try { localStorage.setItem(k, v); } catch {}
-  },
-  del: (k: string) => {
-    try { native()?.remove(k); } catch {}
-    try { localStorage.removeItem(k); } catch {}
-  },
-};
-
 /** 32 random bytes, base64url. getRandomValues works on plain http (crypto.subtle / randomUUID don't). */
 function newDeviceToken(): string {
   const a = new Uint8Array(32);
   crypto.getRandomValues(a);
   return btoa(String.fromCharCode(...a)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
-}
-
-/**
- * The setup screens are laid out on a 1920x1080 canvas and scaled to the TV. A 1080p Android TV box
- * usually gives its WebView a 960x540 viewport, so fixed pixel sizes would overflow without this.
- */
-function TvStage({ children }: { children: React.ReactNode }) {
-  const [scale, setScale] = useState(0);
-  useEffect(() => {
-    const fit = () => setScale(Math.min(window.innerWidth / 1920, window.innerHeight / 1080));
-    fit();
-    window.addEventListener("resize", fit);
-    return () => window.removeEventListener("resize", fit);
-  }, []);
-  return (
-    <div className="player-bg">
-      <div className="tv-stage" style={{ transform: `translate(-50%, -50%) scale(${scale})`, visibility: scale ? "visible" : "hidden" }}>{children}</div>
-    </div>
-  );
 }
 
 export default function Player() {
@@ -125,6 +65,10 @@ export default function Player() {
   const [clockEpoch, setClockEpoch] = useState(0);
   const etag = useRef<string>("");
   const cached = useRef<Config | null>(null);
+  const lastOk = useRef<number | null>(null);
+  // the Home screen (Back, OK or Menu on the remote): store, menus, settings, update
+  const [home, setHome] = useState(false);
+  const homeBack = useRef<() => boolean>(() => false);
 
   const poll = useCallback(async () => {
     const token = ls.get(TOKEN_KEY);
@@ -133,8 +77,9 @@ export default function Player() {
       const sent = Date.now();
       const abort = new AbortController();
       const timer = setTimeout(() => abort.abort(), FETCH_TIMEOUT_MS);
-      const res = await fetch(`/api/device/config?etag=${encodeURIComponent(etag.current)}`, {
-        headers: { authorization: `Bearer ${token}` }, cache: "no-store", signal: abort.signal,
+      const since = ls.get(OFFLINE_SINCE_KEY);
+      const res = await fetch(`/api/device/config?etag=${encodeURIComponent(etag.current)}${since ? `&offlineSince=${since}` : ""}`, {
+        headers: { authorization: `Bearer ${token}`, ...appHeader() }, cache: "no-store", signal: abort.signal,
       }).finally(() => clearTimeout(timer));
       const received = Date.now();
       if (res.status === 401) {
@@ -144,6 +89,8 @@ export default function Player() {
       }
       if (!res.ok) throw new Error(String(res.status));
       const data = await res.json();
+      if (since) ls.del(OFFLINE_SINCE_KEY);
+      lastOk.current = Date.now();
       if (followMove(data.moveTo)) return;
       // the server has a newer player page: load it (at most once every 10 minutes, in case something is off)
       if (data.player && data.player !== PLAYER_VERSION) {
@@ -170,7 +117,8 @@ export default function Player() {
         return { kind: "running", config: cached.current!, offline: false };
       });
     } catch {
-      // network down: keep showing the last known menu
+      // network down: keep showing the last known menu, quietly (the outage is reported to Boardly once it's back)
+      if (!ls.get(OFFLINE_SINCE_KEY)) ls.set(OFFLINE_SINCE_KEY, String(Date.now()));
       if (cached.current) setState((prev) => (prev.kind === "running" && prev.offline ? prev : { kind: "running", config: cached.current!, offline: true }));
     }
   }, []);
@@ -196,6 +144,25 @@ export default function Player() {
     return () => clearTimeout(t);
   }, [banner]);
 
+  // The TV app calls these on Back / Menu (app 0.4+); a browser uses the keyboard (Escape / Enter)
+  const running = state.kind === "running";
+  useEffect(() => {
+    const w = window as unknown as { boardlyBack?: () => string; boardlyHome?: () => string };
+    w.boardlyBack = () => {
+      if (!running) return "none";
+      if (home) { if (!homeBack.current()) setHome(false); return "handled"; }
+      setHome(true); return "home";
+    };
+    w.boardlyHome = () => { if (!running) return "none"; setHome(true); return "home"; };
+    const key = (e: KeyboardEvent) => {
+      if (!running) return;
+      if (e.key === "Escape" || e.key === "Backspace" || e.key === "GoBack" || e.key === "BrowserBack") { e.preventDefault(); w.boardlyBack!(); }
+      else if (!home && (e.key === "Enter" || e.key === "ContextMenu")) { e.preventDefault(); setHome(true); }
+    };
+    window.addEventListener("keydown", key);
+    return () => { window.removeEventListener("keydown", key); delete w.boardlyBack; delete w.boardlyHome; };
+  }, [running, home]);
+
   if (state.kind === "loading") return <div className="player-bg" />;
   if (state.kind === "enroll") return <EnrollScreen onDone={() => { etag.current = ""; cached.current = null; poll(); }} />;
 
@@ -210,19 +177,10 @@ export default function Player() {
         </TvStage>
       )}
       {banner && <div key={banner.id} className="identify" role="status">{banner.name}</div>}
-      {offline && <OfflineNote />}
+      {home && <Home config={config} offline={offline} lastOk={lastOk.current} backRef={homeBack}
+        onClose={() => setHome(false)} onChosen={() => { setHome(false); poll(); }} />}
     </>
   );
-}
-
-/** A small, quiet note in the corner once the TV has been offline for a minute: staff can see why prices aren't updating. */
-function OfflineNote() {
-  const [show, setShow] = useState(false);
-  useEffect(() => {
-    const t = setTimeout(() => setShow(true), OFFLINE_NOTE_MS);
-    return () => clearTimeout(t);
-  }, []);
-  return show ? <div className="offline-note" role="status"><i aria-hidden />Offline · showing the saved menu</div> : null;
 }
 
 interface Choice { id: string; name: string }
