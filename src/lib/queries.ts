@@ -33,6 +33,24 @@ export async function listLocations(u: User, orgId?: string): Promise<LocationRo
   );
 }
 
+export interface ScreenTreeRow {
+  id: string; location_id: string; name: string; menu_name: string | null; claimed: boolean; online: boolean; last_seen_at: string | null;
+}
+
+/** Every screen in the stores the user may see, for the Stores tree. */
+export async function listScreensTree(u: User): Promise<ScreenTreeRow[]> {
+  const scope = locationScope(u, "l", 1);
+  const rows = await q<ScreenTreeRow>(
+    `select s.id, s.location_id, s.name, m.name as menu_name, (s.token_hash is not null) as claimed,
+            (s.token_hash is not null and s.last_seen_at > now() - interval '${ONLINE_SECONDS} seconds') as online, s.last_seen_at
+       from screens s join locations l on l.id = s.location_id left join menus m on m.id = s.menu_id
+      where ${scope.where}
+      order by s.name`,
+    scope.params,
+  );
+  return rows.map((r) => ({ ...r, last_seen_at: r.last_seen_at && new Date(r.last_seen_at).toISOString() }));
+}
+
 export interface MenuRow {
   id: string; name: string; org_id: string; org_name: string; location_id: string | null; location_name: string | null;
   version: number; updated_at: string; design: Design;

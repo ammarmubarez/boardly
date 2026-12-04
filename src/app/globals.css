@@ -517,3 +517,20 @@ ul.list li:last-child { border-bottom: 0; }
 .moved-note a { color: inherit; font-weight: 600; }
 .install-help { margin: 0 0 12px; padding-left: 18px; line-height: 1.5; }
 .install-help li + li { margin-top: 4px; }
+
+/* Stores tree: franchise → store → TV */
+.toolbar-end { margin-left: auto; display: inline-flex; gap: 8px; align-items: center; font-size: 13px; }
+.tbl.tree .t-name { display: inline-flex; align-items: center; gap: 8px; }
+.tbl.tree .t-name small { display: block; font-weight: 400; color: var(--muted); font-size: 12px; }
+.tbl.tree .t-chev { display: inline-grid; place-items: center; width: 22px; height: 22px; padding: 0; border: 0; border-radius: 6px; background: none; color: var(--muted); cursor: pointer; flex: none; }
+.tbl.tree .t-chev:hover { background: var(--soft); color: var(--ink); }
+.tbl.tree .t-chev svg { transition: transform .15s; }
+.tbl.tree .t-chev-space { display: inline-block; width: 22px; flex: none; }
+.tbl.tree .t-icon { color: var(--muted); flex: none; }
+.tbl.tree tr.t-org td { background: #fafafa; border-top: 1px solid var(--line); }
+.tbl.tree tr.t-org .rowlink { font-size: 14.5px; }
+.tbl.tree tr.t-screen td { font-size: 13px; padding-top: 8px; padding-bottom: 8px; }
+.t-status { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.t-status .dot { width: 8px; height: 8px; border-radius: 50%; background: #c4c6ca; display: inline-block; }
+.t-status .dot.on { background: var(--ok); }
+.t-status .dot.off { background: var(--bad); }
