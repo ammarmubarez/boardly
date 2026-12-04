@@ -521,6 +521,28 @@ ul.list li:last-child { border-bottom: 0; }
 .install-steps li + li { margin-top: 8px; }
 .tv-url { display: inline-block; padding: 1px 8px; border-radius: 6px; background: var(--soft); border: 1px solid var(--line); font-size: 14px; font-weight: 600; letter-spacing: .01em; user-select: all; }
 .dialog-foot .toolbar-start { margin-right: auto; }
+.ways { display: flex; flex-direction: column; gap: 8px; margin-bottom: 4px; }
+.way { display: flex; align-items: flex-start; justify-content: space-between; gap: 14px; width: 100%; height: auto; padding: 14px 16px; text-align: left;
+  background: #fff; color: var(--ink-2); border: 1px solid var(--line-2); border-radius: 10px; font: inherit; cursor: pointer; white-space: normal; }
+.way > span:first-child { flex: 1; min-width: 0; }
+.way:hover { border-color: var(--ink); background: #fff; }
+.way b { display: block; font-weight: 600; font-size: 14.5px; }
+.way small { display: block; color: var(--muted); font-size: 13px; margin-top: 3px; line-height: 1.45; }
+.way .pill { flex: none; margin-top: 1px; }
+.helper-wait { display: flex; align-items: center; gap: 10px; padding: 10px 2px; font-size: 13.5px; }
+.link-code { font-size: 17px; letter-spacing: .08em; padding: 2px 10px; }
+.tv-list { margin-bottom: 12px; }
+.tv-row { display: flex; align-items: center; justify-content: space-between; gap: 14px; padding: 12px 14px; }
+.tv-row + .tv-row { border-top: 1px solid var(--line); }
+.tv-row b { font-weight: 600; }
+.warn-text { color: var(--warn); }
+.debug-help { margin: 4px 0 6px; font-size: 13px; }
+.debug-help summary { cursor: pointer; font-weight: 500; color: var(--blue); }
+.debug-help ol { margin-top: 8px; }
+.job-steps { list-style: none; margin: 0 0 12px; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.job-steps li { display: flex; align-items: center; gap: 10px; font-size: 13.5px; }
+.job-steps li.done::before { content: ""; width: 14px; height: 14px; flex: none; border-radius: 50%; background: var(--ok) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='3.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 12.5l4 4 8-9'/%3E%3C/svg%3E") center/10px no-repeat; }
+.job-steps li.now { color: var(--muted); }
 
 /* Stores tree: franchise → store → TV */
 .toolbar-end { margin-left: auto; display: inline-flex; gap: 8px; align-items: center; font-size: 13px; }

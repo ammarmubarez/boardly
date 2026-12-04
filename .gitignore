@@ -11,3 +11,4 @@ android/app/build
 android/local.properties
 tsconfig.tsbuildinfo
 next-env.d.ts
+helper/dist

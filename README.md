@@ -172,7 +172,26 @@ Updates: every push to this repository's branch makes Render build and restart t
 A small Kotlin kiosk that loads `/player` in a full-screen WebView, keeps the screen awake, retries every 10 s when the
 network drops (showing the last menu it had meanwhile), reloads every 6 h, and relaunches after a power cut.
 
-**Install on the TV, no computer (easiest).** The online Boardly hands out the app at `/tv`. On the TV:
+**Boardly Helper: set up TVs from the dashboard (best for several TVs).** A website can't reach the TVs on a
+store's Wi-Fi, so a small Windows program does it: *Boardly Helper* (`helper/boardly-helper.cjs`, built into
+`Boardly Helper.exe` by `helper/build.mjs` after `next build`, downloadable at `/helper`).
+
+1. Store page → **Connect a TV** → *With a computer at the store*. Download Boardly Helper on a computer on the TVs'
+   Wi-Fi, open it, and type the code the dialog shows. It's linked to the franchise from then on (it keeps a token in
+   `%APPDATA%\Boardly\helper.json`; remove it from the dialog's list to unlink it). Leave it open.
+2. On each new TV, once, with its remote: Settings → System → About → select *Android TV OS build* 7 times, then
+   System → Developer options → **USB debugging** on.
+3. The dialog lists the TVs the helper finds on its Wi-Fi (adb, port 5555). Choose **Set up**, pick which screen it
+   is, and **Install and connect**: the helper downloads the TV app from `/tv`, installs it, allows it to reopen
+   after a power cut, and opens it with a fresh device token whose hash the screen already holds, so the TV starts
+   connected with nothing typed on it. The first time, the TV asks to allow the computer: *Always allow*, OK.
+
+How it talks: the helper asks `POST /api/helper/poll` every 2 s for work (`helper_jobs`: `scan` or `install`) and
+reports steps to `POST /api/helper/jobs/:id`; the dashboard follows `GET /api/helper-jobs/:id`. Jobs fail by
+themselves if the helper goes quiet for 30 s. Windows shows "Windows protected your PC" the first time (the .exe
+isn't code-signed yet): *More info → Run anyway*. For development: `node helper/boardly-helper.cjs --server http://localhost:3000`.
+
+**Install on the TV, no computer.** The online Boardly hands out the app at `/tv`. On the TV:
 
 1. Install **Downloader** (by AFTVnews) from the Google Play Store (Fire TV: Appstore).
 2. In Downloader type `boardly-4468.onrender.com/tv` and choose **Go**; allow Downloader to install apps if asked;

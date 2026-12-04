@@ -164,12 +164,24 @@ class MainActivity : Activity() {
         if (handleIntent(intent)) playerUrl()?.let { web?.loadUrl(it) }
     }
 
-    /** `--es url <address>` (from adb) sets the server. Returns true when it changed. */
+    /**
+     * From adb (Boardly Helper, or by hand):
+     *  `--es url <address>` sets the server;
+     *  `--es token <device token>` connects this TV: the screen chosen in the dashboard already holds the token's hash,
+     *  so the player starts connected instead of showing a code. Any earlier connection is dropped.
+     * Returns true when something changed.
+     */
     private fun handleIntent(intent: Intent?): Boolean {
-        val raw = intent?.getStringExtra("url") ?: return false
-        val url = normalize(raw) ?: return false
-        prefs.edit().putString(KEY_URL, url).apply()
-        return true
+        var changed = false
+        intent?.getStringExtra("url")?.let(::normalize)?.let { prefs.edit().putString(KEY_URL, it).apply(); changed = true }
+        intent?.getStringExtra("token")?.takeIf { Regex("^[\\w-]{32,128}$").matches(it) }?.let { token ->
+            getSharedPreferences(Store.PREFS, Context.MODE_PRIVATE).edit()
+                .remove("boardly.token").remove("boardly.config")
+                .putString("boardly.pendingToken", token)
+                .apply()
+            changed = true
+        }
+        return changed
     }
 
     private fun createLayout(): View {
@@ -356,11 +368,13 @@ class MainActivity : Activity() {
 
     /** Key-value storage for the player page (device token, cached menu), kept by the app; and the page's way to move it. */
     class Store(context: Context, private val onServer: (String) -> Unit) {
-        private val p = context.getSharedPreferences("boardly_page", Context.MODE_PRIVATE)
+        private val p = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         @JavascriptInterface fun get(key: String): String? = p.getString(key, null)
         @JavascriptInterface fun set(key: String, value: String) { p.edit().putString(key, value).apply() }
         @JavascriptInterface fun remove(key: String) { p.edit().remove(key).apply() }
         @JavascriptInterface fun setServer(url: String) = onServer(url)
+
+        companion object { const val PREFS = "boardly_page" }
     }
 
     companion object {

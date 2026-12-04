@@ -163,6 +163,43 @@ create table if not exists asset_blobs (
   data      bytea not null
 );
 
+-- Boardly Helper: a small program on a computer at a store that sets up TVs on that Wi-Fi for the online Boardly
+-- (it runs adb there, which a website can't). Linked to a franchise with a short code shown in the dashboard; it then
+-- keeps only the hash of its own token here. It asks for work every few seconds (helper_jobs).
+create table if not exists helpers (
+  id              uuid primary key default gen_random_uuid(),
+  org_id          uuid not null references organizations(id) on delete cascade,
+  name            text not null default 'Computer',
+  token_hash      text unique,
+  link_code       text unique,
+  link_expires_at timestamptz,
+  info            jsonb not null default '{}'::jsonb,
+  created_by      uuid references users(id) on delete set null,
+  created_at      timestamptz not null default now(),
+  last_seen_at    timestamptz
+);
+create index if not exists helpers_org_idx on helpers(org_id);
+
+-- Work for a helper: find the TVs on its network, or install the TV app on one and pair it to a screen.
+-- An install carries a fresh device token for the TV (handed over once, then removed); the screen gets its hash
+-- just before the app opens, so the TV starts already connected.
+create table if not exists helper_jobs (
+  id          uuid primary key default gen_random_uuid(),
+  helper_id   uuid not null references helpers(id) on delete cascade,
+  location_id uuid references locations(id) on delete cascade,
+  kind        text not null check (kind in ('scan', 'install')),
+  payload     jsonb not null default '{}'::jsonb,
+  token_hash  text,
+  status      text not null default 'queued' check (status in ('queued', 'running', 'done', 'failed')),
+  steps       jsonb not null default '[]'::jsonb,
+  result      jsonb,
+  error       text,
+  created_by  uuid references users(id) on delete set null,
+  created_at  timestamptz not null default now(),
+  updated_at  timestamptz not null default now()
+);
+create index if not exists helper_jobs_helper_idx on helper_jobs(helper_id, status, created_at);
+
 -- Hosted databases such as Supabase publish every table in the public schema through a web API for their
 -- browser roles (anon, authenticated). Boardly never uses that API: row level security with no policies shuts it,
 -- and those roles lose their grants. Boardly itself connects as the tables' owner, which RLS doesn't apply to.
@@ -170,7 +207,8 @@ do $$
 declare t text;
 begin
   foreach t in array array['organizations','locations','menus','screens','users','sessions','assets','price_overrides',
-                           'ai_settings','store_ai_settings','ai_usage','pairing_requests','asset_blobs'] loop
+                           'ai_settings','store_ai_settings','ai_usage','pairing_requests','asset_blobs',
+                           'helpers','helper_jobs'] loop
     execute format('alter table %I enable row level security', t);
   end loop;
   if exists (select 1 from pg_roles where rolname = 'anon') then

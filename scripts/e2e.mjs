@@ -264,4 +264,65 @@ const apkBytes = new Uint8Array(await apk.arrayBuffer());
 check("TV app downloads without signing in", apk.status === 200 && apk.headers.get("content-type") === "application/vnd.android.package-archive"
   && apkBytes[0] === 0x50 && apkBytes[1] === 0x4b && apkBytes.length > 100_000);
 
+// --- Boardly Helper: a computer at the store installs the TV app and connects the TV, no code typed on the TV ---
+{
+  const { spawn } = await import("node:child_process");
+  const fs = await import("node:fs"), os = await import("node:os"), path = await import("node:path"), net = await import("node:net");
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "boardly-helper-"));
+  const adbLog = path.join(tmp, "adb.log");
+  const waitFor = async (fn, ms = 20_000) => { const end = Date.now() + ms; for (;;) { const v = await fn(); if (v || Date.now() > end) return v; await new Promise((r) => setTimeout(r, 300)); } };
+  const fakeTv = net.createServer((c) => c.destroy()).listen(5555, "127.0.0.1");
+
+  const link = await owner.req("POST", `/api/locations/${locA.id}/helpers`);
+  check("helper: link code", link.status === 201 && /^[A-Z0-9]{6}$/.test(link.data.code));
+  const proc = spawn(process.execPath, ["helper/boardly-helper.cjs", "--server", BASE], {
+    env: { ...process.env, BOARDLY_ADB: path.resolve("helper/test/fake-adb.cjs"), BOARDLY_HELPER_CONFIG: path.join(tmp, "helper.json"), BOARDLY_SCAN_ONLY: "192.168.77.20", BOARDLY_PROBE_VIA: "127.0.0.1", FAKE_ADB_LOG: adbLog },
+    stdio: ["pipe", "pipe", "pipe"],
+  });
+  let out = "";
+  proc.stdout.on("data", (d) => { out += d; });
+  proc.stderr.on("data", (d) => { out += d; });
+  await waitFor(() => out.includes("Code:"));
+  proc.stdin.write("ZZZZZZ\n");
+  await waitFor(() => out.includes("wasn't recognized"));
+  check("helper: a wrong code is refused", out.includes("wasn't recognized"));
+  proc.stdin.write(`${link.data.code}\n`);
+  const linked = await waitFor(async () => { const r = (await owner.req("GET", `/api/helpers/${link.data.helperId}`)).data; return r?.linked && r.online ? r : null; });
+  check("helper: links with the code and shows as running", !!linked && typeof linked.computer === "string");
+  check("helper: a code works once", (await new Client().req("POST", "/api/helper/link", { code: link.data.code })).status === 404);
+  check("helper: listed for the store", (await owner.req("GET", `/api/locations/${locA.id}/helpers`)).data.helpers.some((h) => h.id === link.data.helperId));
+  const other = new Client();
+  await other.login({ email: `other-${suffix}@test.dev`, password: "password123" });
+  check("helper: another franchise can't see it", (await other.req("GET", `/api/helpers/${link.data.helperId}`)).status === 404);
+  check("helper: can't work for another franchise's store", (await admin.req("POST", `/api/helpers/${link.data.helperId}/jobs`, { kind: "scan", locationId: otherLoc.id })).status === 404);
+
+  const jobDone = (id) => waitFor(async () => { const j = (await owner.req("GET", `/api/helper-jobs/${id}`)).data; return j && (j.status === "done" || j.status === "failed") ? j : null; }, 30_000);
+  const scanJob = (await owner.req("POST", `/api/helpers/${link.data.helperId}/jobs`, { kind: "scan", locationId: locA.id })).data;
+  const scanned = await jobDone(scanJob.id);
+  const tv = scanned?.result?.tvs?.[0];
+  check("helper: finds the TV on its network", scanned?.status === "done" && tv?.address === "192.168.77.20:5555" && tv.model === "onn. 4K Streaming Box" && tv.state === "ready", JSON.stringify(scanned));
+
+  check("helper: only installs to local network addresses", (await owner.req("POST", `/api/helpers/${link.data.helperId}/jobs`, { kind: "install", locationId: locA.id, address: "8.8.8.8", screenId: "new" })).status === 400);
+  const inst = (await owner.req("POST", `/api/helpers/${link.data.helperId}/jobs`, { kind: "install", locationId: locA.id, address: tv.address, screenId: "new", name: "Helper TV", menuId: menu.id })).data;
+  check("helper: install job doesn't show the TV's token", inst?.id && !JSON.stringify(inst).includes("token"));
+  const installed = await jobDone(inst.id);
+  check("helper: installs the app and connects the screen", installed?.status === "done" && installed.result?.screenName === "Helper TV" && installed.steps.some((s) => /Installing/.test(s)), JSON.stringify(installed));
+  const calls = fs.readFileSync(adbLog, "utf8").trim().split("\n").map((l) => JSON.parse(l));
+  check("helper: lets the app reopen after a power cut", calls.some((c) => c.includes("appops") && c.includes("SYSTEM_ALERT_WINDOW")));
+  const start = calls.find((c) => c.includes("am") && c.includes("start"));
+  const tvToken = start?.[start.indexOf("token") + 1];
+  check("helper: opens the app at the online player with its token", start?.includes(`${BASE}/player`) && /^[\w-]{32,}$/.test(tvToken ?? ""));
+  const tvAuth = { authorization: `Bearer ${tvToken}` };
+  check("helper: the TV starts already connected", (await new Client().req("GET", "/api/device/pair", null, tvAuth)).data?.paired === true);
+  const cfg = (await new Client().req("GET", "/api/device/config", null, tvAuth)).data;
+  check("helper: the TV gets its screen and menu", cfg?.screenName === "Helper TV" && cfg.design?.slides?.length >= 1);
+
+  check("helper: removed by the owner", (await owner.req("DELETE", `/api/helpers/${link.data.helperId}`)).status === 200);
+  await waitFor(() => out.includes("removed from Boardly"), 10_000);
+  check("helper: notices it was removed and asks for a new code", out.includes("removed from Boardly"));
+  proc.kill();
+  fakeTv.close();
+  fs.rmSync(tmp, { recursive: true, force: true });
+}
+
 console.log(`\n${passed} checks passed${process.exitCode ? ", with FAILURES" : ""}`);

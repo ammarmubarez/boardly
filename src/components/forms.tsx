@@ -8,6 +8,7 @@ import { useRouter } from "next/navigation";
 import { api } from "@/lib/client";
 import { TEMPLATES } from "@/lib/design";
 import { ActionsMenu, Field, Kebab, Modal } from "./ui";
+import { HelperConnect } from "./HelperConnect";
 import type { StoreFormOrg } from "@/lib/queries";
 import { TIMEZONES } from "@/lib/stores";
 
@@ -366,7 +367,7 @@ export function ConnectTvButton({ locationId, screens, menus, secondary, canInst
   menus: { id: string; name: string }[];
   secondary?: boolean;
 }) {
-  const { busy, error, run, setError } = useAction();
+  const { busy, error, run, setError, router } = useAction();
   const [open, setOpen] = useState(false);
   const [code, setCode] = useState("");
   const firstFree = screens.find((x) => !x.claimed)?.id ?? "new";
@@ -374,21 +375,44 @@ export function ConnectTvButton({ locationId, screens, menus, secondary, canInst
   const [name, setName] = useState("");
   const [menuId, setMenuId] = useState("");
   const [done, setDone] = useState("");
-  const [mode, setMode] = useState<"code" | "install" | "app">("code");
+  const [mode, setMode] = useState<"choose" | "helper" | "code" | "install" | "app">("choose");
   // this site's address, for typing into Downloader on the TV
   const [host, setHost] = useState("");
   const [tvIp, setTvIp] = useState("");
   const [installed, setInstalled] = useState("");
   // the TV was pointed at the online Boardly: its code is typed in there
   const [elsewhere, setElsewhere] = useState("");
-  const show = () => { setElsewhere(""); setCode(""); setScreenId(firstFree); setName(""); setMenuId(""); setDone(""); setError(""); setMode("code"); setInstalled(""); setHost(window.location.host); setOpen(true); };
+  const show = () => { setElsewhere(""); setCode(""); setScreenId(firstFree); setName(""); setMenuId(""); setDone(""); setError(""); setMode("choose"); setInstalled(""); setHost(window.location.host); setOpen(true); };
   const close = () => setOpen(false);
   const clean = code.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 6);
   return (
     <>
       <button type="button" className={secondary ? "secondary" : "primary"} onClick={show}>Connect a TV</button>
-      <Modal open={open} onClose={close} title="Connect a TV">
-        {mode === "install" && !done ? (
+      <Modal open={open} onClose={close} title="Connect a TV" width={mode === "helper" ? 580 : 520}>
+        {mode === "choose" && !done ? (
+          <div>
+            <p className="dialog-lead">How do you want to connect this TV?</p>
+            <div className="ways">
+              <button type="button" className="way" onClick={() => setMode("helper")}>
+                <span><b>With a computer at the store</b>
+                  <small>Boardly Helper finds the TV on the Wi-Fi and sets it up. Nothing to type on the TV; best for several TVs.</small></span>
+                <span className="pill on">Recommended</span>
+              </button>
+              <button type="button" className="way" onClick={() => setMode("app")}>
+                <span><b>With the TV&apos;s remote</b>
+                  <small>Install the Boardly app on the TV with Downloader, then type the code it shows here.</small></span>
+              </button>
+              <button type="button" className="way" onClick={() => setMode("code")}>
+                <span><b>The TV already shows a code</b>
+                  <small>The Boardly app is open on the TV.</small></span>
+              </button>
+            </div>
+            <div className="dialog-foot inner"><span className="sp" /><button type="button" className="secondary" onClick={close}>Cancel</button></div>
+          </div>
+        ) : mode === "helper" && !done ? (
+          <HelperConnect locationId={locationId} screens={screens} menus={menus}
+            onBack={() => setMode("choose")} onConnected={(n) => { setDone(n); router.refresh(); }} />
+        ) : mode === "install" && !done ? (
           <form onSubmit={(e) => { e.preventDefault(); run(async () => {
             const r = await api("POST", "/api/tv-install", { address: tvIp });
             const origin = new URL(r.serverUrl).origin;
