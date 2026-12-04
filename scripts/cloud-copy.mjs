@@ -59,6 +59,9 @@ try {
   if (/ENETUNREACH|EHOSTUNREACH|ENOTFOUND/.test(e.message) && /supabase\.co/.test(url)) {
     console.error('Supabase: use the "Session pooler" connection string (Connect → Session pooler), which works on every network.');
   }
+  if (/tenant\/user .* not found/i.test(e.message)) {
+    console.error("Supabase: the server name in the address is off (aws-0 vs aws-1). Copy the Session pooler string again from Connect → Session pooler.");
+  }
   if (/password authentication failed/i.test(e.message)) console.error("Check the database password in the address (Supabase: Project Settings → Database → Reset database password).");
   process.exit(1);
 }

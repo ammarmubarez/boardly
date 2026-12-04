@@ -114,9 +114,10 @@ host and any Node host work the same way (e.g. Railway for both).
 **1. Create the database (Supabase)**
 
 1. On supabase.com: **New project**. Name it `boardly`, click **Generate a password** and save that password
-   somewhere safe, and choose the region **East US (Ohio)** (next to the Render server below).
+   somewhere safe, and choose a region near your stores; put the Render server (below) in the same area
+   (Supabase West US (Oregon) ↔ Render Oregon, East US (Ohio) ↔ Ohio).
 2. When the project is ready, click **Connect** at the top, choose **Session pooler** and copy the connection string.
-   It looks like `postgresql://postgres.abcdefgh:[YOUR-PASSWORD]@aws-0-us-east-2.pooler.supabase.com:5432/postgres`.
+   It looks like `postgresql://postgres.abcdefgh:[YOUR-PASSWORD]@aws-1-us-west-2.pooler.supabase.com:5432/postgres`.
    Replace `[YOUR-PASSWORD]` (with the brackets) by the database password. Use the session pooler: the "direct"
    address only works on IPv6 networks.
 
@@ -129,7 +130,7 @@ through Boardly. You can also turn the Data API off in the project's settings; B
 2. In the Boardly folder (Node.js 22.18 or newer):
 
    ```bash
-   npm run cloud:copy -- "postgresql://postgres.abcdefgh:PASSWORD@aws-0-us-east-2.pooler.supabase.com:5432/postgres"
+   npm run cloud:copy -- "postgresql://postgres.abcdefgh:PASSWORD@aws-1-us-west-2.pooler.supabase.com:5432/postgres"
    ```
 
    If you still use the default admin password, it asks for a new one: the online Boardly is on the internet.

@@ -7,8 +7,8 @@ services:
     # free to start; the free plan sleeps after ~15 minutes with no visitors (TVs that are on keep it awake).
     # Change to "starter" for a server that never sleeps.
     plan: free
-    # near Supabase's "East US (Ohio)" region: pick that one when creating the Supabase project
-    region: ohio
+    # next to the Supabase project (West US / Oregon, us-west-2): keep the two in the same area
+    region: oregon
     buildCommand: npm ci && npm run build
     startCommand: npm start
     healthCheckPath: /api/device/hello
