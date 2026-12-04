@@ -141,6 +141,10 @@ export function syncStyle(target: Design, source: Design): Design {
     return shinyImages.find((s) => isLogoish(s) && Math.abs(ratio(s) - ratio(e)) / ratio(s) < 0.35)?.shine;
   };
   const sourceHasLogo = all.some((e) => e.type === "image" && isLogoish(e));
+  // every shine on the synced board runs at the source's speed: shines at different speeds drift apart
+  const beat = shinyImages.find(isLogoish)?.shine ?? shinyImages[0]?.shine ?? shinyText[0]?.shine;
+  const timed = (sh: NonNullable<Extract<El, { type: "image" }>["shine"]>) =>
+    beat ? { color: sh.color, seconds: beat.seconds, ...(beat.sweep !== undefined ? { sweep: beat.sweep, pause: beat.pause ?? 0 } : {}) } : { ...sh };
 
   const restyle = (e: El): El => {
     switch (e.type) {
@@ -158,16 +162,16 @@ export function syncStyle(target: Design, source: Design): Design {
         const { shine: _s, ...rest } = e;
         const color = like?.color ?? (table ? (e.fontSize >= 60 ? table.titleColor : table.color) : e.color);
         return { ...rest, color, ...(like ? { fontFamily: like.fontFamily } : table ? { fontFamily: table.fontFamily } : {}),
-          ...(shine ? { shine: { ...shine } } : {}) };
+          ...(shine ? { shine: timed(shine) } : {}) };
       }
       case "shape":
         return rule && (e.w <= 8 || e.h <= 8) ? { ...e, fill: rule.fill, opacity: rule.opacity } : e;
       case "image": {
         const shine = imageShine(e);
-        if (shine) return { ...e, shine: { ...shine } };
+        if (shine) return { ...e, shine: timed(shine) };
         // a logo loses its shine only when the other board has a logo without one
         if (e.shine && isLogoish(e) && sourceHasLogo) { const { shine: _s, ...rest } = e; return rest; }
-        return e;
+        return e.shine ? { ...e, shine: timed(e.shine) } : e;
       }
       default:
         return e;

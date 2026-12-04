@@ -2,6 +2,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import { htmlBoardDoc } from "@/lib/prices";
 import { Sparkles } from "./Sparkles";
+import { serverNow } from "@/lib/clock";
 import { CANVAS_H, CANVAS_W, shineTiming, tableMetrics, type El, type HtmlEl, type MenuEl, type Shine, type Slide, type TableEl } from "@/lib/design";
 
 const useIsoLayoutEffect = typeof window !== "undefined" ? useLayoutEffect : useEffect;
@@ -133,7 +134,7 @@ function shineAnim(sh: Shine, base: string | undefined, startedAt: number): { st
 
 /** The time this element appeared: its CSS animation starts then, so the clock offset is taken from it once. */
 function useStartedAt() {
-  const [t] = useState(() => Date.now());
+  const [t] = useState(() => serverNow());
   return t;
 }
 

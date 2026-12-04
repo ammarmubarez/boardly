@@ -4,6 +4,7 @@ import { HttpError } from "@/lib/auth";
 import { sha256 } from "@/lib/crypto";
 import { applyPrices } from "@/lib/prices";
 import { moveTo } from "@/lib/cloud";
+import { PLAYER_VERSION } from "@/lib/player-version";
 
 /**
  * The TV polls this every ~10s. It doubles as the heartbeat (updates last_seen_at).
@@ -34,7 +35,9 @@ export const GET = route(async (req) => {
     : [];
   const priceTag = overrides.length ? ":" + sha256(JSON.stringify(overrides)).slice(0, 12) : "";
   const etag = row.menu_id ? `${row.menu_id}:${row.version}${priceTag}` : "none";
-  const base = { screenName: row.screen_name, locationName: row.location_name, etag, identifyId: row.identify_id ?? null, moveTo: moveTo(req) };
+  const base = { screenName: row.screen_name, locationName: row.location_name, etag, identifyId: row.identify_id ?? null, moveTo: moveTo(req),
+    // the TV keeps its shines on this clock, and reloads when its player page is older than this server
+    now: Date.now(), player: PLAYER_VERSION };
   if (new URL(req.url).searchParams.get("etag") === etag) return json({ ...base, unchanged: true });
   const design = row.design && overrides.length
     ? applyPrices(row.design, Object.fromEntries(overrides.map((o) => [o.key, o.price]))).design

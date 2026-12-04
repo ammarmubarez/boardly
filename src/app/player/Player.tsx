@@ -2,6 +2,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { Design } from "@/lib/design";
 import { Slideshow } from "@/components/Slideshow";
+import { measure } from "@/lib/clock";
+import { PLAYER_VERSION } from "@/lib/player-version";
 
 const TOKEN_KEY = "boardly.token";
 /** a device token made on this TV, waiting for someone to connect it from the dashboard */
@@ -12,6 +14,7 @@ const POLL_MS = 10_000;
 /** the last "Identify" request this TV showed, so each click shows the banner once */
 const IDENTIFIED_KEY = "boardly.identified";
 const IDENTIFY_MS = 5_000;
+const RELOADED_KEY = "boardly.reloadedAt";
 
 interface Config { screenName: string; locationName: string; etag: string; design: Design | null }
 
@@ -93,6 +96,8 @@ function TvStage({ children }: { children: React.ReactNode }) {
 export default function Player() {
   const [state, setState] = useState<State>({ kind: "loading" });
   const [banner, setBanner] = useState<{ id: string; name: string } | null>(null);
+  // bumped when this TV's idea of the server clock moves, so running shines restart in step with the others
+  const [clockEpoch, setClockEpoch] = useState(0);
   const etag = useRef<string>("");
   const cached = useRef<Config | null>(null);
 
@@ -100,9 +105,11 @@ export default function Player() {
     const token = ls.get(TOKEN_KEY);
     if (!token) return setState({ kind: "enroll" });
     try {
+      const sent = Date.now();
       const res = await fetch(`/api/device/config?etag=${encodeURIComponent(etag.current)}`, {
         headers: { authorization: `Bearer ${token}` }, cache: "no-store",
       });
+      const received = Date.now();
       if (res.status === 401) {
         // screen was removed or unpaired in the dashboard -> forget this device
         ls.del(TOKEN_KEY); ls.del(CACHE_KEY); etag.current = ""; cached.current = null;
@@ -111,6 +118,12 @@ export default function Player() {
       if (!res.ok) throw new Error(String(res.status));
       const data = await res.json();
       if (followMove(data.moveTo)) return;
+      // the server has a newer player page: load it (at most once every 10 minutes, in case something is off)
+      if (data.player && data.player !== PLAYER_VERSION) {
+        const last = Number(ls.get(RELOADED_KEY) || 0);
+        if (Date.now() - last > 10 * 60_000) { ls.set(RELOADED_KEY, String(Date.now())); window.location.reload(); return; }
+      }
+      if (measure(sent, received, Number(data.now))) setClockEpoch((n) => n + 1);
       if (data.unchanged && cached.current) {
         cached.current = { ...cached.current, screenName: data.screenName, locationName: data.locationName };
       } else {
@@ -156,7 +169,7 @@ export default function Player() {
   const hasMenu = config.design && config.design.slides.length > 0;
   return (
     <>
-      {hasMenu ? <Slideshow design={config.design!} /> : (
+      {hasMenu ? <Slideshow key={clockEpoch} design={config.design!} /> : (
         <TvStage>
           <div className="kicker">{config.locationName.toUpperCase()}</div>
           <p className="lead">“{config.screenName}” is connected.<br />Choose a menu for it in the Boardly dashboard.</p>
