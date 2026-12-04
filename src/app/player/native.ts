@@ -15,6 +15,8 @@ export type NativeStore = {
   // app 0.5+
   listen?(): void;                // Android's speech recogniser; the words → window.boardlySpeech({text} | {error})
   canListen?(): boolean;          // whether this device has one (Google TV does; Fire TV may not)
+  /** the TV simulator's stand-in: its storage is the only storage (no localStorage shared with other tabs) */
+  isolated?: boolean;
 };
 export const native = (): NativeStore | null => {
   try { return (window as unknown as { BoardlyNative?: NativeStore }).BoardlyNative ?? null; } catch { return null; }
@@ -40,7 +42,7 @@ export const ls = {
     const n = native();
     try {
       const v = n?.get(k);
-      if (v != null) return v;
+      if (v != null || n?.isolated) return v ?? null;
     } catch {}
     let v: string | null = null;
     try { v = localStorage.getItem(k); } catch {}
@@ -50,14 +52,15 @@ export const ls = {
   },
   set: (k: string, v: string) => {
     try { native()?.set(k, v); } catch {}
+    if (native()?.isolated) return;
     try { localStorage.setItem(k, v); } catch {}
   },
   del: (k: string) => {
     try { native()?.remove(k); } catch {}
+    if (native()?.isolated) return;
     try { localStorage.removeItem(k); } catch {}
   },
 };
-
 
 /** What the TV app (0.4+) says about itself and the device. */
 export interface AppInfo { versionCode: number; versionName: string; model: string; manufacturer: string; android: string; needsPowerCut: boolean }

@@ -1,4 +1,5 @@
 "use client";
+import "./sim"; // the TV simulator, when this page runs inside it
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { Design } from "@/lib/design";
 import { Slideshow } from "@/components/Slideshow";

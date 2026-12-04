@@ -126,6 +126,20 @@ check("dashboard opens after choosing a password", (await page(mgr, `/admin/loca
 check("temporary password stops working", (await new Client().login({ email: `mgr-${suffix}@test.dev`, password: "password123" })).status === 401);
 check("store manager can't add logins", (await mgr.req("POST", "/api/users", { role: "location_manager", locationId: locB.id, email: `x-${suffix}@test.dev`, password: "password123" })).status === 403);
 check("store manager has no Team page", (await page(mgr, "/admin/team")).status !== 200);
+// --- TV simulator: open to every login; its TVs are real screens, marked Simulated (left out of Analytics) ---
+check("store manager can open the TV simulator", (await page(mgr, "/admin/simulator")).status === 200);
+{
+  const simTv = new Client();
+  const simUa = "Mozilla/5.0 (Linux; Android 12; onn. 4K Streaming Box Build/SIM; wv) BoardlySim AppleWebKit/537.36";
+  const e = await simTv.req("POST", "/api/device/enroll", { code: locB.enroll_code, screenId: "new", name: "Sim TV", info: { ua: simUa, w: 960, h: 540 } });
+  check("a simulated TV pairs with a store code", e.status === 201 && !!e.data?.token, JSON.stringify(e.data));
+  const c = await simTv.req("GET", "/api/device/config", null, { authorization: `Bearer ${e.data.token}`, "x-boardly-app": "5 0.5.0" });
+  check("a simulated TV gets its config", c.status === 200 || c.status === 304);
+  const html = await (await fetch(`${BASE}/admin/locations/${locB.id}`, { headers: { cookie: mgr.cookie } })).text();
+  check("store page marks the simulated TV", html.includes("Simulated") && html.includes("onn. 4K Streaming Box"));
+  const scr = (await mgr.req("GET", `/api/locations`)).data.find((l) => l.id === locB.id)?.screens.find((x) => x.name === "Sim TV");
+  if (scr) await mgr.req("DELETE", `/api/screens/${scr.id}`);
+}
 check("owner can add a co-owner", (await owner.req("POST", "/api/users", { role: "org_owner", email: `co-${suffix}@test.dev`, password: "password123" })).status === 201);
 check("same email can't get two logins", (await owner.req("POST", "/api/users", { role: "location_manager", locationId: locA.id, email: `MGR-${suffix}@test.dev`, password: "password123" })).status === 409);
 const tmp = (await owner.req("POST", "/api/users", { role: "location_manager", locationId: locA.id, email: `tmp-${suffix}@test.dev`, name: "Temp", password: "password123" })).data;

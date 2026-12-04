@@ -8,11 +8,13 @@ import { PLAYER_VERSION } from "./player-version";
  * which TVs need the new app, what each store's AI assistant uses and costs, and the platform itself.
  */
 export async function analytics() {
-  const online = `s.token_hash is not null and s.last_seen_at > now() - interval '${ONLINE_SECONDS} seconds'`;
+  // TVs in the TV simulator (/admin/simulator) aren't real: they're left out of every count here
+  const real = (a = "s") => `coalesce(${a}.device_info->>'ua', '') not like '%BoardlySim%'`;
+  const online = `s.token_hash is not null and ${real()} and s.last_seen_at > now() - interval '${ONLINE_SECONDS} seconds'`;
   const totals = (await q1<any>(
     `select (select count(*) from organizations)::int as franchises,
             (select count(*) from locations)::int as stores,
-            (select count(*) from screens where token_hash is not null)::int as tvs,
+            (select count(*) from screens s where s.token_hash is not null and ${real()})::int as tvs,
             (select count(*) from screens s where ${online})::int as online,
             (select count(*) from screens where token_hash is null)::int as unpaired,
             (select count(*) from menus)::int as menus,
@@ -22,16 +24,16 @@ export async function analytics() {
   const offline = await q<{ id: string; name: string; store: string; store_id: string; franchise: string; last_seen_at: string | null }>(
     `select s.id, s.name, l.name as store, l.id as store_id, o.name as franchise, s.last_seen_at
        from screens s join locations l on l.id = s.location_id join organizations o on o.id = l.org_id
-      where s.token_hash is not null and not (${online})
+      where s.token_hash is not null and ${real()} and not (${online})
       order by s.last_seen_at desc nulls last`);
 
   const stores = await q<any>(
     `select l.id, l.name, o.id as org_id, o.name as franchise,
-            count(s.id) filter (where s.token_hash is not null)::int as tvs,
+            count(s.id) filter (where s.token_hash is not null and ${real()})::int as tvs,
             count(s.id) filter (where ${online})::int as online,
-            min(nullif(s.app_code, 0)) filter (where s.token_hash is not null) as min_app,
-            (array_agg(s.app_version order by s.app_code) filter (where s.token_hash is not null and s.app_code > 0))[1] as min_app_name,
-            bool_or(s.token_hash is not null and s.app_code = 0) as old_app,
+            min(nullif(s.app_code, 0)) filter (where s.token_hash is not null and ${real()}) as min_app,
+            (array_agg(s.app_version order by s.app_code) filter (where s.token_hash is not null and ${real()} and s.app_code > 0))[1] as min_app_name,
+            coalesce(bool_or(s.token_hash is not null and ${real()} and s.app_code = 0), false) as old_app,
             (select count(*) from screen_outages x where x.location_id = l.id and x.kind = 'no_connection' and x.started_at > now() - interval '7 days')::int as outages7,
             (select coalesce(sum(extract(epoch from (x.ended_at - x.started_at))), 0)::int from screen_outages x
               where x.location_id = l.id and x.kind = 'no_connection' and x.started_at > now() - interval '7 days') as outage_secs7,
@@ -65,7 +67,7 @@ export async function analytics() {
        left join ai_prices p on p.model = m.model order by m.provider, m.model`);
 
   const apps = await q<{ app_version: string; tvs: number }>(
-    `select app_version, count(*)::int as tvs from screens where token_hash is not null group by app_version order by app_version desc`);
+    `select app_version, count(*)::int as tvs from screens s where token_hash is not null and ${real()} group by app_version order by app_version desc`);
 
   // the platform: database size against the hosting plan, uploads, versions
   const dbBytes = Number((await q1<{ n: string }>("select pg_database_size(current_database())::bigint as n").catch(() => null))?.n ?? 0);

@@ -18,7 +18,8 @@ export const GET = route(async (req) => {
   if (!token) throw new HttpError(401, "Missing device token");
 
   const row = await q1<any>(
-    `select s.id as screen_id, s.name as screen_name, s.last_seen_at, s.app_code, l.name as location_name, l.id as location_id,
+    `select s.id as screen_id, s.name as screen_name, s.last_seen_at, s.app_code,
+            coalesce(s.device_info->>'ua', '') like '%BoardlySim%' as simulated, l.name as location_name, l.id as location_id,
             m.id as menu_id, m.version, m.design,
             case when s.identify_until > now() then (extract(epoch from s.identify_until) * 1000)::bigint::text end as identify_id,
             case when s.update_requested_at > now() - interval '10 minutes' then (extract(epoch from s.update_requested_at) * 1000)::bigint::text end as update_id
@@ -32,7 +33,8 @@ export const GET = route(async (req) => {
 
   // a long gap since the last check-in: the TV was offline or switched off (reported on the Analytics page, not the TV)
   const sp = new URL(req.url).searchParams;
-  await recordGap({ id: row.screen_id, location_id: row.location_id, last_seen_at: row.last_seen_at }, Number(sp.get("offlineSince")) || null)
+  // (not for the TV simulator: closing its page isn't an outage)
+  if (!row.simulated) await recordGap({ id: row.screen_id, location_id: row.location_id, last_seen_at: row.last_seen_at }, Number(sp.get("offlineSince")) || null)
     .catch((e) => console.error("[outage]", e));
   const app = appVersionOf(req);
   if (app && app.code !== row.app_code) {

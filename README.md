@@ -356,6 +356,29 @@ asked from a store it only changes that store's prices, asked from Franchise pri
 Prices are found inside the designs themselves (price tables, price lists, custom-board slots) and keyed by
 `category|item|size` (`src/lib/prices.ts`), so there is no second copy of the menu to keep in sync.
 
+## TV simulator (no TV needed)
+
+**TV simulator** in the sidebar (every login) is a pretend onn TV box running the real TV player, for trying a change
+when no TV is nearby. The page plays the part of the Android TV app around the player (`src/app/player/sim.ts`,
+`src/app/admin/simulator/`):
+
+- **Pair it** like a real TV: choose a store and *Type code on the TV*, or use the code it shows on the store's page.
+  Its screen appears on the store's page marked **Simulated**, and is left out of Analytics, outages and the Home page's
+  TV counts. Each simulated TV keeps its pairing in this browser only; *+ Add a TV* makes more.
+- **The remote** (drawn, or the keyboard: arrows, Enter = OK, Esc = Back, H = Home) works as on the TV: Back opens and
+  closes Boardly's Home screen (three quick presses on the code screen open the server box, like the app), arrows move
+  between controls the way Android's WebView does, Home leaves for a Google TV home screen and choosing Boardly there
+  comes back, the mic opens a note about Google's assistant, and Power restarts the box.
+- **Device settings:** the model (onn 4K box, 4K Pro, Full HD stick), the screen size the app sees (960×540 is what
+  most boxes report), the installed app (0.3, 0.4, newest), and the internet on or off (the TV keeps showing its last
+  menu, as a real one does).
+- **Updates and voice:** *Update the app* on an older app downloads, shows Android's Install screen (OK installs) and
+  restarts on the newest version, still paired; on 0.3 the Downloader tile on the home screen does the same. *Speak*
+  in the Editor opens Android's speech screen: talk (your computer's microphone, where the browser allows it) or type.
+
+It's a stand-in, not an emulator: Android itself (its WebView version, memory, the real remote's hardware keys)
+still needs a real TV now and then.
+
 ## History and undo
 
 Every change to a franchise's menus, prices, stores, screens, logins and AI keys is recorded with who made it, when,
@@ -496,7 +519,7 @@ best on a logo with a transparent background.
 
 ## What's tested
 
-- `npm run e2e`: 222 checks — login, one-step franchise creation (owner, first stores, shared menu), franchise page access, store creation, code pairing, tenant isolation between franchises,
+- `npm run e2e`: 226 checks — login, one-step franchise creation (owner, first stores, shared menu), franchise page access, store creation, code pairing, tenant isolation between franchises,
   store-manager limits, menu inheritance and per-screen override, optimistic-locking conflicts, uploads and HTTP Range,
   screen revocation, code rotation, per-store prices reaching only that store's TVs, price permissions, custom boards, history visibility per role and undo (including later changes and redo), the TV Home screen's menu choices and choosing a menu from the TV (with undo), app version reporting, asking a TV to update from the website, the TV Editor (PIN, lockout, saving a shared menu as the store's copy, versions, History), Analytics access and AI prices, and the public privacy page. Passes on both the dev server and the production build.
 - Browser walkthrough (Playwright): admin flows, editor drag/resize/undo/save, TV pairing with a wrong then right code,

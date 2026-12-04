@@ -487,6 +487,7 @@ export function ScreenRow({ screen, menus, online, others }: {
       </td>
       <td>
         <span className={`pill ${status.cls}`}>{status.text}</span>
+        {screen.claimed && /BoardlySim/.test(screen.device_info?.ua ?? "") && <span className="pill none" style={{ marginLeft: 6 }} title="A TV in the TV simulator, not a real one. Left out of Analytics.">Simulated</span>}
         {(device || (screen.claimed && screen.app_code !== undefined)) && <div className="muted small device">{[device, screen.claimed ? `app ${screen.app_version || "0.3"}` : ""].filter(Boolean).join(" · ")}</div>}
       </td>
       <td>
