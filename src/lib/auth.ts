@@ -14,6 +14,17 @@ export interface User {
   location_id: string | null;
   /** given a temporary password by someone else: must choose their own before using the dashboard */
   must_change_password: boolean;
+  theme: Theme;
+  avatar_color: string;
+}
+
+export type Theme = "system" | "light" | "dark";
+export const THEMES: Theme[] = ["system", "light", "dark"];
+/** Remembers the look in this browser so pages are drawn in it from the first frame (read by an inline script). */
+export const THEME_COOKIE = "boardly_theme";
+
+export async function setThemeCookie(theme: Theme) {
+  (await cookies()).set(THEME_COOKIE, theme, { sameSite: "lax", path: "/", maxAge: 365 * 86400 });
 }
 
 const COOKIE = "boardly_session";
@@ -46,7 +57,7 @@ export async function getUser(): Promise<User | null> {
   const token = (await cookies()).get(COOKIE)?.value;
   if (!token) return null;
   return q1<User>(
-    `select u.id, u.email, u.name, u.role, u.org_id, u.location_id, u.must_change_password
+    `select u.id, u.email, u.name, u.role, u.org_id, u.location_id, u.must_change_password, u.theme, u.avatar_color
        from sessions s join users u on u.id = s.user_id
       where s.token_hash = $1 and s.expires_at > now()`,
     [sha256(token)],

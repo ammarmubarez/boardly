@@ -23,8 +23,13 @@ class Client {
       body: body instanceof FormData ? body : body ? JSON.stringify(body) : undefined,
       redirect: "manual",
     });
-    const set = res.headers.get("set-cookie");
-    if (set) this.cookie = set.split(";")[0];
+    // a small cookie jar: the session cookie and the look (light / dark) cookie both come back
+    for (const c of res.headers.getSetCookie?.() ?? []) {
+      const [pair] = c.split(";"); const name = pair.split("=")[0];
+      const jar = new Map(this.cookie ? this.cookie.split("; ").map((x) => [x.split("=")[0], x]) : []);
+      if (/max-age=0|expires=thu, 01 jan 1970/i.test(c)) jar.delete(name); else jar.set(name, pair);
+      this.cookie = [...jar.values()].join("; ");
+    }
     let data = null;
     try { data = await res.json(); } catch {}
     return { status: res.status, data };
@@ -159,6 +164,20 @@ check("store manager can't open the franchise page", (await page(mgr, `/admin/or
 check("owner renames their franchise", (await owner.req("PATCH", `/api/orgs/${org.id}`, { name: `Test Pizza Co ${suffix}` })).data?.name === `Test Pizza Co ${suffix}`);
 check("owner can't rename another franchise", (await owner.req("PATCH", `/api/orgs/${otherOrg.id}`, { name: "hax" })).status === 404);
 check("store manager can't rename the franchise", (await mgr.req("PATCH", `/api/orgs/${org.id}`, { name: "hax" })).status === 403);
+
+// --- your own profile & settings ---
+check("profile & settings page opens", (await page(owner, "/admin/settings")).status === 200);
+const prof = await owner.req("PATCH", "/api/account", { name: "Olive Owner", avatarColor: "violet", theme: "dark" });
+check("save name, badge colour and dark mode", prof.status === 200 && prof.data.name === "Olive Owner" && prof.data.avatar_color === "violet" && prof.data.theme === "dark");
+check("unknown theme refused", (await owner.req("PATCH", "/api/account", { theme: "neon" })).status === 400);
+check("unknown badge colour refused", (await owner.req("PATCH", "/api/account", { avatarColor: "plaid" })).status === 400);
+check("email change needs the current password", (await owner.req("PATCH", "/api/account", { email: `owner2-${suffix}@test.dev`, currentPassword: "wrong-one" })).status === 400);
+check("can't take someone else's email", (await owner.req("PATCH", "/api/account", { email: `other-${suffix}@test.dev`, currentPassword: "owner-pass-12" })).status !== 200);
+const themedLogin = await fetch(BASE + "/api/auth/login", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ email: `owner-${suffix}@test.dev`, password: "owner-pass-12" }) });
+check("signing in brings back your look", (themedLogin.headers.get("set-cookie") ?? "").includes("boardly_theme=dark"));
+check("sign out other devices", (await owner.req("DELETE", "/api/account/sessions")).status === 200 && (await owner.req("GET", "/api/account/sessions")).data?.others === 0);
+check("still signed in here after signing out the others", (await page(owner, "/admin/settings")).status === 200);
+await owner.req("PATCH", "/api/account", { theme: "system" });
 
 // --- a franchise in one step: owner login, first stores and a shared menu ---
 const quick = await admin.req("POST", "/api/orgs", {

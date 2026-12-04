@@ -1,6 +1,6 @@
 import { route, json, body, str } from "@/lib/api";
 import { q, q1 } from "@/lib/db";
-import { createSession, HttpError } from "@/lib/auth";
+import { createSession, HttpError, setThemeCookie, THEMES, type Theme } from "@/lib/auth";
 import { verifyPassword } from "@/lib/crypto";
 
 // naive in-memory throttle; move to Redis/DB if you run more than one instance
@@ -23,5 +23,8 @@ export const POST = route(async (req) => {
   attempts.delete(email);
   await q("update users set last_login_at = now() where id = $1", [user.id]);
   await createSession(user.id);
+  // the look chosen in Profile & settings follows the person to this browser
+  const theme = (await q1<{ theme: Theme }>("select theme from users where id = $1", [user.id]))?.theme;
+  if (theme && THEMES.includes(theme)) await setThemeCookie(theme);
   return json({ ok: true });
 });

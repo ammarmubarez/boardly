@@ -2,11 +2,13 @@
 import { useMemo, useState } from "react";
 import { api } from "@/lib/client";
 import { MIN_PASSWORD, temporaryPassword } from "@/lib/passwords";
+import { Avatar } from "./Avatar";
 import { Field, Kebab, Modal } from "./ui";
 import { Footer, useAction } from "./forms";
 import { Empty } from "./page";
 
 export interface TeamRow {
+  avatar_color?: string;
   id: string; name: string; email: string; role: "org_owner" | "location_manager";
   org_id: string; org_name: string; location_id: string | null; location_name: string | null;
   must_change_password: boolean; last_login_at: string | null;
@@ -15,8 +17,6 @@ type Org = { id: string; name: string };
 type Store = { id: string; name: string; org_id: string };
 
 const who = (r: { name: string; email: string }) => r.name || r.email;
-const initials = (r: { name: string; email: string }) =>
-  who(r).split(/[\s@.]+/).filter(Boolean).slice(0, 2).map((s) => s[0]!.toUpperCase()).join("");
 
 export function TeamTable({ rows, me, orgs, stores, showOrg }: { rows: TeamRow[]; me: string; orgs: Org[]; stores: Store[]; showOrg: boolean }) {
   const [term, setTerm] = useState("");
@@ -55,7 +55,7 @@ export function TeamTable({ rows, me, orgs, stores, showOrg }: { rows: TeamRow[]
             <tr key={r.id}>
               <td>
                 <span className="withthumb">
-                  <span className="avatar sm" aria-hidden>{initials(r)}</span>
+                  <Avatar id={r.id} name={r.name} email={r.email} color={r.avatar_color} size={32} />
                   <span><b>{who(r)}</b>{r.name && <small>{r.email}</small>}</span>
                 </span>
               </td>

@@ -11,7 +11,7 @@ export default async function TeamPage() {
   if (u.role === "location_manager") redirect("/admin");
   const admin = u.role === "platform_admin";
   const rows = await q<TeamRow>(
-    `select u.id, u.name, u.email, u.role, u.org_id, o.name as org_name, u.location_id, l.name as location_name,
+    `select u.id, u.name, u.email, u.avatar_color, u.role, u.org_id, o.name as org_name, u.location_id, l.name as location_name,
             u.must_change_password, u.last_login_at
        from users u
        join organizations o on o.id = u.org_id

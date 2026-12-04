@@ -1,5 +1,6 @@
 import { requireUser } from "@/lib/auth";
-import { LogoutButton } from "@/components/forms";
+import { AccountMenu } from "@/components/AccountMenu";
+import { Avatar } from "@/components/Avatar";
 import { Nav, type NavItem } from "@/components/Nav";
 import { cloudUrl } from "@/lib/cloud";
 
@@ -14,30 +15,17 @@ export default async function AdminLayout({ children }: { children: React.ReactN
   else if (u.role === "org_owner") items.push({ href: `/admin/orgs/${u.org_id}`, label: "My franchise", icon: "franchise", also: ["/admin/locations"] });
   else items.push({ href: "/admin/locations", label: "Stores", icon: "store", also: ["/admin/orgs"] });
   if (u.role !== "location_manager") items.push({ href: "/admin/team", label: "Team", icon: "team" });
-  const who = u.name || u.email;
   const online = cloudUrl();
-  const initials = who.split(/[\s@.]+/).filter(Boolean).slice(0, 2).map((s) => s[0]!.toUpperCase()).join("");
 
   return (
     <div className="shell">
       <aside className="side">
         <div className="brand"><span className="mark" aria-hidden>B</span>Boardly</div>
-        <div className="acct">
-          <div className="avatar" aria-hidden>{initials}</div>
-          <div className="acct-text"><b>{who}</b><span>{roleLabel}</span></div>
-        </div>
         <div className="nav-label">Pages</div>
         <Nav items={items} />
         <div className="side-foot">
-          <a className="nav" href="/player" target="_blank" rel="noreferrer">
-            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="M3 5h18v12H3zM8 21h8" /></svg>
-            Open TV player
-          </a>
-          <a className="nav" href="/password">
-            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden><rect x="4" y="11" width="16" height="10" rx="2" /><path d="M8 11V7a4 4 0 0 1 8 0v4" /></svg>
-            Change password
-          </a>
-          <LogoutButton />
+          <AccountMenu avatar={<Avatar id={u.id} name={u.name} email={u.email} color={u.avatar_color} size={32} />}
+            name={u.name || u.email} sub={roleLabel} email={u.email} theme={u.theme} />
         </div>
       </aside>
       <main className="main">
