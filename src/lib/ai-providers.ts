@@ -34,7 +34,38 @@ export interface Image { mediaType: string; data: string }
 
 /** An error answer from a provider, with its HTTP status and its own message. */
 export class AiHttpError extends Error {
-  constructor(public provider: Provider, public status: number, message: string) { super(message); }
+  constructor(public provider: Provider, public status: number, message: string, public quota?: Quota) { super(message); }
+}
+
+/** What a "too many requests" (429) answer says about which limit was hit. */
+export interface Quota {
+  /** the key is being treated as free tier (Gemini's quota names say so) */
+  freeTier: boolean;
+  /** the limit is 0: this key can't use this model at all, waiting won't help */
+  none: boolean;
+  /** per minute (wait and retry), per day, or unknown */
+  per: "minute" | "day" | "";
+  /** the provider's suggested wait, in seconds */
+  retryAfter?: number;
+  /** out of credit / billing problem rather than a rate limit */
+  billing: boolean;
+}
+
+function readQuota(data: any, text: string, res: Response): Quota {
+  const err = data?.error ?? {};
+  const details: any[] = Array.isArray(err.details) ? err.details : [];
+  const violations: any[] = details.flatMap((d) => (Array.isArray(d?.violations) ? d.violations : []));
+  const all = `${text} ${violations.map((v) => `${v.quotaMetric ?? ""} ${v.quotaId ?? ""}`).join(" ")}`;
+  const delay = details.find((d) => typeof d?.retryDelay === "string")?.retryDelay as string | undefined;
+  const header = Number(res.headers.get("retry-after"));
+  const msg = String(err.message ?? data?.message ?? text);
+  return {
+    freeTier: /free[_-]?tier/i.test(all),
+    none: violations.some((v) => String(v.quotaValue) === "0") || /limit: 0\b/.test(msg),
+    per: /PerMinute|per minute|_minute|rpm|tpm/i.test(all) ? "minute" : /PerDay|per day|rpd/i.test(all) ? "day" : "",
+    retryAfter: delay ? parseFloat(delay) : Number.isFinite(header) && header > 0 ? header : undefined,
+    billing: /credit|billing|prepay|insufficient_quota|exceeded your current quota.*plan/i.test(msg) && !violations.length,
+  };
 }
 
 // Base URLs can be overridden for tests; in production they are the providers' own.
@@ -46,6 +77,20 @@ const base = {
 
 // one step of the design assistant can be a whole board of HTML from a reasoning model: allow it 10 minutes
 async function call(provider: Provider, url: string, init: RequestInit, timeoutMs = 600_000): Promise<any> {
+  // a per-minute limit clears by itself: wait as long as the provider asks (up to 30 s), twice at most
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await callOnce(provider, url, init, timeoutMs);
+    } catch (e) {
+      const q = e instanceof AiHttpError && (e.status === 429 || e.status === 503) ? e.quota : undefined;
+      const wait = e instanceof AiHttpError && e.status === 503 ? 5 : q && !q.none && !q.billing && q.per !== "day" ? Math.min(q.retryAfter ?? 10, 30) : 0;
+      if (!wait || attempt >= 2) throw e;
+      await new Promise((r) => setTimeout(r, wait * 1000));
+    }
+  }
+}
+
+async function callOnce(provider: Provider, url: string, init: RequestInit, timeoutMs: number): Promise<any> {
   let res: Response;
   try {
     res = await fetch(url, { ...init, signal: AbortSignal.timeout(timeoutMs) });
@@ -57,7 +102,7 @@ async function call(provider: Provider, url: string, init: RequestInit, timeoutM
   try { data = JSON.parse(text); } catch { /* not JSON */ }
   if (!res.ok) {
     const msg = data?.error?.message ?? data?.message ?? text.slice(0, 300);
-    throw new AiHttpError(provider, res.status, String(msg || res.statusText));
+    throw new AiHttpError(provider, res.status, String(msg || res.statusText), res.status === 429 ? readQuota(data, text, res) : undefined);
   }
   return data;
 }
@@ -315,19 +360,41 @@ export async function listModels(provider: Provider, key: string): Promise<Model
 
 /** A sentence for the person, from an error any provider raised. */
 export function aiErrorMessage(e: unknown, cfg?: Pick<AiConfig, "provider" | "source">): string {
+  // the provider's own words, in the window where Boardly runs, for when the short message isn't enough
+  if (e instanceof AiHttpError || e instanceof Anthropic.APIError) console.warn(`[boardly] AI request refused (${e.status}):`, e.message);
   const name = cfg ? PROVIDER_NAME[cfg.provider] : "AI";
   const where = cfg?.source === "store" ? "Check this store's key on its AI tab." : cfg?.source === "franchise" ? "Check it under AI assistant in the sidebar." : "";
-  let status: number | undefined, detail = "";
+  let status: number | undefined, detail = "", quota: Quota | undefined;
   if (e instanceof Anthropic.APIError) { status = e.status; detail = (e.error as any)?.error?.message ?? ""; }
-  else if (e instanceof AiHttpError) { status = e.status; detail = e.message; }
+  else if (e instanceof AiHttpError) { status = e.status; detail = e.message; quota = e.quota; }
   else {
     const why = e instanceof Error && e.message ? ` (${e.message.slice(0, 160)})` : "";
     return `Something went wrong with the assistant${why}. Try again.`;
   }
   if (status === 401 || status === 403) return `The ${name} key isn't valid or doesn't have access. ${where}`.trim();
-  if (status === 429) return `${name} says this key is out of credit or busy right now. Check the account's billing, or try again in a minute.`;
+  if (status === 429) return quotaMessage(name, cfg?.provider, detail, quota, where);
   if (status === 404) return `${name} doesn't know the model chosen for this key. ${where || "Check AI_MODEL."}`.trim();
   if (status === 400) return `${name} couldn't take that request${detail ? `: ${detail.slice(0, 200)}` : "."}`;
   if (!status) return `Couldn't reach ${name} (${detail || "network"}). Try again.`;
   return `${name} had a problem (${status}). Try again.`;
+}
+
+/** Which limit a 429 hit, in words, with what to do about it. */
+function quotaMessage(name: string, provider: Provider | undefined, detail: string, q: Quota | undefined, where: string): string {
+  const model = /model: ([\w.-]+)/.exec(detail)?.[1];
+  // Gemini's first line is generic ("You exceeded your current quota…"); the line naming the limit is the useful one
+  const line = detail.split("\n").map((l) => l.replace(/^\*\s*/, "").trim()).find((l) => /Quota exceeded for metric/i.test(l))
+    ?? detail.split(/\n|\. For more/)[0];
+  const said = line ? ` (${name}: “${line.slice(0, 200)}”)` : "";
+  if (q?.freeTier) {
+    return `${name} answered that this key is on the free tier${q.none ? `, which can't use ${model ?? "this model"}` : ""}, even if your account is paid${said}. `
+      + (provider === "gemini"
+        ? "That happens when the key was made in a different Google project from the one with your credit. In Google AI Studio → API keys, check which project this key belongs to and that the project shows a paid tier, or create a new key in the project with your credit and paste it here. "
+        : "Check that billing is set up for the account this key belongs to. ")
+      + where;
+  }
+  if (q?.billing) return `${name} says this account is out of credit or its billing isn't set up${said}. ${where}`.trim();
+  if (q?.per === "day") return `${name}'s daily limit for ${model ?? "this model"} on this key is used up${said}. It resets tomorrow; a Flash model has higher limits.`;
+  if (q?.per === "minute") return `${name} is limiting how fast this key can send requests to ${model ?? "this model"}${said}. Boardly waited and tried again; try once more in a minute, or pick a Flash model, which has higher limits.`;
+  return `${name} turned the request away as too many${said}. Try again in a minute.`;
 }
