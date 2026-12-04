@@ -26,7 +26,7 @@ export const POST = route(async (req) => {
     const password = str(b.ownerPassword, "ownerPassword", 200);
     if (password.length < 8) throw new HttpError(400, "Password must be at least 8 characters");
     if (await q1("select 1 from users where email = $1", [email])) throw new HttpError(409, "That email already has an account");
-    await q("insert into users (email, name, password_hash, role, org_id) values ($1, $2, $3, 'org_owner', $4)", [
+    await q("insert into users (email, name, password_hash, role, org_id, must_change_password) values ($1, $2, $3, 'org_owner', $4, true)", [
       email, str(b.ownerName, "ownerName", 200, false), hashPassword(password), org.id,
     ]);
   }

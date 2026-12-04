@@ -14,6 +14,7 @@ export default async function AdminLayout({ children }: { children: React.ReactN
   items.push(u.role === "location_manager"
     ? { href: `/admin/locations/${u.location_id}/ai`, label: "AI assistant", icon: "spark" }
     : { href: "/admin/ai", label: "AI assistant", icon: "spark" });
+  if (u.role !== "location_manager") items.push({ href: "/admin/team", label: "Team", icon: "team" });
   const who = u.name || u.email;
   const online = cloudUrl();
   const initials = who.split(/[\s@.]+/).filter(Boolean).slice(0, 2).map((s) => s[0]!.toUpperCase()).join("");
@@ -32,6 +33,10 @@ export default async function AdminLayout({ children }: { children: React.ReactN
           <a className="nav" href="/player" target="_blank" rel="noreferrer">
             <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="M3 5h18v12H3zM8 21h8" /></svg>
             Open TV player
+          </a>
+          <a className="nav" href="/password">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden><rect x="4" y="11" width="16" height="10" rx="2" /><path d="M8 11V7a4 4 0 0 1 8 0v4" /></svg>
+            Change password
           </a>
           <LogoutButton />
         </div>

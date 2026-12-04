@@ -23,8 +23,15 @@ on Fire TV Sticks / onn devices. You keep a central database of every franchise,
 | Role | Sees | Can do |
 |---|---|---|
 | **Platform admin** (you / your team) | every franchise, store, screen, menu | everything, including editing any menu on a customer's behalf |
-| **Franchise owner** | all stores in *their* franchise | add stores, make franchise-wide menus, assign menus, create store-manager logins |
+| **Franchise owner** | all stores in *their* franchise | add stores, make franchise-wide menus, assign menus, manage their franchise's logins |
 | **Store manager** | their one store | edit their store's menus, manage their screens |
+
+**One login per person.** The **Team** page lists everyone who can sign in. Use **Add login** to give a person
+access to a whole franchise (owner) or to one store (manager). Boardly makes a temporary password and shows the details
+to send them; the first time they sign in they choose their own. From each person's ··· menu you can change their
+name or access, reset their password (they're signed out everywhere) or remove the login. Owners manage the owners
+and managers of their own franchise; platform admins manage everyone's. Anyone can change their own password from
+**Change password** in the sidebar.
 
 A menu is either **franchise-wide** (owner designs once, any store can show it) or **store-only**.
 Menus are managed on each store's page and on the franchise page (there is no separate Menus page).

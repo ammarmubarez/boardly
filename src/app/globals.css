@@ -534,3 +534,16 @@ ul.list li:last-child { border-bottom: 0; }
 .t-status .dot { width: 8px; height: 8px; border-radius: 50%; background: #c4c6ca; display: inline-block; }
 .t-status .dot.on { background: var(--ok); }
 .t-status .dot.off { background: var(--bad); }
+
+/* Team */
+.avatar.sm { width: 32px; height: 32px; font-size: 12px; flex: none; }
+.tbl .role { font-weight: 600; }
+select.filter { width: auto; max-width: 260px; height: 36px; border: 1px solid var(--line); border-radius: 999px; padding: 0 30px 0 14px; background-color: #fff; font: inherit; font-size: 13px; }
+.radio-sub { display: block; font-weight: 400; color: var(--muted); font-size: 12px; margin-top: 2px; }
+.radio-extra { padding: 4px 14px 12px 40px; }
+.fld-group-label { font-size: 13px; font-weight: 600; margin: 14px 0 6px; }
+.share-box { display: grid; grid-template-columns: max-content 1fr; gap: 8px 16px; margin: 0 0 16px; padding: 14px 16px; background: var(--soft); border-radius: 10px; font-size: 14px; }
+.share-box dt { color: var(--muted); }
+.share-box dd { margin: 0; word-break: break-all; font-weight: 500; }
+.login.solo { grid-template-columns: minmax(0, 1fr); }
+.login.solo .login-form .box { margin: auto; }

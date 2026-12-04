@@ -73,6 +73,10 @@ create table if not exists users (
   created_at     timestamptz not null default now()
 );
 
+-- upgrades: logins made by someone else must pick their own password first; when each login was last used
+alter table users add column if not exists must_change_password boolean not null default false;
+alter table users add column if not exists last_login_at timestamptz;
+
 create table if not exists sessions (
   token_hash  text primary key,
   user_id     uuid not null references users(id) on delete cascade,

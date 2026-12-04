@@ -1,5 +1,5 @@
 import { route, json, body, str } from "@/lib/api";
-import { q1 } from "@/lib/db";
+import { q, q1 } from "@/lib/db";
 import { createSession, HttpError } from "@/lib/auth";
 import { verifyPassword } from "@/lib/crypto";
 
@@ -21,6 +21,7 @@ export const POST = route(async (req) => {
     throw new HttpError(401, "Wrong email or password");
   }
   attempts.delete(email);
+  await q("update users set last_login_at = now() where id = $1", [user.id]);
   await createSession(user.id);
   return json({ ok: true });
 });

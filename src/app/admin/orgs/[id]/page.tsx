@@ -49,7 +49,7 @@ export default async function OrgPage({ params }: { params: Promise<{ id: string
         <MenusTable rows={menus} from={here} canDelete={() => true} emptyAction={createMenu} />
       </Section>
 
-      <Section title="Owner logins" sub="Franchise owners see every store of this brand." aside={<AddLoginButton role="org_owner" orgId={org.id} label="Add owner login" />}>
+      <Section title="Owner logins" sub="Franchise owners see every store of this brand." aside={<><Link className="link" href="/admin/team">Manage on Team</Link><AddLoginButton role="org_owner" orgId={org.id} label="Add owner login" /></>}>
         {owners.length === 0 ? <p className="muted">No owner logins yet.</p> : (
           <ul className="list">{owners.map((o) => <li key={o.id}><b>{o.name || o.email}</b>{o.name && <span className="muted"> · {o.email}</span>}</li>)}</ul>
         )}

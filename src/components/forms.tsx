@@ -12,7 +12,7 @@ import type { StoreFormOrg } from "@/lib/queries";
 import { TIMEZONES } from "@/lib/stores";
 
 /** Runs an async action, surfaces errors, refreshes server data on success. */
-function useAction() {
+export function useAction() {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -23,7 +23,7 @@ function useAction() {
   return { busy, error, setError, run, router };
 }
 
-function Footer({ busy, onCancel, submit, extra, disabled, busyText = "Saving…" }: {
+export function Footer({ busy, onCancel, submit, extra, disabled, busyText = "Saving…" }: {
   busy: boolean; onCancel: () => void; submit: string; extra?: React.ReactNode;
   /** can't submit yet (e.g. the form isn't filled in), without claiming to be saving */
   disabled?: boolean; busyText?: string;

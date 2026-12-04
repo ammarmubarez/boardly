@@ -127,7 +127,7 @@ export default async function LocationPage({ params }: { params: Promise<{ id: s
             <dt>Managers</dt>
             <dd>
               {managers.length === 0 ? <span className="muted">No manager logins</span> : <ul className="plain">{managers.map((m) => <li key={m.email}>{m.name ? <>{m.name} <span className="muted">· {m.email}</span></> : m.email}</li>)}</ul>}
-              {canManage && <div style={{ marginTop: 10 }}><AddLoginButton role="location_manager" locationId={loc.id} label="Add manager login" /></div>}
+              {canManage && <div style={{ marginTop: 10, display: "flex", gap: 12, alignItems: "center" }}><AddLoginButton role="location_manager" locationId={loc.id} label="Add manager login" /><Link className="link small" href="/admin/team">Manage on Team</Link></div>}
             </dd>
           </dl>
         </Section>

@@ -110,6 +110,45 @@ check("manager can edit own store", (await mgr.req("PATCH", `/api/locations/${lo
 check("manager can't delete store", (await mgr.req("DELETE", `/api/locations/${locB.id}`)).status === 403);
 check("manager can't open the franchise-wide menu", (await mgr.req("GET", `/api/menus/${menu.id}`)).status === 404);
 
+// --- one login per person: temporary passwords, team management, tenant limits ---
+const page = async (c, path) => { const r = await fetch(BASE + path, { headers: { cookie: c.cookie }, redirect: "manual" }); return { status: r.status, to: r.headers.get("location") ?? "" }; };
+check("new login must choose a password before using the dashboard", (await page(mgr, "/admin")).to.includes("/password"));
+check("the choose-a-password page opens", (await page(mgr, "/password")).status === 200);
+check("wrong temporary password refused", (await mgr.req("POST", "/api/account/password", { current: "nope-nope", next: "manager-pass-1" })).status === 400);
+check("too-short new password refused", (await mgr.req("POST", "/api/account/password", { current: "password123", next: "short" })).status === 400);
+check("manager chooses own password", (await mgr.req("POST", "/api/account/password", { current: "password123", next: "manager-pass-1" })).status === 200);
+check("dashboard opens after choosing a password", (await page(mgr, `/admin/locations/${locB.id}`)).status === 200);
+check("temporary password stops working", (await new Client().login({ email: `mgr-${suffix}@test.dev`, password: "password123" })).status === 401);
+check("store manager can't add logins", (await mgr.req("POST", "/api/users", { role: "location_manager", locationId: locB.id, email: `x-${suffix}@test.dev`, password: "password123" })).status === 403);
+check("store manager has no Team page", (await page(mgr, "/admin/team")).status !== 200);
+check("owner can add a co-owner", (await owner.req("POST", "/api/users", { role: "org_owner", email: `co-${suffix}@test.dev`, password: "password123" })).status === 201);
+check("same email can't get two logins", (await owner.req("POST", "/api/users", { role: "location_manager", locationId: locA.id, email: `MGR-${suffix}@test.dev`, password: "password123" })).status === 409);
+const tmp = (await owner.req("POST", "/api/users", { role: "location_manager", locationId: locA.id, email: `tmp-${suffix}@test.dev`, name: "Temp", password: "password123" })).data;
+check("owner adds a manager for another store", !!tmp?.id);
+const other = new Client();
+await other.login({ email: `other-${suffix}@test.dev`, password: "password123" });
+check("another franchise's owner can't touch this login", (await other.req("PATCH", `/api/users/${tmp.id}`, { name: "hax" })).status === 404
+  && (await other.req("DELETE", `/api/users/${tmp.id}`)).status === 404);
+check("store manager can't change another login", (await mgr.req("PATCH", `/api/users/${tmp.id}`, { name: "hax" })).status === 404);
+check("can't move a manager to another franchise's store", (await owner.req("PATCH", `/api/users/${tmp.id}`, { role: "location_manager", locationId: otherLoc.id })).status === 404);
+const tmpC = new Client();
+await tmpC.login({ email: `tmp-${suffix}@test.dev`, password: "password123" });
+await tmpC.req("POST", "/api/account/password", { current: "password123", next: "temp-pass-12" });
+check("owner moves a manager to another store", (await owner.req("PATCH", `/api/users/${tmp.id}`, { role: "location_manager", locationId: locB.id })).status === 200);
+check("moving someone signs them out", (await tmpC.req("PATCH", `/api/locations/${locB.id}`, { name: "Airport T2" })).status === 401);
+await tmpC.login({ email: `tmp-${suffix}@test.dev`, password: "temp-pass-12" });
+check("after moving, they reach the new store", (await tmpC.req("PATCH", `/api/locations/${locB.id}`, { name: "Airport T2" })).status === 200);
+check("and not the old one", (await tmpC.req("PATCH", `/api/locations/${locA.id}`, { name: "x" })).status === 404);
+check("owner resets a password", (await owner.req("PATCH", `/api/users/${tmp.id}`, { password: "fresh-temp-1" })).status === 200);
+check("reset signs them out", (await tmpC.req("PATCH", `/api/locations/${locB.id}`, { name: "Airport T2" })).status === 401);
+check("old password stops working after a reset", (await tmpC.login({ email: `tmp-${suffix}@test.dev`, password: "temp-pass-12" })).status === 401);
+check("reset password is temporary again", (await tmpC.login({ email: `tmp-${suffix}@test.dev`, password: "fresh-temp-1" })).status === 200 && (await page(tmpC, "/admin")).to.includes("/password"));
+check("owner removes a login", (await owner.req("DELETE", `/api/users/${tmp.id}`)).status === 200);
+check("removed login is signed out and can't sign in", (await tmpC.req("PATCH", `/api/locations/${locB.id}`, { name: "Airport T2" })).status === 401
+  && (await new Client().login({ email: `tmp-${suffix}@test.dev`, password: "fresh-temp-1" })).status === 401);
+await owner.req("POST", "/api/account/password", { current: "password123", next: "owner-pass-12" });
+check("Team page opens for the owner", (await page(owner, "/admin/team")).status === 200);
+
 // --- assets ---
 // --- prices: one place for every store's prices ---
 const LATTE = "hot|latte|hot 12 oz"; // category|item|size of the price table saved above

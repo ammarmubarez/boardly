@@ -12,6 +12,8 @@ export interface User {
   role: Role;
   org_id: string | null;
   location_id: string | null;
+  /** given a temporary password by someone else: must choose their own before using the dashboard */
+  must_change_password: boolean;
 }
 
 const COOKIE = "boardly_session";
@@ -44,18 +46,36 @@ export async function getUser(): Promise<User | null> {
   const token = (await cookies()).get(COOKIE)?.value;
   if (!token) return null;
   return q1<User>(
-    `select u.id, u.email, u.name, u.role, u.org_id, u.location_id
+    `select u.id, u.email, u.name, u.role, u.org_id, u.location_id, u.must_change_password
        from sessions s join users u on u.id = s.user_id
       where s.token_hash = $1 and s.expires_at > now()`,
     [sha256(token)],
   );
 }
 
-/** For pages: redirect to /login when signed out. */
-export async function requireUser(): Promise<User> {
+/** For pages: redirect to /login when signed out, and to /password while a temporary password is in use. */
+export async function requireUser(opts: { allowTemporaryPassword?: boolean } = {}): Promise<User> {
   const u = await getUser();
   if (!u) redirect("/login");
+  if (u.must_change_password && !opts.allowTemporaryPassword) redirect("/password");
   return u;
+}
+
+/**
+ * Who may manage whose login. Platform admins: every franchise owner and store manager. Franchise owners: the other
+ * owners and every store manager of their own franchise. Nobody manages their own login here (that's /password).
+ */
+export function canManageLogin(actor: User, target: { id: string; role: Role; org_id: string | null }) {
+  if (target.id === actor.id || target.role === "platform_admin") return false;
+  if (actor.role === "platform_admin") return true;
+  return actor.role === "org_owner" && target.org_id === actor.org_id;
+}
+
+/** Sign everyone out of this login except, optionally, the session making the request. */
+export async function endSessions(userId: string, keepCurrent = false) {
+  const token = keepCurrent ? (await cookies()).get(COOKIE)?.value : undefined;
+  if (token) await q("delete from sessions where user_id = $1 and token_hash <> $2", [userId, sha256(token)]);
+  else await q("delete from sessions where user_id = $1", [userId]);
 }
 
 /** For API routes: throw an HttpError that the route wrapper converts to JSON. */
