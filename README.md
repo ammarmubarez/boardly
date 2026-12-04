@@ -380,7 +380,7 @@ best on a logo with a transparent background.
 
 ## What's tested
 
-- `npm run e2e`: 86 checks — login, franchise/store creation, code pairing, tenant isolation between franchises,
+- `npm run e2e`: 114 checks — login, franchise/store creation, code pairing, tenant isolation between franchises,
   store-manager limits, menu inheritance and per-screen override, optimistic-locking conflicts, uploads and HTTP Range,
   screen revocation, code rotation, per-store prices reaching only that store's TVs, price permissions, custom boards. Passes on both the dev server and the production build.
 - Browser walkthrough (Playwright): admin flows, editor drag/resize/undo/save, TV pairing with a wrong then right code,
