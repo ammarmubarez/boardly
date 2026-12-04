@@ -114,17 +114,37 @@ export const assetUrl = (id: string) => `/api/assets/${id}`;
  * `sweep` seconds, then waits `pause` seconds. CSS keyframe percentages can't come from variables, so each
  * sweep/pause ratio gets its own small @keyframes rule, returned as `css` to render next to the element.
  */
-function shineAnim(sh: Shine, base?: string): { style: CSSProperties; css: string } {
+function shineAnim(sh: Shine, base: string | undefined, startedAt: number): { style: CSSProperties; css: string } {
   const { sweep, pause } = shineTiming(sh);
   const total = sweep + pause;
+  // Every shine runs on the wall clock, not from when it appeared: all shines on a board, and every TV in the
+  // store (their clocks are set over the internet), sweep at the same moment. A negative delay jumps the
+  // animation forward to where the clock says it should be.
+  const delay = -(startedAt % Math.round(total * 1000));
   const at = Math.round((sweep / total) * 1000) / 10;
   // background-position where the band is just off the left / right edge (text has a narrower band than images)
   const [from, to] = base === undefined ? [96, 4] : [86, 14];
   const name = `bd-sh-${base === undefined ? "i" : "t"}-${String(at).replace(".", "_")}`;
   return {
-    style: { "--shine": sh.color, "--shine-base": base, animation: `${name} ${total}s linear infinite` } as CSSProperties,
+    style: { "--shine": sh.color, "--shine-base": base, animation: `${name} ${total}s linear ${delay}ms infinite` } as CSSProperties,
     css: `@keyframes ${name}{0%{background-position:${from}% 50%}${at}%,100%{background-position:${to}% 50%}}`,
   };
+}
+
+/** The time this element appeared: its CSS animation starts then, so the clock offset is taken from it once. */
+function useStartedAt() {
+  const [t] = useState(() => Date.now());
+  return t;
+}
+
+function ShineText({ sh, color, text }: { sh: Shine; color: string; text: string }) {
+  const a = shineAnim(sh, color, useStartedAt());
+  return <><style>{a.css}</style><span className="bd-shine-text" style={a.style}>{text}</span></>;
+}
+
+function ShineMask({ sh, mask }: { sh: Shine; mask: string }) {
+  const a = shineAnim(sh, undefined, useStartedAt());
+  return <><style>{a.css}</style><div className="bd-shine" style={{ ...a.style, WebkitMask: mask, mask }} /></>;
 }
 
 function MenuBlock({ el }: { el: MenuEl }) {
@@ -174,7 +194,7 @@ export function ElementContent({ el, playVideo = true }: { el: El; playVideo?: b
             fontSize: el.fontSize, fontWeight: el.fontWeight, fontFamily: el.fontFamily, color: el.color, textAlign: el.align,
           }}
         >
-          {el.shine ? (() => { const a = shineAnim(el.shine, el.color); return <><style>{a.css}</style><span className="bd-shine-text" style={a.style}>{el.text}</span></>; })() : el.text}
+          {el.shine ? <ShineText sh={el.shine} color={el.color} text={el.text} /> : el.text}
         </div>
       );
     case "shape":
@@ -195,7 +215,7 @@ export function ElementContent({ el, playVideo = true }: { el: El; playVideo?: b
       return (
         <div style={{ position: "relative", width: "100%", height: "100%" }}>
           {img}
-          {(() => { const a = shineAnim(el.shine); return <><style>{a.css}</style><div className="bd-shine" style={{ ...a.style, WebkitMask: mask, mask }} /></>; })()}
+          <ShineMask sh={el.shine} mask={mask} />
         </div>
       );
     }
