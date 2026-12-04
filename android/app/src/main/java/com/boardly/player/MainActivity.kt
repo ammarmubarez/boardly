@@ -177,7 +177,7 @@ class MainActivity : Activity() {
                 setSupportZoom(false)
             }
             // the page keeps its device token here instead of only in localStorage, which belongs to one address
-            addJavascriptInterface(Store(context), "BoardlyNative")
+            addJavascriptInterface(Store(context) { url -> handler.post { moveTo(url) } }, "BoardlyNative")
             webViewClient = object : WebViewClient() {
                 override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
                     failed = false
@@ -307,12 +307,23 @@ class MainActivity : Activity() {
         return super.dispatchKeyEvent(event)
     }
 
-    /** Key-value storage for the player page (device token, cached menu), kept by the app. */
-    class Store(context: Context) {
+    /** The Boardly this TV used has moved (e.g. from a laptop to the online Boardly): remember and load the new one. */
+    private fun moveTo(raw: String) {
+        val url = normalize(raw) ?: return
+        if (url == playerUrl()) return
+        prefs.edit().putString(KEY_URL, url).apply()
+        failures = 0
+        showStatus(null)
+        web?.loadUrl(url)
+    }
+
+    /** Key-value storage for the player page (device token, cached menu), kept by the app; and the page's way to move it. */
+    class Store(context: Context, private val onServer: (String) -> Unit) {
         private val p = context.getSharedPreferences("boardly_page", Context.MODE_PRIVATE)
         @JavascriptInterface fun get(key: String): String? = p.getString(key, null)
         @JavascriptInterface fun set(key: String, value: String) { p.edit().putString(key, value).apply() }
         @JavascriptInterface fun remove(key: String) { p.edit().remove(key).apply() }
+        @JavascriptInterface fun setServer(url: String) = onServer(url)
     }
 
     companion object {

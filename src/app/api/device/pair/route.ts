@@ -2,6 +2,7 @@ import { route, json, body } from "@/lib/api";
 import { q, q1 } from "@/lib/db";
 import { HttpError } from "@/lib/auth";
 import { pairingCode, sha256 } from "@/lib/crypto";
+import { moveTo } from "@/lib/cloud";
 
 const TTL_MIN = 15;
 const tries = new Map<string, { n: number; reset: number }>();
@@ -46,6 +47,8 @@ export const GET = route(async (req) => {
   const token = /^Bearer (.+)$/.exec(req.headers.get("authorization") || "")?.[1];
   if (!token) throw new HttpError(401, "Missing device token");
   const hash = sha256(token);
+  const move = moveTo(req);
+  if (move) return json({ paired: false, moveTo: move }); // pair on the online Boardly instead
   if (await q1("select 1 from screens where token_hash = $1", [hash])) return json({ paired: true });
   const pending = await q1<any>("select code from pairing_requests where token_hash = $1 and expires_at > now()", [hash]);
   return json(pending ? { paired: false, code: pending.code } : { paired: false, expired: true });

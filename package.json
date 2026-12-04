@@ -12,7 +12,8 @@
     "e2e": "node scripts/e2e.mjs",
     "seed:mokafe": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/seed-mokafe.mjs",
     "mokafe:green": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/mokafe-green.mjs",
-    "mokafe:originals": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/mokafe-originals.mjs"
+    "mokafe:originals": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/mokafe-originals.mjs",
+    "cloud:copy": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/cloud-copy.mjs"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.16.0",

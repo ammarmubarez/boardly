@@ -1,7 +1,5 @@
-import fs from "node:fs";
-import { Readable } from "node:stream";
 import { q1 } from "@/lib/db";
-import { assetPath } from "@/lib/storage";
+import { assetSize, readAsset } from "@/lib/storage";
 
 /**
  * Serves uploaded media. Public by design (ids are random UUIDs) so TVs can fetch them without
@@ -10,15 +8,10 @@ import { assetPath } from "@/lib/storage";
 export async function GET(req: Request, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   if (!/^[0-9a-f-]{36}$/.test(id)) return new Response("Not found", { status: 404 });
-  const asset = await q1<{ mime: string; size: number }>("select mime, size from assets where id = $1", [id]);
+  const asset = await q1<{ mime: string }>("select mime from assets where id = $1", [id]);
   if (!asset) return new Response("Not found", { status: 404 });
-
-  let stat: fs.Stats;
-  try {
-    stat = await fs.promises.stat(assetPath(id));
-  } catch {
-    return new Response("Not found", { status: 404 });
-  }
+  const size = await assetSize(id);
+  if (size == null) return new Response("Not found", { status: 404 });
 
   const headers: Record<string, string> = {
     "Content-Type": asset.mime,
@@ -30,22 +23,24 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
   const range = /^bytes=(\d*)-(\d*)$/.exec(req.headers.get("range") || "");
   if (range) {
     let start = range[1] ? parseInt(range[1], 10) : 0;
-    let end = range[2] ? parseInt(range[2], 10) : stat.size - 1;
+    let end = range[2] ? parseInt(range[2], 10) : size - 1;
     if (!range[1] && range[2]) {
-      start = Math.max(0, stat.size - parseInt(range[2], 10));
-      end = stat.size - 1;
+      start = Math.max(0, size - parseInt(range[2], 10));
+      end = size - 1;
     }
-    end = Math.min(end, stat.size - 1);
-    if (start > end || start >= stat.size) {
-      return new Response(null, { status: 416, headers: { "Content-Range": `bytes */${stat.size}` } });
+    end = Math.min(end, size - 1);
+    if (start > end || start >= size) {
+      return new Response(null, { status: 416, headers: { "Content-Range": `bytes */${size}` } });
     }
-    const stream = Readable.toWeb(fs.createReadStream(assetPath(id), { start, end })) as ReadableStream;
-    return new Response(stream, {
+    const part = await readAsset(id, start, end);
+    if (!part) return new Response("Not found", { status: 404 });
+    return new Response(new Uint8Array(part), {
       status: 206,
-      headers: { ...headers, "Content-Range": `bytes ${start}-${end}/${stat.size}`, "Content-Length": String(end - start + 1) },
+      headers: { ...headers, "Content-Range": `bytes ${start}-${end}/${size}`, "Content-Length": String(part.length) },
     });
   }
 
-  const stream = Readable.toWeb(fs.createReadStream(assetPath(id))) as ReadableStream;
-  return new Response(stream, { headers: { ...headers, "Content-Length": String(stat.size) } });
+  const data = await readAsset(id);
+  if (!data) return new Response("Not found", { status: 404 });
+  return new Response(new Uint8Array(data), { headers: { ...headers, "Content-Length": String(data.length) } });
 }

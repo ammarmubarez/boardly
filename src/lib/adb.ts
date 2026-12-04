@@ -2,6 +2,7 @@ import { execFile } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { cloudUrl } from "./cloud";
 
 /**
  * Install the Boardly TV app from the dashboard, using adb on the computer that runs Boardly.
@@ -138,9 +139,11 @@ export async function installOnTv(addr: { host: string; port: number }, serverPo
   }
   steps.push("Installed the Boardly app");
 
-  const me = serverAddressFor(addr.host);
-  if (!me) throw new AdbError("This computer has no network address the TV can reach.", "other");
-  const serverUrl = `http://${me}:${serverPort}/player`;
+  // the online Boardly when there is one, else this computer
+  const cloud = cloudUrl();
+  const me = cloud ? null : serverAddressFor(addr.host);
+  if (!cloud && !me) throw new AdbError("This computer has no network address the TV can reach.", "other");
+  const serverUrl = cloud ? `${cloud}/player` : `http://${me}:${serverPort}/player`;
   await run(adb, ["-s", serial, "shell", "appops", "set", PKG, "SYSTEM_ALERT_WINDOW", "allow"], 20_000);
   steps.push("Allowed it to start after a power cut");
   const start = await run(adb, ["-s", serial, "shell", "am", "start", "-n", `${PKG}/.MainActivity`, "--es", "url", serverUrl], 20_000);

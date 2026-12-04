@@ -151,3 +151,10 @@ create table if not exists pairing_requests (
   created_at  timestamptz not null default now(),
   expires_at  timestamptz not null
 );
+
+-- Uploaded files live in the database too, so a hosted Boardly is just this database plus the app
+-- (no disk to keep). Older installs kept them in ./storage; those move in here the first time they're read.
+create table if not exists asset_blobs (
+  asset_id  uuid primary key references assets(id) on delete cascade,
+  data      bytea not null
+);

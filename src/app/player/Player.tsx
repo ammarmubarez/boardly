@@ -21,10 +21,25 @@ type State =
   | { kind: "running"; config: Config; offline: boolean };
 
 /** Storage the Boardly TV app provides (Android). It outlives the server's address changing, which localStorage doesn't. */
-type NativeStore = { get(k: string): string | null; set(k: string, v: string): void; remove(k: string): void };
+type NativeStore = { get(k: string): string | null; set(k: string, v: string): void; remove(k: string): void; setServer?(url: string): void };
 const native = (): NativeStore | null => {
   try { return (window as unknown as { BoardlyNative?: NativeStore }).BoardlyNative ?? null; } catch { return null; }
 };
+
+/**
+ * This Boardly says it has moved online (BOARDLY_CLOUD_URL on the old one). The TV app saves the new address;
+ * the device token travels with it in the app's storage, so the TV stays paired. Returns true when leaving.
+ */
+function followMove(moveTo: unknown): boolean {
+  if (typeof moveTo !== "string") return false;
+  let target: URL;
+  try { target = new URL(moveTo); } catch { return false; }
+  if (target.origin === window.location.origin || !/^https?:$/.test(target.protocol)) return false;
+  const n = native();
+  if (n?.setServer) n.setServer(target.href);
+  else window.location.href = target.href;
+  return true;
+}
 
 const ls = {
   get: (k: string) => {
@@ -95,6 +110,7 @@ export default function Player() {
       }
       if (!res.ok) throw new Error(String(res.status));
       const data = await res.json();
+      if (followMove(data.moveTo)) return;
       if (data.unchanged && cached.current) {
         cached.current = { ...cached.current, screenName: data.screenName, locationName: data.locationName };
       } else {
@@ -175,6 +191,7 @@ function EnrollScreen({ onDone }: { onDone: () => void }) {
         const res = await fetch("/api/device/pair", { headers: { authorization: `Bearer ${t}` }, cache: "no-store" });
         const d = await res.json();
         if (stopped) return;
+        if (followMove(d.moveTo)) return;
         if (d.paired) return paired();
         if (d.code) setPairCode(d.code);
         else {
