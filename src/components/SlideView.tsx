@@ -2,6 +2,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import { htmlBoardDoc } from "@/lib/prices";
 import { Sparkles } from "./Sparkles";
+import { Seasonal } from "./Seasonal";
 import { serverNow } from "@/lib/clock";
 import { CANVAS_H, CANVAS_W, shineTiming, tableMetrics, type El, type HtmlEl, type MenuEl, type Shine, type Slide, type TableEl } from "@/lib/design";
 
@@ -266,6 +267,7 @@ export function SlideView({
       {/* the background is repeated on the scaled layer so blended photos have the board behind them to blend with */}
       <div style={{ width: CANVAS_W, height: CANVAS_H, position: "absolute", left: 0, top: 0, background: slide.background, ...fit }}>
         {effects && slide.effect?.type === "sparkles" && <Sparkles effect={slide.effect} />}
+        {effects && slide.effect && slide.effect.type !== "sparkles" && <Seasonal effect={slide.effect} />}
         {slide.elements.map((el) => (
           <div key={el.id} style={{ position: "absolute", left: el.x, top: el.y, width: el.w, height: el.h }}>
             {el.id !== hideId && <ElementContent el={el} playVideo={playVideo} />}

@@ -1,6 +1,7 @@
 import { route, json, body } from "@/lib/api";
 import { q, q1 } from "@/lib/db";
-import { HttpError, type User } from "@/lib/auth";
+import { HttpError } from "@/lib/auth";
+import { tvUser } from "@/lib/tv-editor";
 import { deviceScreen } from "@/lib/device";
 import { assertMenuAssignable } from "@/lib/locations";
 import { logActivity, screenSnapshot } from "@/lib/activity";
@@ -21,8 +22,7 @@ export const POST = route(async (req) => {
   const after = await screenSnapshot(s.id);
   const name = menuId ? after?.menu_name : (await q1<{ name: string }>(
     "select m.name from locations l join menus m on m.id = l.default_menu_id where l.id = $1", [s.location_id]))?.name;
-  // the TV itself made this change: no login, so History names the TV
-  const tv = { id: null, name: `TV “${s.name}”`, email: "", role: "location_manager", org_id: s.org_id, location_id: s.location_id } as unknown as User;
+  const tv = tvUser(s);
   await logActivity(tv, {
     orgId: s.org_id, locationId: s.location_id, action: "screen.edit", targetId: s.id, targetName: s.name,
     summary: menuId ? `switched to the menu “${name ?? "?"}” from the TV` : `went back to the store's default menu${name ? ` (“${name}”)` : ""} from the TV`,

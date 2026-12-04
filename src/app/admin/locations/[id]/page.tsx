@@ -5,7 +5,7 @@ import { q, q1 } from "@/lib/db";
 import { assignableMenus, menusFor, ONLINE_SECONDS } from "@/lib/queries";
 import { MenusTable } from "@/components/MenusTable";
 import { localToolsEnabled } from "@/lib/adb";
-import { AddLoginButton, AddScreenButton, ConnectTvButton, CreateMenuButton, EditLocationButton, RotateCode, ScreenRow } from "@/components/forms";
+import { AddLoginButton, AddScreenButton, ConnectTvButton, CreateMenuButton, EditLocationButton, RotateCode, ScreenRow, TvPin } from "@/components/forms";
 import { TIMEZONES } from "@/lib/stores";
 import { Empty, PageHead, Section } from "@/components/page";
 import { StoreTabs } from "@/components/StoreTabs";
@@ -15,6 +15,9 @@ export default async function LocationPage({ params }: { params: Promise<{ id: s
   const { id } = await params;
   let loc: any;
   try { loc = await getLocationFor(u, id); } catch (e) { if (e instanceof HttpError) notFound(); throw e; }
+  // the PIN's hash never goes to the browser
+  const pinSet = !!loc.tv_pin_hash;
+  { const { tv_pin_hash: _h, ...rest } = loc; loc = rest; }
 
   const org = (await q1<{ name: string }>("select name from organizations where id = $1", [loc.org_id]))!;
   const menus = await assignableMenus(loc);
@@ -115,6 +118,10 @@ export default async function LocationPage({ params }: { params: Promise<{ id: s
             <li>Open it and enter the code with the remote.</li>
             <li>Pick which screen the TV is. It starts showing that screen's menu.</li>
           </ol>
+        </Section>
+
+        <Section title="Editor on the TVs" sub="With this PIN, staff can change the menu from a TV: the AI assistant (they can speak to the remote) and Suggested Looks, with a preview before saving.">
+          <TvPin locationId={loc.id} pinSet={pinSet} />
         </Section>
 
         <Section title="Details" aside={canManage && <EditLocationButton loc={loc} menus={menus} canDelete redirect={redirectTo} />}>

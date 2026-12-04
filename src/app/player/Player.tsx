@@ -163,6 +163,8 @@ export default function Player() {
     w.boardlyHome = () => { if (!running) return "none"; setHome(true); return "home"; };
     const key = (e: KeyboardEvent) => {
       if (!running) return;
+      // Backspace in a text box deletes a letter
+      if (e.key === "Backspace" && (e.target as HTMLElement | null)?.tagName === "INPUT") return;
       if (e.key === "Escape" || e.key === "Backspace" || e.key === "GoBack" || e.key === "BrowserBack") { e.preventDefault(); w.boardlyBack!(); }
       else if (!home && (e.key === "Enter" || e.key === "ContextMenu")) { e.preventDefault(); setHome(true); }
     };

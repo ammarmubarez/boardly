@@ -14,6 +14,7 @@ import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.provider.Settings
+import android.speech.RecognizerIntent
 import android.text.InputType
 import android.util.TypedValue
 import android.view.Gravity
@@ -236,6 +237,8 @@ class MainActivity : Activity() {
                 override fun powerCutSetting() { handler.post { openAutoStartSetting() } }
                 override fun needsPowerCut() = needsAutoStartPermission()
                 override fun installUpdate(url: String) { handler.post { updater.start(url) } }
+                override fun listen() { handler.post { listenForSpeech() } }
+                override fun canListen() = speechAvailable()
             }), "BoardlyNative")
             webViewClient = object : WebViewClient() {
                 override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
@@ -378,6 +381,43 @@ class MainActivity : Activity() {
         if (backPresses.size >= 3) { backPresses.clear(); askForServer() }
     }
 
+    /**
+     * "Speak" in the Editor's AI assistant: Android's own speech recogniser (Google TV has one; it listens through the
+     * remote's microphone). The words go back to the page as window.boardlySpeech({ text } | { error }).
+     */
+    private fun speechAvailable() =
+        packageManager.queryIntentActivities(Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH), 0).isNotEmpty()
+
+    @Suppress("DEPRECATION")
+    private fun listenForSpeech() {
+        val ask = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+            .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+            .putExtra(RecognizerIntent.EXTRA_PROMPT, "What should change on the menu?")
+            .putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
+        try {
+            startActivityForResult(ask, REQ_SPEECH)
+        } catch (_: Exception) {
+            speech(null, "Voice isn't available on this TV. Type instead: the on-screen keyboard's mic may work.")
+        }
+    }
+
+    @Deprecated("Activity result API; this app has no AndroidX")
+    @Suppress("DEPRECATION")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        if (requestCode == REQ_SPEECH) {
+            val words = data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()
+            if (resultCode == RESULT_OK && !words.isNullOrBlank()) speech(words, null)
+            else speech(null, "Didn't catch that. Choose Speak to try again.")
+            return
+        }
+        super.onActivityResult(requestCode, resultCode, data)
+    }
+
+    private fun speech(text: String?, error: String?) {
+        val json = JSONObject().apply { if (text != null) put("text", text); if (error != null) put("error", error) }.toString()
+        handler.post { web?.evaluateJavascript("window.boardlySpeech && window.boardlySpeech($json)", null) }
+    }
+
     /** "Update the app" on the Home screen; progress goes back to the page. */
     private val updater by lazy { Updater(this) { state, message, pct -> updateStatus(state, message, pct) } }
 
@@ -408,6 +448,8 @@ class MainActivity : Activity() {
             fun powerCutSetting()
             fun needsPowerCut(): Boolean
             fun installUpdate(url: String)
+            fun listen()
+            fun canListen(): Boolean
         }
         private val p = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         @JavascriptInterface fun get(key: String): String? = p.getString(key, null)
@@ -425,11 +467,15 @@ class MainActivity : Activity() {
         @JavascriptInterface fun changeServer() = host.changeServer()
         @JavascriptInterface fun powerCutSetting() = host.powerCutSetting()
         @JavascriptInterface fun installUpdate(url: String) = host.installUpdate(url)
+        // 0.5: speech for the Editor's AI assistant
+        @JavascriptInterface fun listen() = host.listen()
+        @JavascriptInterface fun canListen(): Boolean = host.canListen()
 
         companion object { const val PREFS = "boardly_page" }
     }
 
     companion object {
+        private const val REQ_SPEECH = 41
         private const val KEY_URL = "player_url"
         private const val KEY_AUTOSTART_ASKED = "autostart_asked"
         private const val RETRY_MS = 10_000L

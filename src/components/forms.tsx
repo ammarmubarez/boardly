@@ -391,6 +391,37 @@ export function EditLocationDialog({ loc, menus, canDelete, redirect, onClose }:
   );
 }
 
+/** The store's PIN for the Editor on its TVs: set, change or turn off (it's never shown again). */
+export function TvPin({ locationId, pinSet }: { locationId: string; pinSet: boolean }) {
+  const { busy, error, run, setError } = useAction();
+  const [open, setOpen] = useState(false);
+  const [pin, setPin] = useState("");
+  const close = () => { setOpen(false); setPin(""); setError(""); };
+  return (
+    <div className="pin-block">
+      <p className="pin-state">{pinSet ? <><span className="pill on">On</span> A PIN is set. Changes made on a TV show up in History.</> : <><span className="pill none">Off</span> No PIN yet, so the Editor on the TVs is locked.</>}</p>
+      <div className="row-actions">
+        <button type="button" className="secondary sm" onClick={() => setOpen(true)}>{pinSet ? "Change PIN" : "Set a PIN"}</button>
+        {pinSet && <button type="button" className="link danger small" disabled={busy}
+          onClick={() => { if (confirm("Turn off the Editor on this store's TVs?")) run(() => api("PUT", `/api/locations/${locationId}/tv-pin`, { pin: "" })); }}>Turn off</button>}
+      </div>
+      {error && !open && <div className="err">{error}</div>}
+      <Modal open={open} onClose={close} title={pinSet ? "Change the TV editor PIN" : "Set a TV editor PIN"}>
+        <form onSubmit={(e) => { e.preventDefault(); run(() => api("PUT", `/api/locations/${locationId}/tv-pin`, { pin }), close); }}>
+          <p className="dialog-lead">On a TV: Back on the remote → <b>Editor</b>, then this PIN. It stays open for 10 minutes after the last change.
+            Give it only to staff who may change the menu and prices.</p>
+          <Field label="PIN (4 to 6 digits)">
+            <input autoFocus inputMode="numeric" autoComplete="off" pattern="\d{4,6}" maxLength={6} value={pin}
+              onChange={(e) => setPin(e.target.value.replace(/\D/g, ""))} required />
+          </Field>
+          {error && <div className="err">{error}</div>}
+          <div className="dialog-foot inner"><Footer busy={busy} onCancel={close} submit="Save PIN" /></div>
+        </form>
+      </Modal>
+    </div>
+  );
+}
+
 export function RotateCode({ locationId, code }: { locationId: string; code: string }) {
   const { busy, error, run } = useAction();
   return (

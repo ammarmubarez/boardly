@@ -6,6 +6,7 @@ import { applyPrices } from "@/lib/prices";
 import { moveTo } from "@/lib/cloud";
 import { PLAYER_VERSION } from "@/lib/player-version";
 import { appVersionOf, recordGap } from "@/lib/device";
+import { latestTvApp } from "@/lib/tv-app";
 
 /**
  * The TV polls this every ~10s. It doubles as the heartbeat (updates last_seen_at).
@@ -46,7 +47,7 @@ export const GET = route(async (req) => {
     : [];
   const priceTag = overrides.length ? ":" + sha256(JSON.stringify(overrides)).slice(0, 12) : "";
   const etag = row.menu_id ? `${row.menu_id}:${row.version}${priceTag}` : "none";
-  const base = { screenName: row.screen_name, locationName: row.location_name, etag, identifyId: row.identify_id ?? null, updateId: row.update_id ?? null, moveTo: moveTo(req),
+  const base = { screenName: row.screen_name, locationName: row.location_name, etag, identifyId: row.identify_id ?? null, updateId: row.update_id && behind(app?.code ?? row.app_code) ? row.update_id : null, moveTo: moveTo(req),
     // the TV keeps its shines on this clock, and reloads when its player page is older than this server
     now: Date.now(), player: PLAYER_VERSION };
   if (sp.get("etag") === etag) return json({ ...base, unchanged: true });
@@ -55,3 +56,9 @@ export const GET = route(async (req) => {
     : row.design;
   return json({ ...base, design: design ?? null });
 });
+
+/** Whether a TV with this app version has a newer one to get ("Update the TV app" is only passed on then). */
+function behind(code: number) {
+  const latest = latestTvApp();
+  return !!latest && code > 0 && code < latest.versionCode;
+}

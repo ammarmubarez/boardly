@@ -234,6 +234,8 @@ create index if not exists activity_target_idx on activity(target_id, created_at
 alter table screens add column if not exists app_version text not null default '';
 alter table screens add column if not exists app_code integer not null default 0;
 alter table screens add column if not exists update_requested_at timestamptz;  -- "Update the TV app" pressed on the website
+alter table screens add column if not exists editor_until timestamptz;  -- the TV's Editor is unlocked (store PIN) until then
+alter table locations add column if not exists tv_pin_hash text;          -- the store's PIN for the Editor on its TVs
 
 -- When a TV was off the network, seen when it checks in again after a gap. 'no_connection': the TV was on but couldn't
 -- reach Boardly (store internet down, Boardly down) — it showed its saved menu meanwhile. 'off': it didn't check in at

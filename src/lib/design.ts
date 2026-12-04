@@ -173,9 +173,17 @@ export const tableHeight = (el: Parameters<typeof tableMetrics>[0]) => tableMetr
 
 /**
  * Moving backdrop behind a slide's elements. "sparkles" is a slow field of twinkling dust drifting in waves
- * (after thobewear.com): `color` is the dust, `highlight` the colour it brightens to, `strength` 0-1 how visible.
+ * (after thobewear.com); the seasonal ones fall or float across the board: "snow" (winter), "leaves" (fall),
+ * "petals" (spring), "sun" (summer: warm motes of light rising). `color` is the main colour, `highlight` a second
+ * one, `strength` 0-1 how visible.
  */
-export interface SlideEffect { type: "sparkles"; color: string; highlight?: string; strength?: number }
+export const EFFECTS = ["sparkles", "snow", "leaves", "petals", "sun"] as const;
+export type EffectType = (typeof EFFECTS)[number];
+export const EFFECT_NAMES: Record<EffectType, string> = {
+  sparkles: "Sparkles — drifting, twinkling dust", snow: "Snow — gently falling flakes", leaves: "Leaves — autumn leaves tumbling down",
+  petals: "Petals — spring blossom drifting by", sun: "Summer light — warm glints rising",
+};
+export interface SlideEffect { type: EffectType; color: string; highlight?: string; strength?: number }
 export interface Slide {
   id: string;
   duration: number; // seconds on screen

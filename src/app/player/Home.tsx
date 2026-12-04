@@ -4,10 +4,12 @@ import { PLAYER_VERSION } from "@/lib/player-version";
 import { PrivacyText } from "@/components/PrivacyText";
 import { appInfo, ls, native } from "./native";
 import { TvStage } from "./TvStage";
+import { Editor } from "./Editor";
 import type { Config } from "./Player";
 
-/** Back to the menu by itself after this long without a key press, so a TV is never left on Home. */
+/** Back to the menu by itself after this long without a key press, so a TV is never left on Home (longer in the Editor). */
 const IDLE_MS = 2 * 60_000;
+const EDITOR_IDLE_MS = 15 * 60_000;
 const TOKEN_KEY = "boardly.token";
 
 interface HomeData {
@@ -18,7 +20,7 @@ interface HomeData {
   menus: { id: string; name: string; scope: "franchise" | "store"; updated_at: string }[];
   app: { versionCode: number; versionName: string } | null;
 }
-type Panel = "tiles" | "menus" | "store" | "settings" | "update" | "about" | "privacy";
+type Panel = "tiles" | "editor" | "menus" | "store" | "settings" | "update" | "about" | "privacy";
 
 /**
  * The TV's Home screen, opened with Back, OK or Menu on the remote: show the menu, choose which menu this TV shows,
@@ -38,6 +40,9 @@ export function Home({ config, offline, lastOk, backRef, autoUpdate = 0, onClose
   const [loadError, setLoadError] = useState("");
   const root = useRef<HTMLDivElement>(null);
   const idle = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const editorBack = useRef<() => boolean>(() => false);
+  const panelRef = useRef(panel);
+  panelRef.current = panel;
 
   const load = useCallback(async () => {
     setLoadError("");
@@ -53,17 +58,21 @@ export function Home({ config, offline, lastOk, backRef, autoUpdate = 0, onClose
 
   // Back closes the open panel first, then Home
   backRef.current = () => {
+    if (panel === "editor" && editorBack.current()) return true;
     if (panel !== "tiles") { setPanel("tiles"); return true; }
     return false;
   };
 
   // the remote: arrows move between buttons, OK presses; nothing pressed for a while -> back to the menu
   useEffect(() => {
-    const reset = () => { clearTimeout(idle.current); idle.current = setTimeout(onClose, IDLE_MS); };
+    const reset = () => { clearTimeout(idle.current); idle.current = setTimeout(onClose, panelRef.current === "editor" ? EDITOR_IDLE_MS : IDLE_MS); };
     const key = (e: KeyboardEvent) => {
       reset();
       const dir = { ArrowUp: "up", ArrowDown: "down", ArrowLeft: "left", ArrowRight: "right" }[e.key] as Dir | undefined;
       if (!dir || !root.current) return;
+      // typing: left and right move the cursor, not the focus
+      const t = e.target as HTMLElement | null;
+      if (t?.tagName === "INPUT" && (dir === "left" || dir === "right")) return;
       e.preventDefault();
       const scroller = root.current.querySelector<HTMLElement>("[data-scroll]");
       if (scroller && (dir === "up" || dir === "down") && !scroller.querySelector("[data-nav]")) {
@@ -76,6 +85,10 @@ export function Home({ config, offline, lastOk, backRef, autoUpdate = 0, onClose
     window.addEventListener("keydown", key);
     return () => { clearTimeout(idle.current); window.removeEventListener("keydown", key); };
   }, [onClose]);
+  useEffect(() => {
+    clearTimeout(idle.current);
+    idle.current = setTimeout(onClose, panel === "editor" ? EDITOR_IDLE_MS : IDLE_MS);
+  }, [panel, onClose]);
 
   // focus the first button of each panel, so OK works straight away
   useEffect(() => {
@@ -88,12 +101,13 @@ export function Home({ config, offline, lastOk, backRef, autoUpdate = 0, onClose
     ? (data.chosen ? data.menus.find((m) => m.id === data.chosen)?.name : data.storeDefault?.name) ?? "No menu chosen"
     : null;
   const store = data?.store;
-  const title: Record<Panel, string> = { tiles: "", menus: "Choose the menu", store: "Store", settings: "Settings", update: "Update the app", about: "About", privacy: "Privacy" };
+  const title: Record<Panel, string> = { tiles: "", editor: "Editor", menus: "Choose the menu", store: "Store", settings: "Settings", update: "Update the app", about: "About", privacy: "Privacy" };
 
   return (
     <div className="tv-home" role="dialog" aria-label="Boardly">
       <TvStage>
         <div className="th" ref={root}>
+          {panel === "editor" ? <Editor backRef={editorBack} onExit={() => setPanel("tiles")} onSaved={onChosen} /> : <>
           <header className="th-top">
             <div className="th-brand"><span className="th-mark">B</span>Boardly</div>
             <div className="th-where">
@@ -109,6 +123,11 @@ export function Home({ config, offline, lastOk, backRef, autoUpdate = 0, onClose
                 <Icon d="M8 5v14l11-7z" />
                 <span className="th-tile-label">Show the menu</span>
                 <span className="th-tile-sub">{showing ? `Now showing: ${showing}` : "Back to the menu board"}</span>
+              </button>
+              <button className="th-tile th-edit" data-nav onClick={() => setPanel("editor")}>
+                <Icon d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z" />
+                <span className="th-tile-label">Editor</span>
+                <span className="th-tile-sub">AI assistant and seasonal looks</span>
               </button>
               <Tile icon="M4 6h16M4 12h16M4 18h10" label="Choose the menu" sub="Pick what this TV shows" onClick={() => setPanel("menus")} />
               <Tile icon="M4 10V5h16v5M3 10l1.5 4h15L21 10M5 14v6h14v-6" label="Store" sub="This store's details" onClick={() => setPanel("store")} />
@@ -133,6 +152,7 @@ export function Home({ config, offline, lastOk, backRef, autoUpdate = 0, onClose
             {panel === "tiles" ? "Use the arrows and OK on the remote. Back returns to the menu." : "Back returns to Home."}
             {" "}The menu comes back by itself after 2 minutes.
           </footer>
+          </>}
         </div>
       </TvStage>
     </div>
@@ -326,7 +346,9 @@ function browserName() {
 type Dir = "up" | "down" | "left" | "right";
 /** Spatial navigation for the remote: the nearest button in the direction pressed. */
 function moveFocus(root: HTMLElement, dir: Dir) {
-  const items = [...root.querySelectorAll<HTMLElement>("[data-nav]:not(:disabled)")];
+  // a dialog on top (data-trap) keeps the remote inside it
+  const scope = root.querySelector<HTMLElement>("[data-trap]") ?? root;
+  const items = [...scope.querySelectorAll<HTMLElement>("[data-nav]:not(:disabled)")];
   const cur = document.activeElement as HTMLElement | null;
   if (!cur || !items.includes(cur)) { items[0]?.focus(); return; }
   const a = cur.getBoundingClientRect();

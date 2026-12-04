@@ -1,12 +1,12 @@
 "use client";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { CANVAS_H, CANVAS_W, DEFAULT_SHINE, shineTiming, FONTS, blankSlide, tableHeight, uid, type Design, type El, type HtmlEl, type ImageEl, type MenuEl, type Slide, type TableEl, type TextEl } from "@/lib/design";
+import { CANVAS_H, CANVAS_W, DEFAULT_SHINE, EFFECTS, EFFECT_NAMES, type EffectType, shineTiming, FONTS, blankSlide, tableHeight, uid, type Design, type El, type HtmlEl, type ImageEl, type MenuEl, type Slide, type TableEl, type TextEl } from "@/lib/design";
 import { SlideView } from "@/components/SlideView";
 import { Slideshow } from "@/components/Slideshow";
 import { EditableMenu, EditableTable, EditableText } from "@/components/InlineEdit";
 import { Assistant } from "./Assistant";
-import { LOOKS, applyLook, applyLookToSlide, currentLook, syncStyle, type Look } from "@/lib/looks";
+import { applyLook, applyLookToSlide, currentLook, suggestedLooks, syncStyle, type Look } from "@/lib/looks";
 
 type Handle = "move" | "n" | "s" | "e" | "w" | "ne" | "nw" | "se" | "sw";
 const HANDLES: { h: Handle; x: number; y: number; cursor: string }[] = [
@@ -73,20 +73,25 @@ function SyncStyle({ menuId, orgId, onSync }: { menuId: string; orgId: string; o
 function Looks({ slide, onPick }: { slide: Slide; onPick: (l: Look) => void }) {
   const W = 258, scale = W / CANVAS_W;
   const now = currentLook(slide);
-  const previews = useMemo(() => LOOKS.map((l) => ({ look: l, slide: applyLookToSlide(slide, l) })), [slide]);
+  const groups = useMemo(() => suggestedLooks().map((g) => ({ title: g.title, previews: g.looks.map((l) => ({ look: l, slide: applyLookToSlide(slide, l) })) })), [slide]);
   return (
     <>
       <h3>Looks</h3>
       <p className="hint">Each look is shown on this board. Click one to restyle every slide — colours only; your layout, photos and prices stay. <b>Undo</b> takes it back.</p>
-      <div className="looks">
-        {previews.map(({ look, slide: s }) => (
-          <button key={look.id} className={`look${now?.id === look.id ? " on" : ""}`} onClick={() => onPick(look)} title={look.note}>
-            <span className="look-thumb"><SlideView slide={s} scale={scale} playVideo={false} /></span>
-            <b>{look.name}{now?.id === look.id && <em>In use</em>}</b>
-            <span>{look.note}</span>
-          </button>
-        ))}
-      </div>
+      {groups.map((g) => (
+        <div key={g.title}>
+          <h4 className="looks-group">{g.title}</h4>
+          <div className="looks">
+            {g.previews.map(({ look, slide: s }) => (
+              <button key={look.id} className={`look${now?.id === look.id ? " on" : ""}`} onClick={() => onPick(look)} title={look.note}>
+                <span className="look-thumb"><SlideView slide={s} scale={scale} playVideo={false} /></span>
+                <b>{look.name}{now?.id === look.id && <em>In use</em>}</b>
+                <span>{look.note}</span>
+              </button>
+            ))}
+          </div>
+        </div>
+      ))}
     </>
   );
 }
@@ -573,18 +578,19 @@ export default function MenuEditor({ menu, scopeLabel, back, ai, aiSetup }: Prop
             </div>
             <div className="stack"><label>Moving backdrop</label>
               <select value={slide.effect?.type ?? ""} aria-label="Moving backdrop"
-                onChange={(e) => patchSlide({ effect: e.target.value ? { type: "sparkles", color: "#2f8f52", highlight: "#bfe8c9", strength: 0.6, ...slide.effect } : undefined })}>
-                <option value="">None</option><option value="sparkles">Sparkles — drifting, twinkling dust</option>
+                onChange={(e) => patchSlide({ effect: e.target.value ? { color: "#2f8f52", highlight: "#bfe8c9", strength: 0.6, ...slide.effect, type: e.target.value as EffectType } : undefined })}>
+                <option value="">None</option>
+                {EFFECTS.map((t) => <option key={t} value={t}>{EFFECT_NAMES[t]}</option>)}
               </select></div>
             {slide.effect && (
               <>
                 <div className="two">
-                  <div><label>Sparkle color</label><input type="color" value={slide.effect.color} onChange={(e) => patchSlide({ effect: { ...slide.effect!, color: e.target.value } }, "fx-c")} /></div>
-                  <div><label>Twinkle color</label><input type="color" value={slide.effect.highlight ?? "#ffffff"} onChange={(e) => patchSlide({ effect: { ...slide.effect!, highlight: e.target.value } }, "fx-h")} /></div>
+                  <div><label>{slide.effect.type === "sparkles" ? "Sparkle color" : "Color"}</label><input type="color" value={slide.effect.color} onChange={(e) => patchSlide({ effect: { ...slide.effect!, color: e.target.value } }, "fx-c")} /></div>
+                  <div><label>{slide.effect.type === "sparkles" ? "Twinkle color" : "Second color"}</label><input type="color" value={slide.effect.highlight ?? "#ffffff"} onChange={(e) => patchSlide({ effect: { ...slide.effect!, highlight: e.target.value } }, "fx-h")} /></div>
                 </div>
                 <div className="stack"><label>Strength</label>
                   <input type="range" min={0.1} max={1} step={0.05} value={slide.effect.strength ?? 0.7} onChange={(e) => patchSlide({ effect: { ...slide.effect!, strength: +e.target.value } }, "fx-s")} /></div>
-                <p className="hint">Keep it gentle behind prices — strong sparkles make small text harder to read.</p>
+                <p className="hint">Keep it gentle behind prices — a strong backdrop makes small text harder to read.</p>
               </>
             )}
             <div className="btnrow">

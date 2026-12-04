@@ -7,10 +7,13 @@ import { uid, type Design, type El, type Slide, type SlideEffect } from "./desig
  *
  * The first ones are the Mokafé looks tried while designing its board; the rest are starting points for other brands.
  */
+export type Season = "winter" | "spring" | "summer" | "fall";
 export interface Look {
   id: string;
   name: string;
   note: string;
+  /** a seasonal look, suggested first in its season */
+  season?: Season;
   background: string;
   effect?: SlideEffect;
   title: string;
@@ -23,6 +26,11 @@ export interface Look {
   rule: string;
   /** colour of the band that sweeps across a logo with shine */
   shine: string;
+  /**
+   * Light looks: the fill for big shapes (header bands, panels), so the look's dark text stays readable on them.
+   * Dark looks leave shapes as they are.
+   */
+  panel?: string;
 }
 
 const SIGN = "linear-gradient(160deg, #1f5a33 0%, #123820 100%)";
@@ -56,7 +64,67 @@ export const LOOKS: Look[] = [
   { id: "berry", name: "Berry night", note: "Deep plum with pink titles, for juice and dessert bars",
     background: "linear-gradient(160deg, #3a1340 0%, #1a0820 100%)", effect: { type: "sparkles", color: "#b04a9a", highlight: "#ffd6f2", strength: 0.6 },
     title: "#ff9fd8", titleBg: "", header: "#e6c9e0", text: "#fbeaf6", price: "#ffffff", rule: "#6d3a6a", shine: "#ff9fd8" },
+
+  // ---- seasonal: each with a moving backdrop for its season
+  { id: "winter-frost", season: "winter", name: "Winter frost", note: "Icy midnight blue with snow falling",
+    background: "linear-gradient(170deg, #12263d 0%, #08121f 100%)", effect: { type: "snow", color: "#ffffff", highlight: "#cfe8ff", strength: 0.7 },
+    title: "#cfe8ff", titleBg: "", header: "#dbe7f3", text: "#f2f7ff", price: "#ffffff", rule: "#5b7899", shine: "#e8f4ff" },
+  { id: "winter-holiday", season: "winter", name: "Holiday red & gold", note: "Deep festive red, gold titles, a light snowfall",
+    background: "linear-gradient(165deg, #5a1016 0%, #2e070b 100%)", effect: { type: "snow", color: "#ffffff", highlight: "#f2d27a", strength: 0.55 },
+    title: "#f2d27a", titleBg: "", header: "#f3dccb", text: "#fff4e8", price: "#f2d27a", rule: "#8a3a3a", shine: "#f2d27a" },
+  { id: "winter-evergreen", season: "winter", name: "Evergreen & snow", note: "Pine green with red sign badges on the titles",
+    background: "linear-gradient(165deg, #173a26 0%, #0a1d12 100%)", effect: { type: "snow", color: "#ffffff", highlight: "#e9f5ec", strength: 0.6 },
+    title: "#ffffff", titleBg: "#a3262a", header: "#dfe9e1", text: "#f4f1e6", price: "#ffffff", rule: "#4f7a5d", shine: "#ffffff" },
+
+  { id: "spring-blossom", season: "spring", name: "Cherry blossom", note: "Soft blush pink with blossom petals drifting by",
+    background: "linear-gradient(170deg, #fdf1f4 0%, #f6dbe4 100%)", effect: { type: "petals", color: "#e5809c", highlight: "#ffffff", strength: 0.75 },
+    title: "#a8324f", titleBg: "", header: "#7a5260", text: "#3b2a30", price: "#a8324f", rule: "#e0aebe", shine: "#ffffff", panel: "#f8e3ea" },
+  { id: "spring-green", season: "spring", name: "Spring garden", note: "Fresh green with pink petals and lime titles",
+    background: "linear-gradient(165deg, #21401f 0%, #132813 100%)", effect: { type: "petals", color: "#f7c6d6", highlight: "#ffffff", strength: 0.6 },
+    title: "#c4e682", titleBg: "", header: "#dcebd0", text: "#f4f8ec", price: "#ffffff", rule: "#4f7a42", shine: "#c4e682" },
+  { id: "spring-lavender", season: "spring", name: "Lavender", note: "Dusky lavender with pale petals",
+    background: "linear-gradient(165deg, #2d2445 0%, #1a142b 100%)", effect: { type: "petals", color: "#c9b6f2", highlight: "#f6e3ff", strength: 0.6 },
+    title: "#dccbff", titleBg: "", header: "#e3dcf2", text: "#f3effa", price: "#ffffff", rule: "#574a78", shine: "#dccbff" },
+
+  { id: "summer-sun", season: "summer", name: "Summer sun", note: "Sunset orange with warm glints of light",
+    background: "linear-gradient(165deg, #d9582a 0%, #9e3416 100%)", effect: { type: "sun", color: "#ffc857", highlight: "#fff6d6", strength: 0.7 },
+    title: "#fff1c9", titleBg: "", header: "#ffe2cf", text: "#ffffff", price: "#ffffff", rule: "#f0a27a", shine: "#fff1c9" },
+  { id: "summer-ocean", season: "summer", name: "Ocean breeze", note: "Sea blue with sunny yellow titles",
+    background: "linear-gradient(165deg, #0c5470 0%, #062f42 100%)", effect: { type: "sun", color: "#7fd8e8", highlight: "#fffbe6", strength: 0.6 },
+    title: "#ffd36b", titleBg: "", header: "#d6eef5", text: "#effaff", price: "#ffffff", rule: "#3f8aa3", shine: "#ffd36b" },
+  { id: "summer-lemonade", season: "summer", name: "Lemonade", note: "Sunny pale yellow with green titles, bright and fresh",
+    background: "linear-gradient(170deg, #fff9dc 0%, #ffeea0 100%)", effect: { type: "sun", color: "#ffb703", highlight: "#ffffff", strength: 0.6 },
+    title: "#2f7d32", titleBg: "", header: "#6b5a2a", text: "#3a3320", price: "#2f7d32", rule: "#e3c95c", shine: "#ffffff", panel: "#fff4c2" },
+
+  { id: "fall-harvest", season: "fall", name: "Harvest", note: "Warm chestnut brown with orange and gold leaves falling",
+    background: "linear-gradient(165deg, #3d2615 0%, #21140b 100%)", effect: { type: "leaves", color: "#d9752b", highlight: "#c9a227", strength: 0.6 },
+    title: "#f0a24a", titleBg: "", header: "#ead6bd", text: "#f6e7d2", price: "#f0c27a", rule: "#6e4a2e", shine: "#f0a24a" },
+  { id: "fall-pumpkin", season: "fall", name: "Pumpkin spice", note: "Burnt orange with cream text and tumbling leaves",
+    background: "linear-gradient(165deg, #82381a 0%, #4a1e08 100%)", effect: { type: "leaves", color: "#f3c06b", highlight: "#b8461b", strength: 0.55 },
+    title: "#fff0d6", titleBg: "", header: "#f7dcc0", text: "#fff4e3", price: "#ffd27a", rule: "#a85a2e", shine: "#ffd27a" },
+  { id: "fall-maple", season: "fall", name: "Maple night", note: "Near-black with red and amber maple leaves",
+    background: "linear-gradient(165deg, #1b140e 0%, #0d0a07 100%)", effect: { type: "leaves", color: "#c0392b", highlight: "#e67e22", strength: 0.6 },
+    title: "#e98a2f", titleBg: "", header: "#e5d8c8", text: "#f2e8dc", price: "#f2e8dc", rule: "#4a3a2c", shine: "#e98a2f" },
 ];
+
+export const SEASON_NAMES: Record<Season, string> = { winter: "Winter", spring: "Spring", summer: "Summer", fall: "Fall" };
+
+/** The season on a date (northern hemisphere, by month: December starts winter). */
+export function seasonOf(d = new Date()): Season {
+  const m = d.getMonth();
+  return m === 11 || m <= 1 ? "winter" : m <= 4 ? "spring" : m <= 7 ? "summer" : "fall";
+}
+
+/** Looks in the order to suggest them: this season's first, then the other seasons in turn, then the colour schemes. */
+export function suggestedLooks(d = new Date()): { title: string; looks: Look[] }[] {
+  const order: Season[] = ["winter", "spring", "summer", "fall"];
+  const now = order.indexOf(seasonOf(d));
+  const seasons = [0, 1, 2, 3].map((i) => order[(now + i) % 4]);
+  return [
+    ...seasons.map((s, i) => ({ title: i === 0 ? `${SEASON_NAMES[s]} · this season` : SEASON_NAMES[s], looks: LOOKS.filter((l) => l.season === s) })),
+    { title: "Colour schemes", looks: LOOKS.filter((l) => !l.season) },
+  ];
+}
 
 const thin = (e: El) => e.type === "shape" && (e.w <= 8 || e.h <= 8);
 
@@ -70,7 +138,7 @@ function recolor(e: El, l: Look): El {
       // big text reads as a heading
       return { ...e, color: e.fontSize >= 60 ? l.title : l.text, ...(e.shine ? { shine: { ...e.shine, color: l.shine } } : {}) };
     case "shape":
-      return thin(e) ? { ...e, fill: l.rule } : e;
+      return thin(e) ? { ...e, fill: l.rule } : l.panel ? { ...e, fill: l.panel } : e;
     case "image":
       return e.shine ? { ...e, shine: { ...e.shine, color: l.shine } } : e;
     default:

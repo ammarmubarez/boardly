@@ -12,6 +12,9 @@ export type NativeStore = {
   changeServer?(): void;          // the app's "Boardly server" dialog
   powerCutSetting?(): void;       // Android's "Display over other apps" page for Boardly
   installUpdate?(url: string): void; // download the app from url and open Android's install screen; progress → window.boardlyUpdateStatus
+  // app 0.5+
+  listen?(): void;                // Android's speech recogniser; the words → window.boardlySpeech({text} | {error})
+  canListen?(): boolean;          // whether this device has one (Google TV does; Fire TV may not)
 };
 export const native = (): NativeStore | null => {
   try { return (window as unknown as { BoardlyNative?: NativeStore }).BoardlyNative ?? null; } catch { return null; }

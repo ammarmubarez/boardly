@@ -1,5 +1,5 @@
 import {
-  CANVAS_H, CANVAS_W, FONTS, ELEMENT_TYPES, tableHeight, uid,
+  CANVAS_H, CANVAS_W, EFFECTS, FONTS, ELEMENT_TYPES, tableHeight, uid,
   type Design, type El, type PriceSlot, type Slide, type TableColumn, type TableRow,
 } from "./design";
 import { applyPrices, extractPrices } from "./prices";
@@ -154,7 +154,8 @@ export function runTool(ctx: ToolContext, name: string, input: unknown): string 
       if (typeof input.background === "string") slide.background = color(input.background, slide.background);
       if (typeof input.duration === "number") slide.duration = num(input.duration, slide.duration, 1, 600);
       if (input.sparkles === false || input.sparkles?.off === true) delete slide.effect;
-      else if (isObj(input.sparkles)) slide.effect = { type: "sparkles", color: color(input.sparkles.color, slide.effect?.color ?? "#ffffff"),
+      else if (isObj(input.sparkles)) slide.effect = { type: (EFFECTS as readonly string[]).includes(input.sparkles.type) ? input.sparkles.type : "sparkles",
+        color: color(input.sparkles.color, slide.effect?.color ?? "#ffffff"),
         highlight: color(input.sparkles.highlight, "#ffffff"), strength: num(input.sparkles.strength, 0.6, 0.1, 1) };
       ctx.changed = true;
       return "slide updated";

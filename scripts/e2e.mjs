@@ -416,12 +416,55 @@ check("TV app downloads without signing in", apk.status === 200 && apk.headers.g
   check("update from the website: a 0.3 TV is told to install the new app once", upd.status === 409 && /Downloader/.test(upd.data?.error ?? ""), JSON.stringify(upd.data));
   check("update from the website: other franchises can't", (await other.req("POST", `/api/screens/${home.data.screen.id}/update-app`)).status !== 200);
 
+  // the Editor on the TV: locked until the store has a PIN; a shared menu is saved as the store's own copy
+  check("TV editor: no PIN yet, so it stays locked", (await tvB.req("POST", "/api/device/editor/unlock", { pin: "1234" }, authTvB)).status === 409
+    && (await tvB.req("GET", "/api/device/editor", null, authTvB)).data.pinSet === false);
+  check("TV editor PIN: digits only, not one digit repeated", (await owner.req("PUT", `/api/locations/${locB.id}/tv-pin`, { pin: "12" })).status === 400
+    && (await owner.req("PUT", `/api/locations/${locB.id}/tv-pin`, { pin: "1111" })).status === 400);
+  check("TV editor PIN: another franchise can't set it", (await other.req("PUT", `/api/locations/${locB.id}/tv-pin`, { pin: "4821" })).status !== 200);
+  check("TV editor PIN: the store manager sets it", (await mgr.req("PUT", `/api/locations/${locB.id}/tv-pin`, { pin: "4821" })).status === 200);
+  const pinPage = await fetch(BASE + `/admin/locations/${locB.id}`, { headers: { cookie: mgr.cookie } }).then((r) => r.text());
+  check("store page shows the PIN is on, never the PIN or its hash", pinPage.includes("A PIN is set") && !pinPage.includes("scrypt$"));
+  check("TV editor: locked before the PIN", (await tvB.req("GET", "/api/device/editor", null, authTvB)).data.unlocked === false
+    && (await tvB.req("POST", "/api/device/editor/save", { menuId: menu.id, design: {} }, authTvB)).status === 403);
+  check("TV editor: a wrong PIN is refused", (await tvB.req("POST", "/api/device/editor/unlock", { pin: "1234" }, authTvB)).status === 400);
+  check("TV editor: the right PIN opens it", (await tvB.req("POST", "/api/device/editor/unlock", { pin: "4821" }, authTvB)).status === 200);
+  const ed = (await tvB.req("GET", "/api/device/editor", null, authTvB)).data;
+  check("TV editor: the menu this TV shows, marked as shared", ed.unlocked && ed.menu?.id === menu.id && ed.menu.shared === true && ed.menu.design?.slides?.length > 0, JSON.stringify(ed).slice(0, 200));
+  check("TV editor: no AI key for the store, so the assistant says so", (await tvB.req("POST", "/api/device/editor/assist", { design: ed.menu.design, request: "make it snowy" }, authTvB)).status === 503);
+  const snowy = { ...ed.menu.design, slides: ed.menu.design.slides.map((sl) => ({ ...sl, background: "#0b2540", effect: { type: "snow", color: "#ffffff", strength: 0.6 } })) };
+  const saved1 = await tvB.req("POST", "/api/device/editor/save", { menuId: menu.id, version: ed.menu.version, design: snowy, what: "Winter frost look" }, authTvB);
+  check("TV editor: saving a shared menu makes the store's own copy", saved1.status === 200 && saved1.data.copied === true && saved1.data.menuId !== menu.id, JSON.stringify(saved1.data));
+  check("TV editor: the franchise menu itself is untouched", (await owner.req("GET", `/api/menus/${menu.id}`)).data.design.slides[0].effect?.type !== "snow");
+  const cfgAfter = (await tvB.req("GET", "/api/device/config", null, authTvB)).data;
+  check("TV editor: the TV shows the saved copy, snow and all", cfgAfter.etag.startsWith(saved1.data.menuId) && cfgAfter.design.slides[0].effect?.type === "snow");
+  const tvHist = (await owner.req("GET", `/api/activity?store=${locB.id}`)).data.items;
+  check("TV editor: History shows the copy and the switch, made by the TV", tvHist.some((a) => a.action === "menu.create" && a.user_name.startsWith("TV") && a.summary.includes("Winter frost look"))
+    && tvHist.some((a) => a.action === "screen.edit" && a.user_name.startsWith("TV") && a.summary.includes(saved1.data.name)));
+  const ed2 = (await tvB.req("GET", "/api/device/editor", null, authTvB)).data;
+  check("TV editor: now editing the store's own copy", ed2.menu.id === saved1.data.menuId && ed2.menu.shared === false);
+  check("TV editor: a stale version is refused", (await tvB.req("POST", "/api/device/editor/save", { menuId: ed2.menu.id, version: ed2.menu.version - 1, design: snowy }, authTvB)).status === 409);
+  const saved2 = await tvB.req("POST", "/api/device/editor/save", { menuId: ed2.menu.id, version: ed2.menu.version, design: { ...snowy, slides: snowy.slides.map((sl) => ({ ...sl, background: "#123456" })) } }, authTvB);
+  check("TV editor: saving the store's own menu updates it", saved2.status === 200 && saved2.data.copied === false && saved2.data.version === ed2.menu.version + 1);
+  check("TV editor: a design that isn't one is refused", (await tvB.req("POST", "/api/device/editor/save", { menuId: ed2.menu.id, version: saved2.data.version, design: { slides: "no" } }, authTvB)).status === 400);
+  check("TV editor: changing the PIN locks the TV again", (await owner.req("PUT", `/api/locations/${locB.id}/tv-pin`, { pin: "7350" })).status === 200
+    && (await tvB.req("GET", "/api/device/editor", null, authTvB)).data.unlocked === false);
+  for (let i = 0; i < 5; i++) await tvB.req("POST", "/api/device/editor/unlock", { pin: "0000" }, authTvB);
+  check("TV editor: too many wrong PINs lock it out for a while", (await tvB.req("POST", "/api/device/editor/unlock", { pin: "7350" }, authTvB)).status === 429);
+  await tvB.req("POST", "/api/device/menu", { menuId: null }, authTvB);
+
   // the app version comes with each check-in; analytics is for the Boardly team only
-  await tvB.req("GET", "/api/device/config", null, { ...authTvB, "x-boardly-app": "4 0.4.0" });
+  const newest = home.data.app;
+  if (newest.versionCode > 4) {
+    await tvB.req("GET", "/api/device/config", null, { ...authTvB, "x-boardly-app": "4 0.4.0" });
+    check("update from the website: a 0.4 TV is asked to update", (await mgr.req("POST", `/api/screens/${home.data.screen.id}/update-app`)).status === 200
+      && !!(await tvB.req("GET", "/api/device/config", null, authTvB)).data.updateId);
+  }
+  await tvB.req("GET", "/api/device/config", null, { ...authTvB, "x-boardly-app": `${newest.versionCode} ${newest.versionName}` });
   const upd2 = await mgr.req("POST", `/api/screens/${home.data.screen.id}/update-app`);
   check("update from the website: a TV with the newest app is told so", upd2.status === 409 && /newest/.test(upd2.data?.error ?? "") && !(await tvB.req("GET", "/api/device/config", null, authTvB)).data.updateId, JSON.stringify(upd2.data));
   const html = await fetch(BASE + "/admin/analytics", { headers: { cookie: admin.cookie } }).then((r) => r.text());
-  check("analytics shows stores, TVs and app versions", html.includes("Needs attention") && html.includes("Boardly 0.4.0") && html.includes("TV outages"));
+  check("analytics shows stores, TVs and app versions", html.includes("Needs attention") && html.includes(`Boardly ${newest.versionName}`) && html.includes("TV outages"));
   check("analytics is closed to owners and managers", (await page(owner, "/admin/analytics")).status === 404 && (await page(mgr, "/admin/analytics")).status === 404);
   check("only admins set AI prices", (await owner.req("PUT", "/api/analytics/ai-prices", { model: "m", input: 1, output: 2 })).status === 403);
   check("AI price saved", (await admin.req("PUT", "/api/analytics/ai-prices", { model: `test-model-${suffix}`, input: "3", output: "$15" })).status === 200);

@@ -79,7 +79,7 @@ Set `DATABASE_URL` to use a hosted Postgres instead (see Deploy). New columns ar
 
 ```bash
 npm run typecheck
-npm run e2e        # 201 API checks against the running server (BASE=http://localhost:3000)
+npm run e2e        # 222 API checks against the running server (BASE=http://localhost:3000)
 ```
 
 ## Deploy
@@ -195,6 +195,27 @@ Back again or *Show the menu* returns to it, and Home closes by itself after 2 m
 
 The Home screen is part of the player page, so every TV gets it. Back opens it on TV app 0.4 and newer; the 0.3 app
 uses Back for its own server dialog, so install 0.4 once on older TVs (below).
+
+**Editor on the TV.** Home → **Editor** changes the menu this TV shows, right on the TV, with a live preview:
+
+- **Protected by a store PIN** (4–6 digits), set on the store page under *Editor on the TVs* by the owner or a manager.
+  Without a PIN the Editor stays locked. It locks again after 10 minutes without a change, when the PIN changes, and
+  for 5 minutes after 5 wrong PINs. The PIN is stored hashed and never shown.
+- **AI assistant:** type, or speak. *Speak* uses Android's speech recogniser through the remote's mic (TV app 0.5+,
+  Google TV / onn); where there is none (some Fire TVs), the on-screen keyboard's mic dictates into the box. It uses
+  the store's own AI key, like the website's assistant, and its answer is only a preview.
+- **Suggested Looks:** colour schemes and seasonal looks, this season's first (by month: December starts winter).
+  Moving the remote over a look tries it on the preview; OK puts it on the draft. Seasonal looks bring a moving
+  backdrop: snow (winter), falling leaves (fall), blossom petals (spring), warm glints of light (summer).
+- **Nothing changes on the TV until Save.** Undo steps back; Back or Discard asks before throwing changes away.
+  Saving the store's own menu changes it on every TV at the store that shows it. A franchise-wide menu is never
+  changed from a TV: Save makes the store's own copy (“Drinks – Steinway”) and switches this TV to it, so other
+  stores are untouched (the copy no longer follows later franchise-wide edits). Every save is in History as made by
+  that TV, with Undo.
+- The same seasonal looks and backdrops are in the website editor (Looks tab, and *Moving backdrop* on a slide), and
+  the AI assistant knows them (“make it feel like fall”).
+- Code: `src/app/player/Editor.tsx`, `src/app/api/device/editor/*`, `src/lib/tv-editor.ts`, `src/lib/looks.ts`,
+  `src/components/Seasonal.tsx`.
 
 **Update the app from the TV.** From 0.4 on, *Update the app* on Home downloads the newest app from `/tv`, checks it
 is Boardly and newer (`android/.../Updater.kt`), and hands it to Android, which asks once to confirm (**Install**,
@@ -466,15 +487,15 @@ best on a logo with a transparent background.
 
 ## What's tested
 
-- `npm run e2e`: 201 checks — login, one-step franchise creation (owner, first stores, shared menu), franchise page access, store creation, code pairing, tenant isolation between franchises,
+- `npm run e2e`: 222 checks — login, one-step franchise creation (owner, first stores, shared menu), franchise page access, store creation, code pairing, tenant isolation between franchises,
   store-manager limits, menu inheritance and per-screen override, optimistic-locking conflicts, uploads and HTTP Range,
-  screen revocation, code rotation, per-store prices reaching only that store's TVs, price permissions, custom boards, history visibility per role and undo (including later changes and redo), the TV Home screen's menu choices and choosing a menu from the TV (with undo), app version reporting, asking a TV to update from the website, Analytics access and AI prices, and the public privacy page. Passes on both the dev server and the production build.
+  screen revocation, code rotation, per-store prices reaching only that store's TVs, price permissions, custom boards, history visibility per role and undo (including later changes and redo), the TV Home screen's menu choices and choosing a menu from the TV (with undo), app version reporting, asking a TV to update from the website, the TV Editor (PIN, lockout, saving a shared menu as the store's copy, versions, History), Analytics access and AI prices, and the public privacy page. Passes on both the dev server and the production build.
 - Browser walkthrough (Playwright): admin flows, editor drag/resize/undo/save, TV pairing with a wrong then right code,
   persistence across reload.
 
 ## Known gaps / next steps
 
-- **Android app not yet run on a real TV** (above), including the 0.4 Home button and one-click update.
+- **Android app not yet run on a real TV** (above), including the Home button, one-click update and 0.5's *Speak*.
 - The privacy policy (`src/components/PrivacyText.tsx`) is a plain-language draft; have it reviewed before signing more franchises.
 - Rate limits (login, code entry) are in-memory; use a shared store if you run more than one instance.
 - Uploads are kept in the database (`asset_blobs`), which is fine for menus (Supabase's free plan holds 500 MB in all); move them to S3/R2 if franchises upload lots of video.
