@@ -414,7 +414,7 @@ function deviceName(info: any): string {
 }
 
 export function ScreenRow({ screen, menus, online, others }: {
-  screen: { id: string; name: string; menu_id: string | null; last_seen_at: string | null; claimed: boolean; menu_name: string | null; device_info?: any };
+  screen: { id: string; name: string; menu_id: string | null; last_seen_at: string | null; claimed: boolean; menu_name: string | null; device_info?: any; app_code?: number; app_version?: string };
   menus: { id: string; name: string }[];
   online: boolean;
   /** the store's other screens, for "Make this TV a different screen" */
@@ -423,6 +423,7 @@ export function ScreenRow({ screen, menus, online, others }: {
   const { busy, error, run } = useAction();
   const [name, setName] = useState(screen.name);
   const [identified, setIdentified] = useState(false);
+  const [updateSent, setUpdateSent] = useState(false);
   const [swapOpen, setSwapOpen] = useState(false);
   const [swapWith, setSwapWith] = useState("");
   const nameRef = useRef<HTMLInputElement>(null);
@@ -434,6 +435,10 @@ export function ScreenRow({ screen, menus, online, others }: {
     ...(screen.claimed && others.length > 0 ? [{ label: "Swap with another TV…", onClick: () => { setSwapWith(""); setSwapOpen(true); } }] : []),
     ...(screen.claimed ? [
       { label: identified ? "Name shown on the TV ✓" : "Identify on TV", onClick: () => run(() => api("POST", `/api/screens/${screen.id}/identify`), () => { setIdentified(true); setTimeout(() => setIdentified(false), 12000); }) },
+      { label: updateSent ? "Update sent to the TV ✓" : "Update the TV app", onClick: () => run(() => api("POST", `/api/screens/${screen.id}/update-app`), () => {
+        setUpdateSent(true); setTimeout(() => setUpdateSent(false), 15000);
+        alert(`"${screen.name}" will download the newest Boardly app within 10 seconds. Android then shows an Install screen on the TV: someone at the store presses OK on the remote. The first time, it also asks to allow Boardly to install apps — turn on "Allow from this source", press Back, and choose Update again on the TV.`);
+      }) },
       { label: "Disconnect TV", onClick: () => { if (confirm(`Disconnect the TV from "${screen.name}"? The screen and its menu are kept; a new TV can take its place.`)) run(() => api("POST", `/api/screens/${screen.id}/disconnect`)); } },
     ] : []),
     { label: "Delete screen", danger: true, onClick: () => { if (confirm(`Delete "${screen.name}"?${screen.claimed ? " Its TV will return to the code-entry screen." : ""}`)) run(() => api("DELETE", `/api/screens/${screen.id}`)); } },
@@ -451,7 +456,7 @@ export function ScreenRow({ screen, menus, online, others }: {
       </td>
       <td>
         <span className={`pill ${status.cls}`}>{status.text}</span>
-        {device && <div className="muted small device">{device}</div>}
+        {(device || (screen.claimed && screen.app_code !== undefined)) && <div className="muted small device">{[device, screen.claimed ? `app ${screen.app_version || "0.3"}` : ""].filter(Boolean).join(" · ")}</div>}
       </td>
       <td>
         <select className="ghost" value={screen.menu_id ?? ""} disabled={busy} aria-label="Menu shown on this screen"

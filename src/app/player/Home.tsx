@@ -24,13 +24,16 @@ type Panel = "tiles" | "menus" | "store" | "settings" | "update" | "about" | "pr
  * The TV's Home screen, opened with Back, OK or Menu on the remote: show the menu, choose which menu this TV shows,
  * the store's details, settings, about, privacy and updating the TV app. Driven with the remote's arrows and OK.
  */
-export function Home({ config, offline, lastOk, backRef, onClose, onChosen }: {
+export function Home({ config, offline, lastOk, backRef, autoUpdate = 0, onClose, onChosen }: {
   config: Config; offline: boolean; lastOk: number | null;
+  /** non-zero when the website asked this TV to update its app: open Update and start it */
+  autoUpdate?: number;
   /** Back on the remote: true when Home handled it (closed a panel), false to close Home */
   backRef: MutableRefObject<() => boolean>;
   onClose: () => void; onChosen: () => void;
 }) {
-  const [panel, setPanel] = useState<Panel>("tiles");
+  const [panel, setPanel] = useState<Panel>(autoUpdate ? "update" : "tiles");
+  useEffect(() => { if (autoUpdate) setPanel("update"); }, [autoUpdate]);
   const [data, setData] = useState<HomeData | null>(null);
   const [loadError, setLoadError] = useState("");
   const root = useRef<HTMLDivElement>(null);
@@ -120,7 +123,7 @@ export function Home({ config, offline, lastOk, backRef, onClose, onChosen }: {
               {panel === "menus" && <MenusPanel data={data} loadError={loadError} onRetry={load} onChosen={onChosen} />}
               {panel === "store" && <StorePanel data={data} config={config} loadError={loadError} />}
               {panel === "settings" && <SettingsPanel onClose={onClose} />}
-              {panel === "update" && <UpdatePanel data={data} loadError={loadError} />}
+              {panel === "update" && <UpdatePanel data={data} loadError={loadError} auto={autoUpdate} />}
               {panel === "about" && <AboutPanel data={data} config={config} lastOk={lastOk} />}
               {panel === "privacy" && <div className="th-scroll th-text" data-scroll><PrivacyText /></div>}
             </section>
@@ -238,7 +241,7 @@ function SettingsPanel({ onClose }: { onClose: () => void }) {
   );
 }
 
-function UpdatePanel({ data, loadError }: { data: HomeData | null; loadError: string }) {
+function UpdatePanel({ data, loadError, auto = 0 }: { data: HomeData | null; loadError: string; auto?: number }) {
   const n = native(), info = appInfo();
   const [status, setStatus] = useState<{ state: string; message: string; pct?: number } | null>(null);
   useEffect(() => {
@@ -246,6 +249,15 @@ function UpdatePanel({ data, loadError }: { data: HomeData | null; loadError: st
     w.boardlyUpdateStatus = (s) => setStatus(typeof s === "string" ? JSON.parse(s) : (s as any));
     return () => { delete w.boardlyUpdateStatus; };
   }, []);
+  // asked from the website: start as soon as we know there is a newer app (once per request)
+  const started = useRef(0);
+  useEffect(() => {
+    const i = appInfo(), nn = native();
+    if (!auto || started.current === auto || !i || !nn?.installUpdate || !data?.app || data.app.versionCode <= i.versionCode) return;
+    started.current = auto;
+    setStatus({ state: "downloading", message: "Updating, as asked from the Boardly website… Downloading", pct: 0 });
+    nn.installUpdate(`${location.origin}/tv`);
+  }, [auto, data]);
   const latest = data?.app;
   if (!info || !n?.installUpdate) {
     return (
@@ -262,12 +274,13 @@ function UpdatePanel({ data, loadError }: { data: HomeData | null; loadError: st
   }
   const newer = !!latest && latest.versionCode > info.versionCode;
   const busy = status && /^(downloading|installing|confirm)$/.test(status.state);
+  const start = () => { setStatus({ state: "downloading", message: "Downloading…", pct: 0 }); n.installUpdate!(`${location.origin}/tv`); };
   return (
     <div className="th-facts">
       <Fact k="This TV" v={`Boardly ${info.versionName}`} />
       <Fact k="Newest" v={latest ? `Boardly ${latest.versionName}` : loadError ? "Can't check right now" : "Checking…"} />
       {newer ? (
-        <button className="th-cta" data-nav data-first disabled={!!busy} onClick={() => { setStatus({ state: "downloading", message: "Downloading…", pct: 0 }); n.installUpdate!(`${location.origin}/tv`); }}>
+        <button className="th-cta" data-nav data-first disabled={!!busy} onClick={start}>
           {busy ? status!.message : `Update to ${latest!.versionName}`}
         </button>
       ) : latest ? <p className="th-lead th-ok">This TV has the newest Boardly app.</p> : null}

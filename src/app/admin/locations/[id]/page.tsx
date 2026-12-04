@@ -19,7 +19,7 @@ export default async function LocationPage({ params }: { params: Promise<{ id: s
   const org = (await q1<{ name: string }>("select name from organizations where id = $1", [loc.org_id]))!;
   const menus = await assignableMenus(loc);
   const screens = await q<any>(
-    `select s.id, s.name, s.menu_id, s.last_seen_at, s.device_info, m.name as menu_name, (s.token_hash is not null) as claimed,
+    `select s.id, s.name, s.menu_id, s.last_seen_at, s.device_info, s.app_code, s.app_version, m.name as menu_name, (s.token_hash is not null) as claimed,
             (s.token_hash is not null and s.last_seen_at > now() - interval '${ONLINE_SECONDS} seconds') as online
        from screens s left join menus m on m.id = s.menu_id
       where s.location_id = $1 order by s.name, s.created_at`, [loc.id]);

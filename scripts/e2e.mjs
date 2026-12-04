@@ -411,8 +411,15 @@ check("TV app downloads without signing in", apk.status === 200 && apk.headers.g
     && (await tvB.req("GET", "/api/device/config", null, authTvB)).data.etag.startsWith(menu.id));
   check("TV goes back to the store default", (await tvB.req("POST", "/api/device/menu", { menuId: null }, authTvB)).status === 200);
 
+  // "Update the TV app" from the website: an old (0.3) app is told how to install the new one; others can't ask
+  const upd = await owner.req("POST", `/api/screens/${home.data.screen.id}/update-app`);
+  check("update from the website: a 0.3 TV is told to install the new app once", upd.status === 409 && /Downloader/.test(upd.data?.error ?? ""), JSON.stringify(upd.data));
+  check("update from the website: other franchises can't", (await other.req("POST", `/api/screens/${home.data.screen.id}/update-app`)).status !== 200);
+
   // the app version comes with each check-in; analytics is for the Boardly team only
   await tvB.req("GET", "/api/device/config", null, { ...authTvB, "x-boardly-app": "4 0.4.0" });
+  const upd2 = await mgr.req("POST", `/api/screens/${home.data.screen.id}/update-app`);
+  check("update from the website: a TV with the newest app is told so", upd2.status === 409 && /newest/.test(upd2.data?.error ?? "") && !(await tvB.req("GET", "/api/device/config", null, authTvB)).data.updateId, JSON.stringify(upd2.data));
   const html = await fetch(BASE + "/admin/analytics", { headers: { cookie: admin.cookie } }).then((r) => r.text());
   check("analytics shows stores, TVs and app versions", html.includes("Needs attention") && html.includes("Boardly 0.4.0") && html.includes("TV outages"));
   check("analytics is closed to owners and managers", (await page(owner, "/admin/analytics")).status === 404 && (await page(mgr, "/admin/analytics")).status === 404);

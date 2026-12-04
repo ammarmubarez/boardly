@@ -79,7 +79,7 @@ Set `DATABASE_URL` to use a hosted Postgres instead (see Deploy). New columns ar
 
 ```bash
 npm run typecheck
-npm run e2e        # 198 API checks against the running server (BASE=http://localhost:3000)
+npm run e2e        # 201 API checks against the running server (BASE=http://localhost:3000)
 ```
 
 ## Deploy
@@ -199,7 +199,10 @@ uses Back for its own server dialog, so install 0.4 once on older TVs (below).
 **Update the app from the TV.** From 0.4 on, *Update the app* on Home downloads the newest app from `/tv`, checks it
 is Boardly and newer (`android/.../Updater.kt`), and hands it to Android, which asks once to confirm (**Install**,
 OK on the remote). The first time, Android also asks to allow Boardly to install apps (*Allow from this source*).
-The app restarts by itself afterwards, still paired. Menus and the player page never need this; only changes to the
+The app restarts by itself afterwards, still paired.
+**From the website:** the screen's ⋯ menu on the store page → **Update the TV app**; within 10 seconds the TV opens
+Home on *Update the app* and starts by itself, and someone at the store presses OK on Android's Install screen. The
+store page shows each TV's app version under its status. TVs on 0.3 are told to install 0.4 once with Downloader. Menus and the player page never need this; only changes to the
 app itself (`android/`) do. After building a new app, copy the APK to `android/dist/boardly-player.apk` and update
 `android/dist/version.json` (`versionCode`, `versionName`) so TVs see it. The app sends its version with each check-in
 (`x-boardly-app` header), and Analytics shows which TVs run which version.
@@ -463,9 +466,9 @@ best on a logo with a transparent background.
 
 ## What's tested
 
-- `npm run e2e`: 198 checks — login, one-step franchise creation (owner, first stores, shared menu), franchise page access, store creation, code pairing, tenant isolation between franchises,
+- `npm run e2e`: 201 checks — login, one-step franchise creation (owner, first stores, shared menu), franchise page access, store creation, code pairing, tenant isolation between franchises,
   store-manager limits, menu inheritance and per-screen override, optimistic-locking conflicts, uploads and HTTP Range,
-  screen revocation, code rotation, per-store prices reaching only that store's TVs, price permissions, custom boards, history visibility per role and undo (including later changes and redo), the TV Home screen's menu choices and choosing a menu from the TV (with undo), app version reporting, Analytics access and AI prices, and the public privacy page. Passes on both the dev server and the production build.
+  screen revocation, code rotation, per-store prices reaching only that store's TVs, price permissions, custom boards, history visibility per role and undo (including later changes and redo), the TV Home screen's menu choices and choosing a menu from the TV (with undo), app version reporting, asking a TV to update from the website, Analytics access and AI prices, and the public privacy page. Passes on both the dev server and the production build.
 - Browser walkthrough (Playwright): admin flows, editor drag/resize/undo/save, TV pairing with a wrong then right code,
   persistence across reload.
 

@@ -4,7 +4,7 @@ import type { Design } from "@/lib/design";
 import { Slideshow } from "@/components/Slideshow";
 import { measure } from "@/lib/clock";
 import { PLAYER_VERSION } from "@/lib/player-version";
-import { appHeader, followMove, ls } from "./native";
+import { appHeader, followMove, ls, native } from "./native";
 import { TvStage } from "./TvStage";
 import { Home } from "./Home";
 
@@ -16,6 +16,7 @@ const CACHE_KEY = "boardly.config";
 const POLL_MS = 10_000;
 /** the last "Identify" request this TV showed, so each click shows the banner once */
 const IDENTIFIED_KEY = "boardly.identified";
+const UPDATE_KEY = "boardly.updateRequest";
 const IDENTIFY_MS = 5_000;
 const RELOADED_KEY = "boardly.reloadedAt";
 /** a check-in that hangs (Wi-Fi up, internet down) counts as offline after this */
@@ -68,6 +69,7 @@ export default function Player() {
   const lastOk = useRef<number | null>(null);
   // the Home screen (Back, OK or Menu on the remote): store, menus, settings, update
   const [home, setHome] = useState(false);
+  const [autoUpdate, setAutoUpdate] = useState(0); // set when the website asks this TV to update its app
   const homeBack = useRef<() => boolean>(() => false);
 
   const poll = useCallback(async () => {
@@ -110,6 +112,11 @@ export default function Player() {
       if (data.identifyId && data.identifyId !== ls.get(IDENTIFIED_KEY)) {
         ls.set(IDENTIFIED_KEY, data.identifyId);
         setBanner({ id: data.identifyId, name: data.screenName });
+      }
+      // "Update the TV app" pressed on the website: open Home on Update and start it (TV app 0.4+), once per click
+      if (data.updateId && data.updateId !== ls.get(UPDATE_KEY)) {
+        ls.set(UPDATE_KEY, data.updateId);
+        if (native()?.installUpdate) { setAutoUpdate(Number(data.updateId)); setHome(true); }
       }
       setState((prev) => {
         // keep the same object identity when nothing changed so the slideshow doesn't restart
@@ -177,8 +184,8 @@ export default function Player() {
         </TvStage>
       )}
       {banner && <div key={banner.id} className="identify" role="status">{banner.name}</div>}
-      {home && <Home config={config} offline={offline} lastOk={lastOk.current} backRef={homeBack}
-        onClose={() => setHome(false)} onChosen={() => { setHome(false); poll(); }} />}
+      {home && <Home config={config} offline={offline} lastOk={lastOk.current} backRef={homeBack} autoUpdate={autoUpdate}
+        onClose={() => { setHome(false); setAutoUpdate(0); }} onChosen={() => { setHome(false); poll(); }} />}
     </>
   );
 }
