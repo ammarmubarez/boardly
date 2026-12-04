@@ -1,4 +1,5 @@
 import { route, json, body, str } from "@/lib/api";
+import { logActivity } from "@/lib/activity";
 import { q, q1 } from "@/lib/db";
 import { apiUser, assertOrgAccess, getLocationFor, HttpError } from "@/lib/auth";
 import { hashPassword } from "@/lib/crypto";
@@ -40,5 +41,7 @@ export const POST = route(async (req) => {
       [email, str(b.name, "name", 200, false), hashPassword(password), role, orgId, locationId],
     )
   )[0];
+  await logActivity(u, { orgId, locationId, action: "team.add", targetId: user.id, targetName: email,
+    summary: `added a login for ${email} (${role === "org_owner" ? "franchise owner" : "store manager"})` });
   return json(user, 201);
 });

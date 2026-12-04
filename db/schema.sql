@@ -203,6 +203,33 @@ create table if not exists helper_jobs (
 );
 create index if not exists helper_jobs_helper_idx on helper_jobs(helper_id, status, created_at);
 
+-- History: every change someone makes to a franchise's menus, prices, stores, screens and logins, with the
+-- state before and after so most changes can be undone. Names are copied in, so an entry still reads right after
+-- the store, menu or person is gone.
+create table if not exists activity (
+  id             uuid primary key default gen_random_uuid(),
+  org_id         uuid not null references organizations(id) on delete cascade,
+  location_id    uuid references locations(id) on delete set null,   -- the store it concerns; null = franchise-wide
+  location_name  text not null default '',
+  user_id        uuid references users(id) on delete set null,
+  user_name      text not null default '',
+  action         text not null,              -- menu.edit, prices.edit, store.edit, screen.add, ...
+  target_id      uuid,                       -- the menu / store / screen / login it changed
+  target_name    text not null default '',
+  summary        text not null,              -- "changed prices on “Drinks”"
+  details        jsonb not null default '[]',  -- [{ label, from, to }]
+  before         jsonb,                      -- what undo puts back (null = can't be undone)
+  after          jsonb,
+  undo_of        uuid references activity(id) on delete set null,
+  undone_at      timestamptz,
+  undone_by_name text not null default '',
+  created_at     timestamptz not null default now(),
+  updated_at     timestamptz not null default now()
+);
+create index if not exists activity_org_idx on activity(org_id, created_at desc);
+create index if not exists activity_loc_idx on activity(location_id, created_at desc);
+create index if not exists activity_target_idx on activity(target_id, created_at desc);
+
 -- Hosted databases such as Supabase publish every table in the public schema through a web API for their
 -- browser roles (anon, authenticated). Boardly never uses that API: row level security with no policies shuts it,
 -- and those roles lose their grants. Boardly itself connects as the tables' owner, which RLS doesn't apply to.
@@ -211,7 +238,7 @@ declare t text;
 begin
   foreach t in array array['organizations','locations','menus','screens','users','sessions','assets','price_overrides',
                            'ai_settings','store_ai_settings','ai_usage','pairing_requests','asset_blobs',
-                           'helpers','helper_jobs'] loop
+                           'helpers','helper_jobs','activity'] loop
     execute format('alter table %I enable row level security', t);
   end loop;
   if exists (select 1 from pg_roles where rolname = 'anon') then

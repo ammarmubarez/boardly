@@ -308,6 +308,92 @@ const apkBytes = new Uint8Array(await apk.arrayBuffer());
 check("TV app downloads without signing in", apk.status === 200 && apk.headers.get("content-type") === "application/vnd.android.package-archive"
   && apkBytes[0] === 0x50 && apkBytes[1] === 0x4b && apkBytes.length > 100_000);
 
+// --- History: who changed what, seen by the owner and the store's manager, and undone ---
+{
+  const hist = async (c, qs = "") => (await c.req("GET", `/api/activity${qs}`)).data?.items ?? [];
+  const find = (items, pred) => items.find(pred);
+
+  // a manager edits their store's menu and the store's phone number
+  const mMenu = (await mgr.req("POST", "/api/menus", { name: "Airport Specials", template: "cafe" })).data;
+  const mFull = (await mgr.req("GET", `/api/menus/${mMenu.id}`)).data;
+  check("history: manager saves own menu", (await mgr.req("PUT", `/api/menus/${mMenu.id}`, { version: mFull.version, name: "Airport Deals", design: mFull.design })).status === 200);
+  check("history: manager edits the store", (await mgr.req("PATCH", `/api/locations/${locB.id}`, { phone: "555-0101" })).status === 200);
+
+  const ownerSees = await hist(owner, `?store=${locB.id}`);
+  const edit = find(ownerSees, (a) => a.action === "menu.edit" && a.target_id === mMenu.id);
+  check("history: owner sees the manager's menu change, with who and what", !!edit && edit.user_id && !!edit.location_name && edit.details.some((d) => d.from === "Airport Specials" && d.to === "Airport Deals"), JSON.stringify(edit));
+  const mgrSees = await hist(mgr);
+  check("history: manager sees their own changes", mgrSees.some((a) => a.id === edit?.id) && mgrSees.some((a) => a.action === "store.edit"));
+  check("history: manager doesn't see other stores", mgrSees.every((a) => a.location_id === locB.id));
+  const otherOwner = new Client();
+  await otherOwner.login({ email: `other-${suffix}@test.dev`, password: "password123" });
+  check("history: another franchise's owner can't see or undo it", !(await hist(otherOwner)).some((a) => a.org_id === org.id)
+    && (await otherOwner.req("POST", `/api/activity/${edit.id}/undo`)).status === 404);
+  check("history: filter by person and kind", (await hist(owner, `?kind=store&store=${locB.id}`)).every((a) => a.action.startsWith("store."))
+    && (await hist(owner, `?user=${edit.user_id}`)).every((a) => a.user_id === edit.user_id));
+
+  // the owner undoes the manager's store edit; the manager undoes their own menu edit
+  const storeEdit = find(await hist(owner, `?store=${locB.id}&kind=store`), (a) => a.action === "store.edit" && a.details.some((d) => d.to === "555-0101"));
+  check("history: owner can undo the manager's change", storeEdit?.can_undo === true);
+  check("history: owner undoes it", (await owner.req("POST", `/api/activity/${storeEdit.id}/undo`)).status === 200);
+  const undid = find(await hist(owner, `?store=${locB.id}&kind=store`), (a) => a.undo_of === storeEdit.id);
+  check("history: undo puts the store back", undid?.details.some((d) => d.from === "555-0101"), JSON.stringify(undid?.details));
+  const after = await hist(mgr);
+  check("history: the manager sees it was undone, and by whom", find(after, (a) => a.id === storeEdit.id)?.undone_by_name === "Olive Owner"
+    && after.some((a) => a.undo_of === storeEdit.id));
+  check("history: an undone change can't be undone twice", (await owner.req("POST", `/api/activity/${storeEdit.id}/undo`)).status === 409);
+
+  check("history: manager undoes their own menu edit", (await mgr.req("POST", `/api/activity/${edit.id}/undo`)).status === 200);
+  check("history: the menu has its old name back", (await mgr.req("GET", `/api/menus/${mMenu.id}`)).data.name === "Airport Specials");
+  const undoEntry = find(await hist(mgr), (a) => a.undo_of === edit.id);
+  check("history: undoing the undo redoes it", (await mgr.req("POST", `/api/activity/${undoEntry.id}/undo`)).status === 200
+    && (await mgr.req("GET", `/api/menus/${mMenu.id}`)).data.name === "Airport Deals"
+    && !find(await hist(mgr), (a) => a.id === edit.id).undone_at);
+
+  // franchise-level changes are the owner's to undo
+  check("history: owner renames the franchise", (await owner.req("PATCH", `/api/orgs/${org.id}`, { name: `Test Pizza Group ${suffix}` })).status === 200);
+  const rename = find(await hist(owner), (a) => a.action === "franchise.rename");
+  check("history: manager can't see or undo franchise changes", !(await hist(mgr)).some((a) => a.id === rename.id)
+    && (await mgr.req("POST", `/api/activity/${rename.id}/undo`)).status === 404);
+  check("history: owner undoes the rename", (await owner.req("POST", `/api/activity/${rename.id}/undo`)).status === 200
+    && (await admin.req("GET", `/api/activity?org=${org.id}&kind=franchise`)).data.items.some((a) => a.undo_of === rename.id));
+
+  // a store price on the franchise menu: the manager changed it, the owner undoes it
+  check("history: manager sets a store price", (await mgr.req("PUT", "/api/prices", { menuId: menu.id, stores: { [locB.id]: { [LATTE]: "9.99" } } })).status === 200);
+  const priceEdit = find(await hist(owner, `?kind=prices&store=${locB.id}`), (a) => a.action === "prices.edit");
+  check("history: the price change reads old → new", priceEdit?.details.some((d) => d.to === "9.99"), JSON.stringify(priceEdit?.details));
+  check("history: manager can undo their store's price", priceEdit?.can_undo === true);
+  await owner.req("POST", `/api/activity/${priceEdit.id}/undo`);
+  const bookNow = (await mgr.req("GET", `/api/prices?org=${org.id}&store=${locB.id}`)).data;
+  check("history: undo removes the store price", !JSON.stringify(bookNow).includes("9.99"));
+
+  // a later change by someone else: undo asks first, then puts both back
+  const v = (await owner.req("GET", `/api/menus/${mMenu.id}`)).data;
+  await owner.req("PUT", `/api/menus/${mMenu.id}`, { version: v.version, name: "Owner Name", design: v.design });
+  await admin.req("PUT", `/api/menus/${mMenu.id}`, { version: v.version + 1, name: "Admin Name", design: v.design });
+  const ownerEdit = find(await hist(owner, `?store=${locB.id}`), (a) => a.action === "menu.edit" && a.details.some((d) => d.to === "Owner Name"));
+  check("history: shows that it was changed again since", ownerEdit?.newer === 1);
+  const blocked = await owner.req("POST", `/api/activity/${ownerEdit.id}/undo`);
+  check("history: undo warns about the later change", blocked.status === 409 && /later change/.test(blocked.data.error));
+  check("history: undo with the later change", (await owner.req("POST", `/api/activity/${ownerEdit.id}/undo`, { force: true })).status === 200
+    && (await owner.req("GET", `/api/menus/${mMenu.id}`)).data.name === "Airport Deals");
+  check("history: the later change shows as undone too", !!find(await hist(owner, `?store=${locB.id}`), (a) => a.details.some((d) => d.to === "Admin Name"))?.undone_at);
+
+  // screens: deleting one can be undone
+  const scr = (await mgr.req("POST", `/api/locations/${locB.id}/screens`, { name: "Menu Wall" })).data;
+  await mgr.req("DELETE", `/api/screens/${scr.id}`);
+  const del = find(await hist(mgr), (a) => a.action === "screen.delete" && a.target_id === scr.id);
+  check("history: deleting a screen is undoable", del?.can_undo === true && (await mgr.req("POST", `/api/activity/${del.id}/undo`)).status === 200);
+  check("history: the screen is back", (await mgr.req("PATCH", `/api/screens/${scr.id}`, { name: "Menu Wall" })).status === 200);
+
+  // the pages
+  check("history page opens for each role", (await page(admin, "/admin/history")).status === 200 && (await page(owner, "/admin/history")).status === 200
+    && (await page(mgr, "/admin/history")).status === 200 && (await page(mgr, `/admin/locations/${locB.id}/history`)).status === 200
+    && (await page(owner, `/admin/orgs/${org.id}/history`)).status === 200);
+  check("franchise history is closed to managers and other franchises", (await page(mgr, `/admin/orgs/${org.id}/history`)).status === 404
+    && (await page(otherOwner, `/admin/orgs/${org.id}/history`)).status !== 200 && (await page(mgr, `/admin/locations/${locA.id}/history`)).status === 404);
+}
+
 // --- Boardly Helper: a computer at the store installs the TV app and connects the TV, no code typed on the TV ---
 {
   const { spawn } = await import("node:child_process");

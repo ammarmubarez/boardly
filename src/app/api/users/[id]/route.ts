@@ -1,4 +1,5 @@
 import { route, json, body, str } from "@/lib/api";
+import { logActivity } from "@/lib/activity";
 import { q, q1 } from "@/lib/db";
 import { apiUser, canManageLogin, endSessions, getLocationFor, HttpError, type Role } from "@/lib/auth";
 import { hashPassword } from "@/lib/crypto";
@@ -8,7 +9,7 @@ type Ctx = { params: Promise<{ id: string }> };
 
 async function target(id: string) {
   if (!/^[0-9a-f-]{36}$/.test(id)) throw new HttpError(404, "Login not found");
-  const t = await q1<{ id: string; role: Role; org_id: string | null; email: string }>("select id, role, org_id, email from users where id = $1", [id]);
+  const t = await q1<{ id: string; role: Role; org_id: string | null; email: string; location_id: string | null }>("select id, role, org_id, email, location_id from users where id = $1", [id]);
   if (!t) throw new HttpError(404, "Login not found");
   return t;
 }
@@ -42,6 +43,13 @@ export const PATCH = route<Ctx>(async (req, { params }) => {
     await q("update users set password_hash = $2, must_change_password = true where id = $1", [t.id, hashPassword(pw)]);
     await endSessions(t.id);
   }
+  if (t.org_id) {
+    const what = [b.name !== undefined && "name", b.role !== undefined && "access", b.password !== undefined && "password"].filter(Boolean).join(" and ");
+    const after = await q1<{ location_id: string | null }>("select location_id from users where id = $1", [t.id]);
+    await logActivity(u, { orgId: t.org_id, locationId: after?.location_id ?? t.location_id, action: b.password !== undefined && b.role === undefined && b.name === undefined ? "team.password" : "team.edit",
+      targetId: t.id, targetName: t.email,
+      summary: b.password !== undefined && !what.includes("access") && !what.includes("name") ? `gave ${t.email} a new temporary password` : `changed the ${what} of ${t.email}` });
+  }
   return json({ ok: true });
 });
 
@@ -50,6 +58,8 @@ export const DELETE = route<Ctx>(async (_req, { params }) => {
   const u = await apiUser();
   const t = await target((await params).id);
   if (!canManageLogin(u, t)) throw new HttpError(404, "Login not found");
+  if (t.org_id) await logActivity(u, { orgId: t.org_id, locationId: t.location_id, action: "team.remove", targetId: t.id, targetName: t.email,
+    summary: `removed the login of ${t.email}` });
   await q("delete from users where id = $1", [t.id]);
   return json({ ok: true });
 });

@@ -15,6 +15,7 @@ export default async function AdminLayout({ children }: { children: React.ReactN
   else if (u.role === "org_owner") items.push({ href: `/admin/orgs/${u.org_id}`, label: "My franchise", icon: "franchise", also: ["/admin/locations"] });
   else items.push({ href: "/admin/locations", label: "Stores", icon: "store", also: ["/admin/orgs"] });
   if (u.role !== "location_manager") items.push({ href: "/admin/team", label: "Team", icon: "team" });
+  items.push({ href: "/admin/history", label: "History", icon: "history" });
   const online = cloudUrl();
 
   return (

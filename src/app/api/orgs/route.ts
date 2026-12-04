@@ -1,4 +1,5 @@
 import { route, json, body, str } from "@/lib/api";
+import { logActivity } from "@/lib/activity";
 import { q, q1 } from "@/lib/db";
 import { apiUser, canManageOrgs, HttpError } from "@/lib/auth";
 import { hashPassword, slugify } from "@/lib/crypto";
@@ -61,5 +62,7 @@ export const POST = route(async (req) => {
       [org.id, st.name, st.city, st.state, await uniqueCode(), menuId],
     ))[0]);
   }
+  await logActivity(u, { orgId: org.id, action: "franchise.create", targetId: org.id, targetName: name,
+    summary: `created the franchise ${name}${created.length ? ` with ${created.length} store${created.length === 1 ? "" : "s"}` : ""}` });
   return json({ ...org, stores: created, menuId }, 201);
 });

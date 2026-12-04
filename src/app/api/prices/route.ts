@@ -1,4 +1,5 @@
 import { route, json, body } from "@/lib/api";
+import { logActivity, priceLabels } from "@/lib/activity";
 import { q, q1 } from "@/lib/db";
 import { apiUser, getLocationFor, getMenuFor, HttpError } from "@/lib/auth";
 import { applyPrices, extractPrices } from "@/lib/prices";
@@ -58,6 +59,21 @@ export const PUT = route(async (req) => {
     for (const k of Object.keys(changes)) if (!current.has(k)) throw new HttpError(400, `Unknown item: ${k}`);
   }
 
+  // history: the prices (and menu) as they were, to show what changed and to undo it
+  const storeNames: Record<string, string> = {};
+  const beforeOv: Record<string, Record<string, string | null>> = {};
+  const afterOv: Record<string, Record<string, string | null>> = {};
+  for (const [storeId, changes] of stores) {
+    storeNames[storeId] = (await q1<{ name: string }>("select name from locations where id = $1", [storeId]))?.name ?? "";
+    beforeOv[storeId] = {}; afterOv[storeId] = {};
+    for (const [key, v] of Object.entries(changes)) {
+      beforeOv[storeId][key] = (await q1<{ price: string }>("select price from price_overrides where location_id = $1 and menu_id = $2 and key = $3", [storeId, menu.id, key]))?.price ?? null;
+      const p = cleanPrice(v);
+      afterOv[storeId][key] = p === null || p === current.get(key) ? null : p;
+    }
+  }
+  const baseChanged = Object.keys(base).length > 0;
+
   // the menu save is guarded by its version; store prices are independent rows
   {
     if (Object.keys(base).length) {
@@ -81,5 +97,12 @@ export const PUT = route(async (req) => {
       }
     }
   }
+  const common = { menuId: menu.id, franchiseMenu: !menu.location_id, labels: priceLabels(design), storeNames };
+  await logActivity(u, {
+    orgId: menu.org_id, locationId: menu.location_id ?? (stores.length === 1 ? stores[0][0] : null),
+    action: "prices.edit", targetId: menu.id, targetName: menu.name, summary: `changed prices on “${menu.name}”`,
+    before: { ...common, ...(baseChanged ? { design: menu.design } : {}), overrides: beforeOv },
+    after: { ...common, ...(baseChanged ? { design } : {}), overrides: afterOv },
+  });
   return json({ ok: true, version });
 });

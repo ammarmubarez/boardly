@@ -1,4 +1,5 @@
 import { route, json, body, str } from "@/lib/api";
+import { logActivity } from "@/lib/activity";
 import { q, q1 } from "@/lib/db";
 import { apiUser, assertOrgAccess, canManageOrgs, HttpError } from "@/lib/auth";
 import { deleteAsset } from "@/lib/storage";
@@ -10,8 +11,11 @@ export const PATCH = route<{ params: Promise<{ id: string }> }>(async (req, { pa
   if (u.role === "location_manager") throw new HttpError(403, "Not allowed");
   await assertOrgAccess(u, id);
   const name = str((await body(req)).name, "name");
+  const was = await q1<{ name: string }>("select name from organizations where id = $1", [id]);
   const org = await q1<{ id: string; name: string }>("update organizations set name = $2 where id = $1 returning id, name", [id, name]);
   if (!org) throw new HttpError(404, "Not found");
+  if (was && was.name !== name) await logActivity(u, { orgId: id, action: "franchise.rename", targetId: id, targetName: name,
+    summary: `renamed the franchise to “${name}”`, before: { name: was.name }, after: { name } });
   return json(org);
 });
 

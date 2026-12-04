@@ -1,10 +1,11 @@
 import Link from "next/link";
 
-/** Overview | AI assistant tabs under a franchise's page head. */
-export function FranchiseTabs({ id, on }: { id: string; on: "overview" | "ai" }) {
+/** Stores & TVs | AI assistant | History tabs under a franchise's page head. */
+export function FranchiseTabs({ id, on }: { id: string; on: "overview" | "ai" | "history" }) {
   const tabs = [
     { key: "overview", label: "Stores & TVs", href: `/admin/orgs/${id}` },
     { key: "ai", label: "AI assistant", href: `/admin/orgs/${id}/ai` },
+    { key: "history", label: "History", href: `/admin/orgs/${id}/history` },
   ];
   return (
     <nav className="tabs" aria-label="Franchise">

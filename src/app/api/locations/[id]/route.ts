@@ -1,4 +1,5 @@
 import { route, json, body, str } from "@/lib/api";
+import { logActivity, storeSnapshot } from "@/lib/activity";
 import { q } from "@/lib/db";
 import { apiUser, getLocationFor, HttpError } from "@/lib/auth";
 import { assertMenuAssignable } from "@/lib/locations";
@@ -9,6 +10,7 @@ export const PATCH = route<Ctx>(async (req, { params }) => {
   const u = await apiUser();
   const loc = await getLocationFor(u, (await params).id);
   const b = await body(req);
+  const before = await storeSnapshot(loc.id);
 
   let defaultMenuId = loc.default_menu_id;
   if ("defaultMenuId" in b) {
@@ -31,6 +33,8 @@ export const PATCH = route<Ctx>(async (req, { params }) => {
       ],
     )
   )[0];
+  await logActivity(u, { orgId: loc.org_id, locationId: loc.id, action: "store.edit", targetId: loc.id, targetName: updated.name,
+    summary: `edited the details of ${updated.name}`, before, after: await storeSnapshot(loc.id) });
   return json(updated);
 });
 
@@ -38,6 +42,8 @@ export const DELETE = route<Ctx>(async (_req, { params }) => {
   const u = await apiUser();
   if (u.role === "location_manager") throw new HttpError(403, "Not allowed");
   const loc = await getLocationFor(u, (await params).id);
+  await logActivity(u, { orgId: loc.org_id, locationId: loc.id, action: "store.delete", targetId: loc.id, targetName: loc.name,
+    summary: `deleted the store ${loc.name} and its screens` });
   await q("delete from locations where id = $1", [loc.id]);
   return json({ ok: true });
 });

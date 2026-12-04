@@ -1,4 +1,5 @@
 import { route, json, body, str } from "@/lib/api";
+import { logActivity } from "@/lib/activity";
 import { q } from "@/lib/db";
 import { apiUser, assertOrgAccess, getLocationFor, HttpError } from "@/lib/auth";
 import { listMenus } from "@/lib/queries";
@@ -43,5 +44,7 @@ export const POST = route(async (req) => {
       orgId, locationId, name, JSON.stringify(tpl.design()),
     ])
   )[0];
+  await logActivity(u, { orgId, locationId, action: "menu.create", targetId: m.id, targetName: name,
+    summary: `created the menu “${name}”`, before: { id: m.id }, after: { id: m.id, name, location_id: locationId } });
   return json(m, 201);
 });

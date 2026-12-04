@@ -1,4 +1,5 @@
 import { route, json, body, str } from "@/lib/api";
+import { logActivity, menuDeleteSnapshot } from "@/lib/activity";
 import { q } from "@/lib/db";
 import { apiUser, getMenuFor, HttpError } from "@/lib/auth";
 import { validateDesign } from "@/lib/design";
@@ -28,12 +29,17 @@ export const PUT = route<Ctx>(async (req, { params }) => {
       [m.id, name, JSON.stringify(design)],
     )
   )[0];
+  await logActivity(u, { orgId: m.org_id, locationId: m.location_id, action: "menu.edit", targetId: m.id, targetName: name,
+    summary: `edited the menu “${name}”`, before: { name: m.name, design: m.design }, after: { name, design } });
   return json(updated);
 });
 
 export const DELETE = route<Ctx>(async (_req, { params }) => {
   const u = await apiUser();
   const m = await getMenuFor(u, (await params).id);
+  const snap = await menuDeleteSnapshot(m.id);
   await q("delete from menus where id = $1", [m.id]); // screens/locations fall back via ON DELETE SET NULL
+  await logActivity(u, { orgId: m.org_id, locationId: m.location_id, action: "menu.delete", targetId: m.id, targetName: m.name,
+    summary: `deleted the menu “${m.name}”`, before: snap, after: null });
   return json({ ok: true });
 });

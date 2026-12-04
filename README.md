@@ -292,6 +292,22 @@ asked from a store it only changes that store's prices, asked from Franchise pri
 Prices are found inside the designs themselves (price tables, price lists, custom-board slots) and keyed by
 `category|item|size` (`src/lib/prices.ts`), so there is no second copy of the menu to keep in sync.
 
+## History and undo
+
+Every change to a franchise's menus, prices, stores, screens, logins and AI keys is recorded with who made it, when,
+and exactly what changed (old → new, e.g. "Latte · 12 oz: 4.50 → 4.75"). See it under **History** in the sidebar,
+on each franchise's **History** tab and on each store's **History** tab; filter by store, person and type.
+
+- **Who sees what:** the Boardly team sees everything; a franchise owner sees all of their stores; a store manager sees
+  every change made at their own store — including ones the owner or the Boardly team made there.
+- **Undo** puts a change back (menu edits, price changes, store details, screens added, renamed, swapped or deleted, menus
+  created or deleted, franchise renames). Undoing an undo redoes it. A store manager can undo changes at their store,
+  but not franchise-wide ones (the shared menu's design, its base prices, the franchise's name). If the same thing was
+  changed again afterwards, Undo says so and puts the later changes back too.
+- Saves by the same person to the same thing within 10 minutes become one entry, so a burst of editor saves reads as
+  one change. Logins, store codes and AI keys are listed but not undoable (passwords and keys are never stored in history).
+- Code: `src/lib/activity.ts` (recording, wording, undo), the `activity` table in `db/schema.sql`.
+
 ## AI assistant
 
 Every store brings its own AI key, so each store's usage is billed to that store and never mixes with another's.
@@ -401,9 +417,9 @@ best on a logo with a transparent background.
 
 ## What's tested
 
-- `npm run e2e`: 144 checks — login, one-step franchise creation (owner, first stores, shared menu), franchise page access, store creation, code pairing, tenant isolation between franchises,
+- `npm run e2e`: 183 checks — login, one-step franchise creation (owner, first stores, shared menu), franchise page access, store creation, code pairing, tenant isolation between franchises,
   store-manager limits, menu inheritance and per-screen override, optimistic-locking conflicts, uploads and HTTP Range,
-  screen revocation, code rotation, per-store prices reaching only that store's TVs, price permissions, custom boards. Passes on both the dev server and the production build.
+  screen revocation, code rotation, per-store prices reaching only that store's TVs, price permissions, custom boards, history visibility per role and undo (including later changes and redo). Passes on both the dev server and the production build.
 - Browser walkthrough (Playwright): admin flows, editor drag/resize/undo/save, TV pairing with a wrong then right code,
   persistence across reload.
 
@@ -416,4 +432,4 @@ best on a logo with a transparent background.
 - The AI assistant was tested against stand-ins for the Claude, OpenAI and Gemini APIs (same wire formats); try it
   with each real key before charging for it.
 - Not yet built: day-part scheduling (breakfast → lunch), billing/plans, item availability ("sold out"), screen
-  screenshots / remote reboot, billing, audit log, more fonts, Canva Connect.
+  screenshots / remote reboot, billing, more fonts, Canva Connect.

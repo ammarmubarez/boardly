@@ -1,4 +1,5 @@
 import { route, json, body, str } from "@/lib/api";
+import { logActivity } from "@/lib/activity";
 import { q, q1 } from "@/lib/db";
 import { apiUser, assertOrgAccess, HttpError } from "@/lib/auth";
 import { uniqueCode } from "@/lib/locations";
@@ -79,5 +80,6 @@ export const POST = route(async (req) => {
     await q("update locations set default_menu_id = $2 where id = $1", [loc.id, defaultMenuId]);
     loc.default_menu_id = defaultMenuId;
   }
+  await logActivity(u, { orgId, locationId: loc.id, action: "store.create", targetId: loc.id, targetName: name, summary: `added the store ${name}` });
   return json(loc, 201);
 });

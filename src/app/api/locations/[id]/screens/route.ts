@@ -1,4 +1,5 @@
 import { route, json, body, str } from "@/lib/api";
+import { logActivity, screenSnapshot } from "@/lib/activity";
 import { q } from "@/lib/db";
 import { apiUser, getLocationFor } from "@/lib/auth";
 import { assertMenuAssignable } from "@/lib/locations";
@@ -19,5 +20,7 @@ export const POST = route<{ params: Promise<{ id: string }> }>(async (req, { par
       [loc.id, str(b.name, "name", 100), menuId],
     )
   )[0];
+  await logActivity(u, { orgId: loc.org_id, locationId: loc.id, action: "screen.add", targetId: screen.id, targetName: screen.name,
+    summary: `added the screen “${screen.name}”`, before: { id: screen.id }, after: await screenSnapshot(screen.id) });
   return json(screen, 201);
 });

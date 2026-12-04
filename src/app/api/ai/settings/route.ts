@@ -1,10 +1,11 @@
 import { route, body, json } from "@/lib/api";
+import { logActivity } from "@/lib/activity";
 import { q1 } from "@/lib/db";
 import { apiUser, HttpError } from "@/lib/auth";
 import { aiTarget, assertCanManageAi } from "@/lib/ai-access";
 import { aiStatus, removeAiSettings, saveAiSettings, setAiModel } from "@/lib/ai-config";
 import { encrypt } from "@/lib/secrets";
-import { PROVIDERS, aiErrorMessage, listModels, type Provider } from "@/lib/ai-providers";
+import { PROVIDERS, PROVIDER_NAME, aiErrorMessage, listModels, type Provider } from "@/lib/ai-providers";
 
 /** GET /api/ai/settings?orgId=[&storeId=] — which AI service the franchise or store uses (never the key itself). */
 export const GET = route(async (req) => {
@@ -44,6 +45,8 @@ export const PUT = route(async (req) => {
   }
   if (models.length && !models.some((m) => m.id === model)) throw new HttpError(400, `This key can't use ${model}. Pick one of the models listed.`);
   await saveAiSettings(t, { provider, model, keyEnc: encrypt(key), keyHint: key.slice(-4) });
+  await logActivity(u, { orgId: t.orgId, locationId: t.storeId, action: "ai.key", targetId: t.storeId ?? t.orgId, targetName: "",
+    summary: `added ${t.storeId ? "the store's" : "the franchise"} AI key ending ${key.slice(-4)} (${PROVIDER_NAME[provider]} · ${model})` });
   return json(await aiStatus(t));
 });
 
@@ -53,5 +56,7 @@ export const DELETE = route(async (req) => {
   const t = aiTarget(await body(req));
   await assertCanManageAi(u, t);
   await removeAiSettings(t);
+  await logActivity(u, { orgId: t.orgId, locationId: t.storeId, action: "ai.remove", targetId: t.storeId ?? t.orgId, targetName: "",
+    summary: `removed ${t.storeId ? "the store's" : "the franchise"} AI key` });
   return json(await aiStatus(t));
 });
