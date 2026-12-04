@@ -1,0 +1,23 @@
+# Render Blueprint: the online Boardly (website + TV player). The database is separate (Supabase, or any Postgres).
+# On render.com: New → Blueprint → pick this repository. It asks for the two values marked sync: false.
+services:
+  - type: web
+    name: boardly
+    runtime: node
+    # free to start; the free plan sleeps after ~15 minutes with no visitors (TVs that are on keep it awake).
+    # Change to "starter" for a server that never sleeps.
+    plan: free
+    # near Supabase's "East US (Ohio)" region: pick that one when creating the Supabase project
+    region: ohio
+    buildCommand: npm ci && npm run build
+    startCommand: npm start
+    healthCheckPath: /api/device/hello
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      # Supabase → Connect → "Session pooler" connection string, with your database password filled in
+      - key: DATABASE_URL
+        sync: false
+      # the text in .data/app-secret on the computer Boardly ran on before (keeps saved AI keys readable)
+      - key: APP_SECRET
+        sync: false

@@ -15,6 +15,9 @@
     "mokafe:originals": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/mokafe-originals.mjs",
     "cloud:copy": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/cloud-copy.mjs"
   },
+  "engines": {
+    "node": ">=22.18"
+  },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.16.0",
     "@electric-sql/pglite": "^0.2.17",

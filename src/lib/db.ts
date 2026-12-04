@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { hashPassword } from "./crypto";
+import { noSslSupport, pgOptions } from "./pg-options";
 
 /**
  * Tiny Postgres wrapper.
@@ -24,8 +25,20 @@ async function create(): Promise<Db> {
 
   if (process.env.DATABASE_URL) {
     const { Pool } = await import("pg");
-    const pool = new Pool({ connectionString: process.env.DATABASE_URL });
-    await pool.query(schema);
+    // a hosted database's connection pooler (e.g. Supabase's) allows only a few connections per app
+    const max = Math.max(1, Number(process.env.PG_POOL_MAX) || 5);
+    const opts = pgOptions(process.env.DATABASE_URL);
+    let pool = new Pool({ ...opts, max });
+    try {
+      await pool.query(schema);
+    } catch (e) {
+      if (!opts.ssl || !noSslSupport(e)) throw e;
+      await pool.end().catch(() => {});
+      pool = new Pool({ ...opts, ssl: false, max });
+      await pool.query(schema);
+    }
+    // a dropped connection (the host restarted, a network blip) mustn't crash the server; the pool reconnects
+    pool.on("error", (e) => console.warn("[boardly] database connection dropped:", e.message));
     db = { query: async (sql, params) => (await pool.query(sql, params as any[])).rows, exec: async (sql) => { await pool.query(sql); } };
   } else {
     const { PGlite } = await import("@electric-sql/pglite");

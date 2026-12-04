@@ -162,3 +162,21 @@ create table if not exists asset_blobs (
   asset_id  uuid primary key references assets(id) on delete cascade,
   data      bytea not null
 );
+
+-- Hosted databases such as Supabase publish every table in the public schema through a web API for their
+-- browser roles (anon, authenticated). Boardly never uses that API: row level security with no policies shuts it,
+-- and those roles lose their grants. Boardly itself connects as the tables' owner, which RLS doesn't apply to.
+do $$
+declare t text;
+begin
+  foreach t in array array['organizations','locations','menus','screens','users','sessions','assets','price_overrides',
+                           'ai_settings','store_ai_settings','ai_usage','pairing_requests','asset_blobs'] loop
+    execute format('alter table %I enable row level security', t);
+  end loop;
+  if exists (select 1 from pg_roles where rolname = 'anon') then
+    execute 'revoke all on all tables in schema public from anon';
+  end if;
+  if exists (select 1 from pg_roles where rolname = 'authenticated') then
+    execute 'revoke all on all tables in schema public from authenticated';
+  end if;
+end $$;

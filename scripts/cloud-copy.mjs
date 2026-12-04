@@ -11,7 +11,17 @@ import path from "node:path";
 import readline from "node:readline/promises";
 import { PGlite } from "@electric-sql/pglite";
 import pg from "pg";
-import { hashPassword, verifyPassword } from "../src/lib/crypto.ts";
+
+// Boardly's own code is TypeScript; Node 22.18+ runs it directly
+let hashPassword, verifyPassword, noSslSupport, pgOptions;
+try {
+  ({ hashPassword, verifyPassword } = await import("../src/lib/crypto.ts"));
+  ({ noSslSupport, pgOptions } = await import("../src/lib/pg-options.ts"));
+} catch (e) {
+  console.error(`This needs Node.js 22.18 or newer (this computer has ${process.version}). Install the current LTS from nodejs.org, then run it again.`);
+  console.error(`(${e.message})`);
+  process.exit(1);
+}
 
 const args = process.argv.slice(2);
 const replace = args.includes("--replace");
@@ -33,15 +43,24 @@ if (!process.env.PGLITE_DIR) try {
 } catch {}
 
 const local = new PGlite(localDir);
-const sslOff = /localhost|127\.0\.0\.1|sslmode=disable/.test(url);
-let cloud = new pg.Client({ connectionString: url, ssl: sslOff ? false : { rejectUnauthorized: false } });
+const opts = pgOptions(url);
+let cloud = new pg.Client(opts);
 try {
-  await cloud.connect();
+  try {
+    await cloud.connect();
+  } catch (e) {
+    // some hosts' public database addresses don't speak SSL
+    if (!opts.ssl || !noSslSupport(e)) throw e;
+    cloud = new pg.Client({ ...opts, ssl: false });
+    await cloud.connect();
+  }
 } catch (e) {
-  // some hosts' public database addresses don't speak SSL
-  if (sslOff || !/SSL/i.test(String(e.message))) { console.error("Couldn't connect to the online database:", e.message); process.exit(1); }
-  cloud = new pg.Client({ connectionString: url, ssl: false });
-  await cloud.connect();
+  console.error("Couldn't connect to the online database:", e.message);
+  if (/ENETUNREACH|EHOSTUNREACH|ENOTFOUND/.test(e.message) && /supabase\.co/.test(url)) {
+    console.error('Supabase: use the "Session pooler" connection string (Connect → Session pooler), which works on every network.');
+  }
+  if (/password authentication failed/i.test(e.message)) console.error("Check the database password in the address (Supabase: Project Settings → Database → Reset database password).");
+  process.exit(1);
 }
 console.log("Connected to the online database.");
 
