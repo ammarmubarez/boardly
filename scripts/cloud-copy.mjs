@@ -27,15 +27,22 @@ const localDir = process.env.PGLITE_DIR || path.join(root, ".data", "pg");
 if (!fs.existsSync(localDir)) { console.error(`No local Boardly database at ${localDir}.`); process.exit(1); }
 
 // the dev server holds the local database open; copying from under it could read half-written data
-try {
+if (!process.env.PGLITE_DIR) try {
   const r = await fetch("http://localhost:3000/api/device/hello", { signal: AbortSignal.timeout(1500) });
   if (r.ok) { console.error("Boardly is still running on this computer. Stop it (Ctrl+C in its window), then run this again."); process.exit(1); }
 } catch {}
 
 const local = new PGlite(localDir);
 const sslOff = /localhost|127\.0\.0\.1|sslmode=disable/.test(url);
-const cloud = new pg.Client({ connectionString: url, ssl: sslOff ? false : { rejectUnauthorized: false } });
-await cloud.connect();
+let cloud = new pg.Client({ connectionString: url, ssl: sslOff ? false : { rejectUnauthorized: false } });
+try {
+  await cloud.connect();
+} catch (e) {
+  // some hosts' public database addresses don't speak SSL
+  if (sslOff || !/SSL/i.test(String(e.message))) { console.error("Couldn't connect to the online database:", e.message); process.exit(1); }
+  cloud = new pg.Client({ connectionString: url, ssl: false });
+  await cloud.connect();
+}
 console.log("Connected to the online database.");
 
 await cloud.query(fs.readFileSync(path.join(root, "db", "schema.sql"), "utf8"));
@@ -134,4 +141,4 @@ console.log(`
 Done. Next:
   - On the host, set APP_SECRET to the contents of ${path.join(".data", "app-secret")} (so saved AI keys keep working).
   - Open your online Boardly and sign in.
-  - Move the TVs: start Boardly here once more with BOARDLY_MOVE_TVS_TO set (see README, "Run it online").`);
+  - Move the TVs: put BOARDLY_CLOUD_URL in .env.local here and start Boardly once more (see README, "Run it online").`);

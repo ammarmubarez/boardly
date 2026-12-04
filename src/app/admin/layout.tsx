@@ -1,6 +1,7 @@
 import { requireUser } from "@/lib/auth";
 import { LogoutButton } from "@/components/forms";
 import { Nav, type NavItem } from "@/components/Nav";
+import { cloudUrl } from "@/lib/cloud";
 
 export const dynamic = "force-dynamic";
 
@@ -14,6 +15,7 @@ export default async function AdminLayout({ children }: { children: React.ReactN
     ? { href: `/admin/locations/${u.location_id}/ai`, label: "AI assistant", icon: "spark" }
     : { href: "/admin/ai", label: "AI assistant", icon: "spark" });
   const who = u.name || u.email;
+  const online = cloudUrl();
   const initials = who.split(/[\s@.]+/).filter(Boolean).slice(0, 2).map((s) => s[0]!.toUpperCase()).join("");
 
   return (
@@ -34,7 +36,15 @@ export default async function AdminLayout({ children }: { children: React.ReactN
           <LogoutButton />
         </div>
       </aside>
-      <main className="main">{children}</main>
+      <main className="main">
+        {online && (
+          <div className="moved-note">
+            Boardly now runs online, and the TVs follow that copy. Changes made here won't reach them.{" "}
+            <a href={`${online}/admin`}>Open the online Boardly</a>
+          </div>
+        )}
+        {children}
+      </main>
     </div>
   );
 }

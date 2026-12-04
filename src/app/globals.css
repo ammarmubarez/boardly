@@ -513,5 +513,7 @@ ul.list li:last-child { border-bottom: 0; }
 .linkish { display: inline; height: auto; padding: 0; border: 0; background: none; color: var(--blue); font: inherit; font-weight: 500; cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }
 .linkish:hover { background: none; color: var(--blue); text-decoration-thickness: 2px; }
 .ok-note { background: var(--ok-bg); color: var(--ok); border-radius: 8px; padding: 10px 12px; margin: 0 0 14px; font-weight: 500; }
+.moved-note { background: var(--warn-bg); color: var(--warn); border-radius: 8px; padding: 12px 14px; margin: 0 0 20px; font-weight: 500; }
+.moved-note a { color: inherit; font-weight: 600; }
 .install-help { margin: 0 0 12px; padding-left: 18px; line-height: 1.5; }
 .install-help li + li { margin-top: 4px; }

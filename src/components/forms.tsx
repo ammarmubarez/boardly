@@ -377,7 +377,9 @@ export function ConnectTvButton({ locationId, screens, menus, secondary, canInst
   const [mode, setMode] = useState<"code" | "install">("code");
   const [tvIp, setTvIp] = useState("");
   const [installed, setInstalled] = useState("");
-  const show = () => { setCode(""); setScreenId(firstFree); setName(""); setMenuId(""); setDone(""); setError(""); setMode("code"); setInstalled(""); setOpen(true); };
+  // the TV was pointed at the online Boardly: its code is typed in there
+  const [elsewhere, setElsewhere] = useState("");
+  const show = () => { setElsewhere(""); setCode(""); setScreenId(firstFree); setName(""); setMenuId(""); setDone(""); setError(""); setMode("code"); setInstalled(""); setOpen(true); };
   const close = () => setOpen(false);
   const clean = code.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 6);
   return (
@@ -386,7 +388,9 @@ export function ConnectTvButton({ locationId, screens, menus, secondary, canInst
       <Modal open={open} onClose={close} title="Connect a TV">
         {mode === "install" && !done ? (
           <form onSubmit={(e) => { e.preventDefault(); run(async () => {
-            await api("POST", "/api/tv-install", { address: tvIp });
+            const r = await api("POST", "/api/tv-install", { address: tvIp });
+            const origin = new URL(r.serverUrl).origin;
+            if (origin !== window.location.origin) setElsewhere(origin);
             setInstalled(tvIp); setMode("code");
           }); }}>
             <p className="dialog-lead">Boardly installs its app on the TV from this computer, sets it up and opens it. The TV and this computer must be on the same Wi-Fi.</p>
@@ -402,6 +406,15 @@ export function ConnectTvButton({ locationId, screens, menus, secondary, canInst
             {error && <div className="err">{error}</div>}
             <div className="dialog-foot inner"><Footer busy={busy} busyText="Installing…" onCancel={() => { setError(""); setMode("code"); }} submit={error ? "Try again" : "Install"} /></div>
           </form>
+        ) : elsewhere ? (
+          <div>
+            <p className="dialog-lead">Installed and opened on the TV at {installed}. It loads the online Boardly and shows a 6-character code: type it in
+              {" "}<b>Connect a TV</b> on the online Boardly.</p>
+            <div className="dialog-foot inner">
+              <button type="button" className="secondary" onClick={close}>Close</button>
+              <a className="btn primary" href={`${elsewhere}/admin/locations/${locationId}`} target="_blank" rel="noreferrer">Open the online Boardly</a>
+            </div>
+          </div>
         ) : done ? (
           <div>
             <p className="dialog-lead">Connected. <b>{done}</b> starts showing its menu in a few seconds. You can rename it any time in the list.</p>

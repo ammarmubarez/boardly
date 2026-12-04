@@ -82,13 +82,59 @@ Any Node host (Fly, Render, Railway, a VPS) plus a Postgres database.
 |---|---|
 | `DATABASE_URL` | Postgres connection string. The schema in `db/schema.sql` is applied automatically at startup. |
 | `BOOTSTRAP_ADMIN_EMAIL`, `BOOTSTRAP_ADMIN_PASSWORD` | Creates the first platform admin when the users table is empty. Remove afterwards. |
-| `STORAGE_DIR` | Where uploaded images/videos are kept (default `./storage`). |
+| `STORAGE_DIR` | Only for pictures uploaded before they moved into the database (default `./storage`); they are moved over the first time they're shown. |
 | `APP_SECRET` | Encrypts the AI keys franchises save. **Set it in production** to a long random string and keep it: if it changes, saved keys can't be read and have to be pasted again. Locally a random one is kept in `.data/app-secret`. |
 | `ANTHROPIC_API_KEY` | Optional server-wide default AI for franchises that haven't added their own key (with `AI_MODEL`, default Claude Opus 5.5, and `AI_EFFORT`: `low`, `medium` (default), `high`, `xhigh`, `max`). |
 | `OPENAI_API_KEY` + `OPENAI_MODEL`, `GEMINI_API_KEY` + `GEMINI_MODEL` | The same server-wide default with OpenAI or Gemini instead (used only if `ANTHROPIC_API_KEY` isn't set). |
 
 `npm run build && npm start`. Serve it over **HTTPS** (session cookies are `Secure` in production, so the dashboard
 needs it; the TV app also accepts plain `http://` so it can reach a computer on the store's own network).
+
+## Run it online (change a store's menus from anywhere)
+
+While Boardly runs on a laptop at the store, the TVs only work when that laptop is on, and menus can only be changed
+there. Running it online fixes both: the TVs load Boardly from the internet, and you sign in from anywhere. These
+steps use [Railway](https://railway.app); any Node host with Postgres works the same way.
+
+**1. Put Boardly online**
+
+1. On Railway: **New Project → Deploy from GitHub repo**, pick this repository. In the service's **Settings → Source**,
+   choose the branch to run.
+2. In the same project: **New → Database → PostgreSQL**.
+3. Boardly service → **Variables**:
+   - `DATABASE_URL` = `${{Postgres.DATABASE_URL}}` (Railway fills it in)
+   - `APP_SECRET` = the text in `.data/app-secret` on your laptop (so saved AI keys keep working)
+4. Boardly service → **Settings → Networking → Generate Domain**. That address (e.g.
+   `https://boardly-production.up.railway.app`) is your online Boardly.
+
+**2. Copy everything over** (franchises, stores, menus, pictures, prices, logins, paired TVs)
+
+1. Stop Boardly on the laptop (Ctrl+C in its window).
+2. Postgres → **Variables** → copy `DATABASE_PUBLIC_URL`.
+3. In the Boardly folder:
+
+   ```bash
+   npm run cloud:copy -- "postgresql://…the address you copied…"
+   ```
+
+   If you still use the default admin password, it asks for a new one: the online Boardly is on the internet.
+   It refuses to copy into a database that already has franchises; add `--replace` to wipe it and copy again.
+
+**3. Move the TVs** (once, at the store; the TVs stay paired and keep their menus)
+
+1. In the Boardly folder, create a file named `.env.local` containing your online address:
+
+   ```
+   BOARDLY_CLOUD_URL=https://boardly-production.up.railway.app
+   ```
+
+2. Start Boardly on the laptop (`npm run dev`) on the store's Wi-Fi. Within about 10 seconds each TV switches to the online
+   Boardly by itself.
+3. Open the online address, sign in, and check the store's screens show **Online**.
+
+From then on the laptop isn't needed at the store: change menus on the online Boardly from anywhere and the TVs pick
+it up within 10 seconds. With `BOARDLY_CLOUD_URL` set, the laptop's own dashboard shows a reminder to use the online one.
+Installing the app on a new TV still happens at the store (see below), and it then loads the online Boardly.
 
 ## The Android TV app (`android/`)
 
@@ -300,7 +346,7 @@ best on a logo with a transparent background.
 
 - **Android app not yet run on a real TV** (above).
 - Rate limits (login, code entry) are in-memory; use a shared store if you run more than one instance.
-- Uploads are on local disk; swap `src/lib/storage.ts` for S3/R2 before running multiple instances.
+- Uploads are kept in the database (`asset_blobs`), which is fine for menus; move them to S3/R2 if a franchise uploads lots of video.
 - No password reset / invite emails yet — owners get a temporary password you set.
 - The AI assistant was tested against stand-ins for the Claude, OpenAI and Gemini APIs (same wire formats); try it
   with each real key before charging for it.
