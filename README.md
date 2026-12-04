@@ -30,8 +30,9 @@ on Fire TV Sticks / onn devices. You keep a central database of every franchise,
 access to a whole franchise (owner) or to one store (manager). Boardly makes a temporary password and shows the details
 to send them; the first time they sign in they choose their own. From each person's ··· menu you can change their
 name or access, reset their password (they're signed out everywhere) or remove the login. Owners manage the owners
-and managers of their own franchise; platform admins manage everyone's. Anyone can change their own password from
-**Change password** in the sidebar.
+and managers of their own franchise; platform admins manage everyone's. Everyone has **Profile & settings** (the account
+menu at the bottom-left of the sidebar): name and badge colour, sign-in email, password, signing out other devices,
+and **Light / Dark / Match my device**. The look is saved to the login, so it follows the person to any browser.
 
 A menu is either **franchise-wide** (owner designs once, any store can show it) or **store-only**.
 Menus are managed on each store's page and on the franchise page (there is no separate Menus page).
