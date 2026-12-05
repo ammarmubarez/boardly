@@ -14,12 +14,12 @@ export async function shownMenu(s: { id: string; menu_id: string | null; locatio
       where s.id = $1`, [s.id]);
 }
 
-/** The TV, if its Editor is unlocked; each use keeps it open a little longer. 403 when locked. */
+/** The TV, if its Editor is unlocked (or the store needs no PIN); each use keeps it open a little longer. 403 when locked. */
 export async function editorScreen(req: Request) {
   const s = await deviceScreen(req);
   const open = await q1<{ ok: boolean }>(
-    `update screens set editor_until = now() + interval '${EDITOR_MINUTES} minutes'
-      where id = $1 and editor_until > now() returning true as ok`, [s.id]);
+    `update screens sc set editor_until = now() + interval '${EDITOR_MINUTES} minutes' from locations l
+      where sc.id = $1 and l.id = sc.location_id and (sc.editor_until > now() or l.tv_editor_open) returning true as ok`, [s.id]);
   if (!open) throw new HttpError(403, "The Editor is locked. Enter the store's PIN again.");
   return s;
 }

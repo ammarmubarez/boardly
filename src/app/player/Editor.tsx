@@ -23,7 +23,7 @@ const SUGGESTIONS = [
 ];
 
 /**
- * The Editor on the TV (Home → Editor, after the store's PIN): change the menu this TV shows with the AI assistant
+ * The Editor on the TV (Home → Editor, after the store's PIN unless the store turned the PIN off): change the menu this TV shows with the AI assistant
  * (typed, or spoken into the remote) and Suggested Looks, seasonal ones first. Every change is a preview on the TV
  * only; nothing is saved until someone chooses Save. A franchise-wide menu is saved as this store's own copy.
  */
@@ -125,8 +125,8 @@ export function Editor({ backRef, onExit, onSaved }: {
     return (
       <div className="ed ed-center">
         <h2>The Editor isn&apos;t set up yet</h2>
-        <p className="th-lead">To change menus from the TV, the store owner or manager sets a PIN first: on the Boardly website, open this store
-          and choose <b>Set a PIN</b> under “Editor on the TVs”.</p>
+        <p className="th-lead">To change menus from the TV, the store owner or manager turns it on first: on the Boardly website, open this store
+          and choose <b>Set a PIN</b> (or <b>Turn on without a PIN</b>) under “Editor on the TVs”.</p>
         <button className="th-cta" data-nav data-first onClick={onExit}>Back to Home</button>
       </div>
     );

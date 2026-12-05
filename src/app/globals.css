@@ -276,6 +276,7 @@ select.ghost { background-color: transparent; }
 .pill.off { background: var(--bad-bg); color: var(--bad); }
 .pill.wait { background: var(--warn-bg); color: var(--warn); }
 .pill.none { background: var(--soft); color: var(--icon); font-weight: 500; }
+.pill.warn { background: var(--warn-bg); color: var(--warn); }
 
 /* overflow menus */
 .kebab { position: relative; display: inline-block; }

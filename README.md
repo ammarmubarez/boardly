@@ -199,8 +199,11 @@ uses Back for its own server dialog, so install 0.4 once on older TVs (below).
 **Editor on the TV.** Home → **Editor** changes the menu this TV shows, right on the TV, with a live preview:
 
 - **Protected by a store PIN** (4–6 digits), set on the store page under *Editor on the TVs* by the owner or a manager.
-  Without a PIN the Editor stays locked. It locks again after 10 minutes without a change, when the PIN changes, and
+  Until then the Editor stays locked. It locks again after 10 minutes without a change, when the PIN changes, and
   for 5 minutes after 5 wrong PINs. The PIN is stored hashed and never shown.
+- **Or no PIN at all:** *Remove the PIN* (or *Turn on without a PIN*) opens the Editor on every TV at the store for
+  anyone with the remote. Changes still show up in History, named by the TV, and can be undone. *Set a PIN* or
+  *Turn off* closes it again.
 - **AI assistant:** type, or speak. *Speak* uses Android's speech recogniser through the remote's mic (TV app 0.5+,
   Google TV / onn); where there is none (some Fire TVs), the on-screen keyboard's mic dictates into the box. It uses
   the store's own AI key, like the website's assistant, and its answer is only a preview.
@@ -522,9 +525,9 @@ best on a logo with a transparent background.
 
 ## What's tested
 
-- `npm run e2e`: 226 checks — login, one-step franchise creation (owner, first stores, shared menu), franchise page access, store creation, code pairing, tenant isolation between franchises,
+- `npm run e2e`: 233 checks — login, one-step franchise creation (owner, first stores, shared menu), franchise page access, store creation, code pairing, tenant isolation between franchises,
   store-manager limits, menu inheritance and per-screen override, optimistic-locking conflicts, uploads and HTTP Range,
-  screen revocation, code rotation, per-store prices reaching only that store's TVs, price permissions, custom boards, history visibility per role and undo (including later changes and redo), the TV Home screen's menu choices and choosing a menu from the TV (with undo), app version reporting, asking a TV to update from the website, the TV Editor (PIN, lockout, saving a shared menu as the store's copy, versions, History), Analytics access and AI prices, and the public privacy page. Passes on both the dev server and the production build.
+  screen revocation, code rotation, per-store prices reaching only that store's TVs, price permissions, custom boards, history visibility per role and undo (including later changes and redo), the TV Home screen's menu choices and choosing a menu from the TV (with undo), app version reporting, asking a TV to update from the website, the TV Editor (PIN, lockout, no-PIN mode, saving a shared menu as the store's copy, versions, History), Analytics access and AI prices, and the public privacy page. Passes on both the dev server and the production build.
 - Browser walkthrough (Playwright): admin flows, editor drag/resize/undo/save, TV pairing with a wrong then right code,
   persistence across reload.
 

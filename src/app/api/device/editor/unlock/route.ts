@@ -10,7 +10,8 @@ export const POST = route(async (req) => {
   const s = await deviceScreen(req);
   const wait = pinLockedFor(s.id);
   if (wait) throw new HttpError(429, `Too many wrong PINs. Try again in ${wait} minute${wait === 1 ? "" : "s"}.`);
-  const loc = await q1<{ tv_pin_hash: string | null }>("select tv_pin_hash from locations where id = $1", [s.location_id]);
+  const loc = await q1<{ tv_pin_hash: string | null; tv_editor_open: boolean }>("select tv_pin_hash, tv_editor_open from locations where id = $1", [s.location_id]);
+  if (loc?.tv_editor_open) return json({ ok: true, minutes: EDITOR_MINUTES, noPin: true }); // the store took the PIN away
   if (!loc?.tv_pin_hash) throw new HttpError(409, "The Editor isn't set up for this store yet. On the Boardly website, open the store and set a TV editor PIN.");
   const b = await body(req);
   const ok = typeof b.pin === "string" && /^\d{4,6}$/.test(b.pin) && verifyPassword(b.pin, loc.tv_pin_hash);

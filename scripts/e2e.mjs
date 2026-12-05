@@ -438,7 +438,7 @@ check("TV app downloads without signing in", apk.status === 200 && apk.headers.g
   check("TV editor PIN: another franchise can't set it", (await other.req("PUT", `/api/locations/${locB.id}/tv-pin`, { pin: "4821" })).status !== 200);
   check("TV editor PIN: the store manager sets it", (await mgr.req("PUT", `/api/locations/${locB.id}/tv-pin`, { pin: "4821" })).status === 200);
   const pinPage = await fetch(BASE + `/admin/locations/${locB.id}`, { headers: { cookie: mgr.cookie } }).then((r) => r.text());
-  check("store page shows the PIN is on, never the PIN or its hash", pinPage.includes("A PIN is set") && !pinPage.includes("scrypt$"));
+  check("store page shows the PIN is on, never the PIN or its hash", pinPage.includes("With a PIN") && !pinPage.includes("scrypt$"));
   check("TV editor: locked before the PIN", (await tvB.req("GET", "/api/device/editor", null, authTvB)).data.unlocked === false
     && (await tvB.req("POST", "/api/device/editor/save", { menuId: menu.id, design: {} }, authTvB)).status === 403);
   check("TV editor: a wrong PIN is refused", (await tvB.req("POST", "/api/device/editor/unlock", { pin: "1234" }, authTvB)).status === 400);
@@ -465,6 +465,18 @@ check("TV app downloads without signing in", apk.status === 200 && apk.headers.g
     && (await tvB.req("GET", "/api/device/editor", null, authTvB)).data.unlocked === false);
   for (let i = 0; i < 5; i++) await tvB.req("POST", "/api/device/editor/unlock", { pin: "0000" }, authTvB);
   check("TV editor: too many wrong PINs lock it out for a while", (await tvB.req("POST", "/api/device/editor/unlock", { pin: "7350" }, authTvB)).status === 429);
+  // a store can take the PIN away: the Editor opens on every TV with no PIN, until a PIN is set or it's turned off
+  check("TV editor: another franchise can't remove the PIN", (await other.req("PUT", `/api/locations/${locB.id}/tv-pin`, { open: true })).status !== 200);
+  check("TV editor: the manager removes the PIN", (await mgr.req("PUT", `/api/locations/${locB.id}/tv-pin`, { open: true })).status === 200);
+  const open1 = (await tvB.req("GET", "/api/device/editor", null, authTvB)).data;
+  check("TV editor: with no PIN it's open straight away", open1.unlocked === true && open1.noPin === true && !!open1.menu?.id, JSON.stringify(open1).slice(0, 120));
+  check("TV editor: with no PIN, saving works without unlocking", (await tvB.req("POST", "/api/device/editor/save", { menuId: open1.menu.id, version: open1.menu.version, design: open1.menu.design }, authTvB)).status === 200);
+  const openPage = await fetch(BASE + `/admin/locations/${locB.id}`, { headers: { cookie: mgr.cookie } }).then((r) => r.text());
+  check("store page says anyone with the remote can edit", openPage.includes("On, no PIN") && openPage.includes("Set a PIN"));
+  check("History shows the PIN was removed", (await owner.req("GET", `/api/activity?store=${locB.id}`)).data.items.some((a) => a.summary.includes("removed the TV editor PIN")));
+  check("TV editor: turned off, it's locked again", (await mgr.req("PUT", `/api/locations/${locB.id}/tv-pin`, { pin: "" })).status === 200
+    && (await tvB.req("GET", "/api/device/editor", null, authTvB)).data.pinSet === false
+    && (await tvB.req("POST", "/api/device/editor/save", { menuId: open1.menu.id, design: {} }, authTvB)).status === 403);
   await tvB.req("POST", "/api/device/menu", { menuId: null }, authTvB);
 
   // the app version comes with each check-in; analytics is for the Boardly team only

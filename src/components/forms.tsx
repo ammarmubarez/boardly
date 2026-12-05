@@ -391,22 +391,33 @@ export function EditLocationDialog({ loc, menus, canDelete, redirect, onClose }:
   );
 }
 
-/** The store's PIN for the Editor on its TVs: set, change or turn off (it's never shown again). */
-export function TvPin({ locationId, pinSet }: { locationId: string; pinSet: boolean }) {
+/** How the Editor on the store's TVs opens: with a PIN, with no PIN (anyone with the remote), or not at all. */
+export function TvPin({ locationId, mode }: { locationId: string; mode: "pin" | "open" | "off" }) {
   const { busy, error, run, setError } = useAction();
   const [open, setOpen] = useState(false);
   const [pin, setPin] = useState("");
   const close = () => { setOpen(false); setPin(""); setError(""); };
+  const put = (b: object) => run(() => api("PUT", `/api/locations/${locationId}/tv-pin`, b));
+  const noPin = () => {
+    if (confirm("Remove the PIN? Anyone with a TV's remote, staff or customer, will be able to change this store's menu and prices from the TV. Every change still shows up in History and can be undone."))
+      put({ open: true });
+  };
+  const state = {
+    pin: <><span className="pill on">On</span> With a PIN. Changes made on a TV show up in History.</>,
+    open: <><span className="pill warn">On, no PIN</span> Anyone with the remote can open the Editor. Changes show up in History.</>,
+    off: <><span className="pill none">Off</span> The Editor on the TVs is locked.</>,
+  }[mode];
   return (
     <div className="pin-block">
-      <p className="pin-state">{pinSet ? <><span className="pill on">On</span> A PIN is set. Changes made on a TV show up in History.</> : <><span className="pill none">Off</span> No PIN yet, so the Editor on the TVs is locked.</>}</p>
+      <p className="pin-state">{state}</p>
       <div className="row-actions">
-        <button type="button" className="secondary sm" onClick={() => setOpen(true)}>{pinSet ? "Change PIN" : "Set a PIN"}</button>
-        {pinSet && <button type="button" className="link danger small" disabled={busy}
-          onClick={() => { if (confirm("Turn off the Editor on this store's TVs?")) run(() => api("PUT", `/api/locations/${locationId}/tv-pin`, { pin: "" })); }}>Turn off</button>}
+        <button type="button" className="secondary sm" onClick={() => setOpen(true)}>{mode === "pin" ? "Change PIN" : "Set a PIN"}</button>
+        {mode !== "open" && <button type="button" className="secondary sm" disabled={busy} onClick={noPin}>{mode === "pin" ? "Remove the PIN" : "Turn on without a PIN"}</button>}
+        {mode !== "off" && <button type="button" className="link danger small" disabled={busy}
+          onClick={() => { if (confirm("Turn off the Editor on this store's TVs?")) put({ pin: "" }); }}>Turn off</button>}
       </div>
       {error && !open && <div className="err">{error}</div>}
-      <Modal open={open} onClose={close} title={pinSet ? "Change the TV editor PIN" : "Set a TV editor PIN"}>
+      <Modal open={open} onClose={close} title={mode === "pin" ? "Change the TV editor PIN" : "Set a TV editor PIN"}>
         <form onSubmit={(e) => { e.preventDefault(); run(() => api("PUT", `/api/locations/${locationId}/tv-pin`, { pin }), close); }}>
           <p className="dialog-lead">On a TV: Back on the remote → <b>Editor</b>, then this PIN. It stays open for 10 minutes after the last change.
             Give it only to staff who may change the menu and prices.</p>

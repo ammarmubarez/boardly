@@ -16,7 +16,7 @@ export default async function LocationPage({ params }: { params: Promise<{ id: s
   let loc: any;
   try { loc = await getLocationFor(u, id); } catch (e) { if (e instanceof HttpError) notFound(); throw e; }
   // the PIN's hash never goes to the browser
-  const pinSet = !!loc.tv_pin_hash;
+  const pinMode = loc.tv_editor_open ? "open" : loc.tv_pin_hash ? "pin" : "off";
   { const { tv_pin_hash: _h, ...rest } = loc; loc = rest; }
 
   const org = (await q1<{ name: string }>("select name from organizations where id = $1", [loc.org_id]))!;
@@ -120,8 +120,8 @@ export default async function LocationPage({ params }: { params: Promise<{ id: s
           </ol>
         </Section>
 
-        <Section title="Editor on the TVs" sub="With this PIN, staff can change the menu from a TV: the AI assistant (they can speak to the remote) and Suggested Looks, with a preview before saving.">
-          <TvPin locationId={loc.id} pinSet={pinSet} />
+        <Section title="Editor on the TVs" sub="Staff can change the menu from a TV: the AI assistant (they can speak to the remote) and Suggested Looks, with a preview before saving.">
+          <TvPin locationId={loc.id} mode={pinMode} />
         </Section>
 
         <Section title="Details" aside={canManage && <EditLocationButton loc={loc} menus={menus} canDelete redirect={redirectTo} />}>
