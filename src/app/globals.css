@@ -1067,3 +1067,19 @@ button.hist-toggle:hover { background: none; text-decoration: underline; }
 .t-thumb-big { position: absolute; z-index: 30; left: 0; top: calc(100% + 8px); width: 400px; height: 225px; border-radius: 10px; overflow: hidden;
   background: #111; border: 1px solid var(--line); box-shadow: 0 18px 48px #0006; pointer-events: none; }
 tr:nth-last-child(-n+2) .t-thumb-big { top: auto; bottom: calc(100% + 8px); }
+
+.mpick-label { font-size: 12px; color: var(--muted); margin: 0 2px 8px; }
+/* Menu picker in the screen dialogs: cards with a picture of each menu, like the TV's "Choose the menu" */
+.mpick { display: grid; grid-template-columns: repeat(auto-fill, 230px); justify-content: center; gap: 14px; max-height: 420px; overflow-y: auto; padding: 4px; margin: -4px; }
+.mpick-card { position: relative; display: flex; flex-direction: column; gap: 2px; padding: 8px 8px 10px; border-radius: 12px; border: 1px solid var(--line); background: var(--surface);
+  cursor: pointer; transition: border-color .12s, box-shadow .12s, background .12s; min-width: 0; }
+.mpick-card:hover { background: var(--soft); }
+.mpick-card input { position: absolute; opacity: 0; pointer-events: none; }
+.mpick-card.on { border-color: var(--blue); box-shadow: 0 0 0 1px var(--blue); }
+.mpick-card:has(input:focus-visible) { box-shadow: 0 0 0 3px color-mix(in srgb, var(--blue) 40%, transparent); border-color: var(--blue); }
+.mpick-pic { position: relative; display: block; width: 212px; height: 119.25px; border-radius: 8px; overflow: hidden; background: #111; line-height: 0; margin-bottom: 6px; }
+.mpick-none { position: absolute; inset: 0; display: grid; place-items: center; font-size: 12px; color: #ffffff80; line-height: 1.2; }
+.mpick-check { position: absolute; top: 6px; right: 6px; width: 22px; height: 22px; border-radius: 50%; background: var(--blue); color: #fff;
+  display: grid; place-items: center; font-size: 13px; font-weight: 700; line-height: 1; }
+.mpick-name { font-size: 13px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding: 0 2px; }
+.mpick-sub { font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding: 0 2px; }

@@ -191,8 +191,8 @@ export function StoreTree({ orgs, stores, screens, showOrg, emptyAction, menus =
       {dialog?.k === "editStore" && (
         <EditLocationDialog loc={dialog.store} menus={menusAt(dialog.store)} canDelete redirect={typeof window === "undefined" ? "/admin/locations" : window.location.pathname} onClose={closeDialog} />
       )}
-      {dialog?.k === "addScreen" && <AddScreenDialog locationId={dialog.store.id} storeName={dialog.store.name} menus={menusAt(dialog.store)} onClose={closeDialog} />}
-      {dialog?.k === "editScreen" && <EditScreenDialog screen={dialog.screen} menus={menusAt(dialog.store)} onClose={closeDialog} />}
+      {dialog?.k === "addScreen" && <AddScreenDialog locationId={dialog.store.id} storeName={dialog.store.name} menus={menusAt(dialog.store)} defaultMenuId={dialog.store.default_menu_id} onClose={closeDialog} />}
+      {dialog?.k === "editScreen" && <EditScreenDialog screen={dialog.screen} menus={menusAt(dialog.store)} defaultMenuId={dialog.store.default_menu_id} onClose={closeDialog} />}
       {dialog?.k === "ai" && <AiDialog orgId={dialog.orgId} storeId={dialog.storeId} name={dialog.name} onClose={closeDialog} />}
     </>
   );

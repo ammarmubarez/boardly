@@ -9,6 +9,7 @@ import { api } from "@/lib/client";
 import { TEMPLATES } from "@/lib/design";
 import { ActionsMenu, Field, Kebab, Modal } from "./ui";
 import { HelperConnect } from "./HelperConnect";
+import { MenuPicker, type PickerMenu } from "./MenuPicker";
 import type { StoreFormOrg } from "@/lib/queries";
 import { TIMEZONES } from "@/lib/stores";
 import { MIN_PASSWORD, temporaryPassword } from "@/lib/passwords";
@@ -680,32 +681,31 @@ export function ConnectTvButton({ locationId, screens, menus, secondary, canInst
   );
 }
 
-export function AddScreenButton({ locationId, menus, secondary }: { locationId: string; menus: { id: string; name: string; location_id: string | null }[]; secondary?: boolean }) {
+export function AddScreenButton({ locationId, menus, defaultMenuId, secondary }: { locationId: string; menus: PickerMenu[]; defaultMenuId?: string | null; secondary?: boolean }) {
   const [open, setOpen] = useState(false);
   return (
     <>
       <button type="button" className={secondary ? "secondary" : "primary"} onClick={() => setOpen(true)}>Add screen</button>
-      {open && <AddScreenDialog locationId={locationId} menus={menus} onClose={() => setOpen(false)} />}
+      {open && <AddScreenDialog locationId={locationId} menus={menus} defaultMenuId={defaultMenuId} onClose={() => setOpen(false)} />}
     </>
   );
 }
 
-export function AddScreenDialog({ locationId, storeName, menus, onClose }: { locationId: string; storeName?: string; menus: { id: string; name: string }[]; onClose: () => void }) {
+export function AddScreenDialog({ locationId, storeName, menus, defaultMenuId, onClose }: {
+  locationId: string; storeName?: string; menus: PickerMenu[]; defaultMenuId?: string | null; onClose: () => void;
+}) {
   const { busy, error, run, setError } = useAction();
   const [name, setName] = useState("");
   const [menuId, setMenuId] = useState("");
   const close = () => { setError(""); onClose(); };
   return (
-    <Modal open onClose={close} title={storeName ? `Add screen to ${storeName}` : "Add screen"}>
+    <Modal open onClose={close} title={storeName ? `Add screen to ${storeName}` : "Add screen"} width={776}>
       <form onSubmit={(e) => { e.preventDefault(); run(() => api("POST", `/api/locations/${locationId}/screens`, { name, menuId: menuId || undefined }), close); }}>
         <p className="dialog-lead">A screen is one TV. When the TV enters the store code it picks its screen from this list.</p>
         <Field label="Screen name"><input value={name} onChange={(e) => setName(e.target.value)} required autoFocus placeholder="TV 2 – Food" /></Field>
-        <Field label="Shows">
-          <select value={menuId} onChange={(e) => setMenuId(e.target.value)}>
-            <option value="">Store default menu</option>
-            {menus.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
-          </select>
-        </Field>
+        <div className="fld-wrap"><div className="mpick-label">Shows</div>
+          <MenuPicker menus={menus} value={menuId} onChange={setMenuId} defaultMenuId={defaultMenuId} />
+        </div>
         {error && <div className="err">{error}</div>}
         <div className="dialog-foot inner"><Footer busy={busy} onCancel={close} submit="Add screen" /></div>
       </form>
@@ -714,9 +714,10 @@ export function AddScreenDialog({ locationId, storeName, menus, onClose }: { loc
 }
 
 /** Rename a screen, change what it shows, or delete it, from anywhere (the Stores tree). */
-export function EditScreenDialog({ screen, menus, onClose }: {
+export function EditScreenDialog({ screen, menus, defaultMenuId, onClose }: {
   screen: { id: string; name: string; menu_id: string | null; claimed: boolean };
-  menus: { id: string; name: string }[];
+  menus: PickerMenu[];
+  defaultMenuId?: string | null;
   onClose: () => void;
 }) {
   const { busy, error, run, setError } = useAction();
@@ -724,15 +725,13 @@ export function EditScreenDialog({ screen, menus, onClose }: {
   const [menuId, setMenuId] = useState(screen.menu_id ?? "");
   const close = () => { setError(""); onClose(); };
   return (
-    <Modal open onClose={close} title={`Edit ${screen.name}`}>
+    <Modal open onClose={close} title={`Edit ${screen.name}`} width={776}>
       <form onSubmit={(e) => { e.preventDefault(); run(() => api("PATCH", `/api/screens/${screen.id}`, { name: name.trim(), menuId: menuId || null }), close); }}>
         <Field label="Screen name"><input value={name} onChange={(e) => setName(e.target.value)} required maxLength={100} autoFocus /></Field>
-        <Field label="Shows" hint={screen.claimed ? "The TV changes within 10 seconds." : undefined}>
-          <select value={menuId} onChange={(e) => setMenuId(e.target.value)}>
-            <option value="">Store default menu</option>
-            {menus.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
-          </select>
-        </Field>
+        <div className="fld-wrap"><div className="mpick-label">Shows</div>
+          <MenuPicker menus={menus} value={menuId} onChange={setMenuId} defaultMenuId={defaultMenuId} />
+          {screen.claimed && <div className="fld-hint">The TV changes within 10 seconds.</div>}
+        </div>
         {error && <div className="err">{error}</div>}
         <div className="dialog-foot inner">
           <Footer busy={busy} onCancel={close} submit="Save" extra={

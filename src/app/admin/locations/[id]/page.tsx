@@ -49,7 +49,7 @@ export default async function LocationPage({ params }: { params: Promise<{ id: s
     { done: !!loc.default_menu_id || screens.some((s: any) => s.menu_id), title: "Choose a menu", text: "Pick a franchise menu as the store default, or create one just for this store.",
       action: <>{canManage && menus.length > 0 && <EditLocationButton loc={loc} menus={menus} canDelete={false} redirect={redirectTo} label="Pick a menu" />} {createMenuBtn(true)}</> },
     { done: screens.length > 0, title: "Add a screen for each TV", text: "For example “TV 1 – Drinks” and “TV 2 – Food”.",
-      action: <AddScreenButton locationId={loc.id} menus={menus} secondary /> },
+      action: <AddScreenButton locationId={loc.id} menus={menus} defaultMenuId={loc.default_menu_id} secondary /> },
     { done: claimed > 0, title: "Connect a TV", text: "Open the Boardly app on the TV, then type the code it shows here. (Or enter the store code on the TV with the remote.)",
       action: connectTv(true) },
   ];
@@ -68,7 +68,7 @@ export default async function LocationPage({ params }: { params: Promise<{ id: s
         sub={[org.name, [loc.address, loc.city, loc.state].filter(Boolean).join(", ")].filter(Boolean).join(" · ")}
         actions={<>
           {canManage && <EditLocationButton loc={loc} menus={menus} canDelete redirect={redirectTo} />}
-          <AddScreenButton locationId={loc.id} menus={menus} secondary />
+          <AddScreenButton locationId={loc.id} menus={menus} defaultMenuId={loc.default_menu_id} secondary />
           {connectTv()}
         </>}
       />
@@ -95,7 +95,7 @@ export default async function LocationPage({ params }: { params: Promise<{ id: s
       <Section title="Screens" aside={screens.length > 0 && connectTv(true)} sub={screens.length === 0 ? undefined : `${claimed} TV${claimed === 1 ? "" : "s"} connected · ${online} online · Click a name to rename it; choose what it shows under “Showing”. TVs update within 10 seconds.`}>
         {screens.length === 0 ? (
           <Empty icon="screen" title="No screens yet" text="Open the Boardly app on the TV and connect it with the code it shows, or add the screens first."
-            action={<>{connectTv(true)} <AddScreenButton locationId={loc.id} menus={menus} secondary /></>} />
+            action={<>{connectTv(true)} <AddScreenButton locationId={loc.id} menus={menus} defaultMenuId={loc.default_menu_id} secondary /></>} />
         ) : (
           <table className="tbl">
             <thead><tr><th>TV name</th><th>Status</th><th>Showing</th><th>Last seen</th><th className="right" /></tr></thead>

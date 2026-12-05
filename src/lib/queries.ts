@@ -74,8 +74,8 @@ export async function listMenus(u: User): Promise<MenuRow[]> {
 
 /** Menus that may be assigned at a given store: franchise-wide ones plus that store's own. */
 export function assignableMenus(loc: { id: string; org_id: string }) {
-  return q<{ id: string; name: string; location_id: string | null }>(
-    "select id, name, location_id from menus where org_id = $1 and (location_id is null or location_id = $2) order by name",
+  return q<{ id: string; name: string; location_id: string | null; slide: Slide | null }>(
+    "select id, name, location_id, design->'slides'->0 as slide from menus where org_id = $1 and (location_id is null or location_id = $2) order by name",
     [loc.org_id, loc.id],
   );
 }
