@@ -19,6 +19,8 @@ export interface AiConfig {
   provider: Provider; model: string; key: string; source: KeySource; keyHint?: string;
   /** counts every request sent with this config and the tokens it used (see recordUsage) */
   usage?: Usage;
+  /** how hard the model thinks (Claude): "low" for quick edits asked on a TV; unset = AI_EFFORT or medium */
+  effort?: "low" | "medium" | "high";
 }
 function track(cfg: AiConfig, input = 0, output = 0) {
   const u = (cfg.usage ??= { calls: 0, input: 0, output: 0 });
@@ -139,7 +141,7 @@ class ClaudeSession implements Session {
     for (;;) {
       const stream = this.client.beta.messages.stream({
         model: this.cfg.model, max_tokens: 64_000, ...claudeExtras(this.cfg.model),
-        ...(modernClaude(this.cfg.model) ? { output_config: { effort: EFFORT() } } : {}),
+        ...(modernClaude(this.cfg.model) ? { output_config: { effort: this.cfg.effort ?? EFFORT() } } : {}),
         cache_control: { type: "ephemeral" }, // caches the growing prefix from step to step
         system: this.system, tools: this.tools, messages: this.messages,
       });

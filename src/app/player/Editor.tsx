@@ -1,6 +1,6 @@
 "use client";
-import { useCallback, useEffect, useMemo, useRef, useState, type MutableRefObject } from "react";
-import { CANVAS_W, type Design } from "@/lib/design";
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type MutableRefObject } from "react";
+import { CANVAS_W, type Design, type Slide } from "@/lib/design";
 import { fitDesign } from "@/lib/fit";
 import { applyLook, applyLookToSlide, currentLook, suggestedLooks, type Look } from "@/lib/looks";
 import { SlideView } from "@/components/SlideView";
@@ -146,14 +146,13 @@ export function Editor({ backRef, onExit, onSaved }: {
 
   const menu = data.menu;
   const n = Math.min(slide, draft.slides.length - 1);
-  const shown = peek ? applyLookToSlide(draft.slides[n], peek) : draft.slides[n];
   const PREVIEW = 1120 / CANVAS_W;
 
   return (
     <div className="ed">
       <div className="ed-main">
         <div className="ed-preview">
-          <div className="ed-frame"><SlideView key={`${n}-${peek?.id ?? ""}`} slide={shown} scale={PREVIEW} effects /></div>
+          <div className="ed-frame"><Preview key={n} slide={draft.slides[n]} look={peek} /></div>
           <div className="ed-under">
             <span className={`ed-badge${dirty ? " ed-badge-draft" : ""}`}>{peek ? `Trying: ${peek.name}` : dirty ? "Preview — not saved yet" : "On the TV now"}</span>
             {draft.slides.length > 1 && (
@@ -209,6 +208,15 @@ export function Editor({ backRef, onExit, onSaved }: {
     </div>
   );
 }
+
+/**
+ * The big preview. Trying a look recolours the same board in place: no rebuilding it (and its snow or leaves) for
+ * every look the remote passes over, and nothing redrawn while the remote moves elsewhere.
+ */
+const Preview = memo(function Preview({ slide, look }: { slide: Slide; look: Look | null }) {
+  const shown = useMemo(() => (look ? applyLookToSlide(slide, look) : slide), [slide, look]);
+  return <SlideView slide={shown} scale={1120 / CANVAS_W} effects />;
+});
 
 const summary = (whats: string[]) => {
   const uniq = [...new Set(whats)];
@@ -376,25 +384,67 @@ function AssistantPanel({ ai, store, design, onDesign, onLocked }: {
 
 // ---------------------------------------------------------------- Suggested Looks
 
+const LOOK_W = 488; // a look card's picture, on the TV's 1920-wide screen
+
+/**
+ * Suggested Looks as a carousel of cards, like Home's "Choose the menu": one big card in the middle, ← → move,
+ * OK puts the look on the draft. The preview tries the card under the remote once it rests there a moment, so
+ * holding → to skim the looks stays smooth.
+ */
 function LooksPanel({ design, slide, onPeek, onPick }: { design: Design; slide: number; onPeek: (l: Look | null) => void; onPick: (l: Look) => void }) {
-  const groups = useMemo(() => suggestedLooks(), []);
-  const now = currentLook(design.slides[slide]);
-  const THUMB = 168 / CANVAS_W;
+  const looks = useMemo(() => suggestedLooks().flatMap((g) => g.looks.map((look) => ({ look, group: g.title }))), []);
+  const base = design.slides[slide];
+  const now = currentLook(base);
+  const start = Math.max(0, looks.findIndex((x) => x.look.id === now?.id));
+  const [at, setAt] = useState(start);
+  const [inside, setInside] = useState(false); // the remote is on a card (not on the tabs or the buttons)
+  const [drawn, setDrawn] = useState(() => new Set([start - 1, start, start + 1, start + 2]));
+  const track = useRef<HTMLDivElement>(null);
+  const center = (i: number, smooth = true) => requestAnimationFrame(() => {
+    const t = track.current, el = t?.children[i] as HTMLElement | undefined;
+    if (t && el) t.scrollTo({ left: el.offsetLeft + el.offsetWidth / 2 - t.clientWidth / 2, behavior: smooth ? "smooth" : "auto" });
+  });
+  useEffect(() => { center(start, false); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  // pictures are drawn for the cards near the middle (and kept once drawn)
+  useEffect(() => setDrawn((d) => (d.has(at - 1) && d.has(at + 1) && d.has(at + 2) ? d : new Set([...d, at - 1, at, at + 1, at + 2]))), [at]);
+  // try the look on the preview after the remote rests on it for a moment
+  useEffect(() => {
+    if (!inside) { onPeek(null); return; }
+    const t = setTimeout(() => onPeek(looks[at].look), 160);
+    return () => clearTimeout(t);
+  }, [at, inside, looks, onPeek]);
   useEffect(() => () => onPeek(null), [onPeek]);
   return (
-    <div className="ed-panel ed-looks th-scroll">
-      <p className="ed-hint">Move over a look to try it on the preview; OK puts it on your draft.</p>
-      {groups.map((g) => (
-        <div key={g.title}>
-          <h3 className="ed-group">{g.title}</h3>
-          {g.looks.map((l) => (
-            <button key={l.id} className={`ed-look${now?.id === l.id ? " on" : ""}`} data-nav onFocus={() => onPeek(l)} onBlur={() => onPeek(null)} onClick={() => onPick(l)}>
-              <span className="ed-look-thumb"><SlideView slide={applyLookToSlide(design.slides[slide], l)} scale={THUMB} playVideo={false} /></span>
-              <span className="ed-look-text"><b>{l.name}{now?.id === l.id ? " · in use" : ""}</b><span>{l.note}</span></span>
+    <div className="ed-panel ed-looks">
+      <p className="ed-hint">← → to see the looks on the preview, <b>OK</b> to use one.</p>
+      <div className="ed-car">
+        <div className="ed-track" ref={track} data-row
+          onBlur={(e) => { if (!track.current?.contains(e.relatedTarget as Node | null)) setInside(false); }}>
+          {looks.map(({ look: l, group }, i) => (
+            <button key={l.id} className={`ed-lcard${i === at ? " at" : ""}${now?.id === l.id ? " on" : ""}`} data-nav data-first={i === start ? "" : undefined}
+              onFocus={() => { setAt(i); setInside(true); center(i); }} onClick={() => onPick(l)}>
+              <span className="ed-lcard-pic">
+                {drawn.has(i) && <LookPic slide={base} look={l} />}
+                <span className="ed-lcard-tag">{group}</span>
+                {now?.id === l.id && <span className="ed-lcard-on">In use</span>}
+              </span>
+              <span className="ed-lcard-body"><b>{l.name}</b><span>{l.note}</span></span>
             </button>
           ))}
         </div>
-      ))}
+        {at > 0 && <span className="ed-car-peek left" aria-hidden>‹</span>}
+        {at < looks.length - 1 && <span className="ed-car-peek right" aria-hidden>›</span>}
+      </div>
+      <div className="th-dots ed-dots" aria-hidden>
+        {looks.map((x, i) => <span key={x.look.id} className={i === at ? "on" : ""} />)}
+        <span className="th-count">{at + 1} of {looks.length}</span>
+      </div>
     </div>
   );
 }
+
+/** A card's picture: the board wearing the look. Worked out once per board and look, not on every key press. */
+const LookPic = memo(function LookPic({ slide, look }: { slide: Slide; look: Look }) {
+  const s = useMemo(() => applyLookToSlide(slide, look), [slide, look]);
+  return <SlideView slide={s} scale={LOOK_W / CANVAS_W} playVideo={false} />;
+});

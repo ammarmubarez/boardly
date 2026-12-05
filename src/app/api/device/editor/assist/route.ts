@@ -18,11 +18,13 @@ export const maxDuration = 800;
 export const POST = route(async (req) => {
   const s = await editorScreen(req);
   const b = await body(req);
-  const cfg = await aiFor(s.org_id, s.location_id);
-  if (!cfg) {
+  const found = await aiFor(s.org_id, s.location_id);
+  if (!found) {
     const store = await q1<{ name: string }>("select name from locations where id = $1", [s.location_id]);
     throw new HttpError(503, noAi(store?.name ?? "this store"));
   }
+  // on the TV people wait with a remote in hand: a quick, lighter pass is enough for one spoken change
+  const cfg = { ...found, effort: "low" as const };
   if (!validateDesign(b.design)) throw new HttpError(400, "Invalid design");
   const request = typeof b.request === "string" ? b.request.trim().slice(0, 2000) : "";
   if (!request) throw new HttpError(400, "Say or type what to change first.");

@@ -208,7 +208,9 @@ uses Back for its own server dialog, so install 0.4 once on older TVs (below).
   Google TV / onn); where there is none (some Fire TVs), the on-screen keyboard's mic dictates into the box. It uses
   the store's own AI key, like the website's assistant, and its answer is only a preview.
 - **Suggested Looks:** colour schemes and seasonal looks, this season's first (by month: December starts winter).
-  Moving the remote over a look tries it on the preview; OK puts it on the draft. Seasonal looks bring a moving
+  They're a carousel of cards (→ ← move, like Home's Choose the menu); resting on a card tries the look on the
+  preview, OK puts it on the draft. The assistant on the TV answers with a quicker, lighter pass (low effort) than
+  the website's. Seasonal looks bring a moving
   backdrop: snow (winter), falling leaves (fall), blossom petals (spring), warm glints of light (summer).
 - **Nothing changes on the TV until Save.** Undo steps back; Back or Discard asks before throwing changes away.
   Saving the store's own menu changes it on every TV at the store that shows it. A franchise-wide menu is never

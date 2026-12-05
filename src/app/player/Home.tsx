@@ -79,6 +79,13 @@ export function Home({ config, offline, lastOk, backRef, autoUpdate = 0, onClose
       const t = e.target as HTMLElement | null;
       if (t?.tagName === "INPUT" && (dir === "left" || dir === "right")) return;
       e.preventDefault();
+      // a carousel (data-row): ← → go to the card before or after, never off to a button that happens to be nearer
+      const row = t?.closest<HTMLElement>("[data-row]");
+      if (row && t && (dir === "left" || dir === "right")) {
+        const cards = [...row.querySelectorAll<HTMLElement>("[data-nav]:not(:disabled)")];
+        cards[cards.indexOf(t) + (dir === "right" ? 1 : -1)]?.focus();
+        return;
+      }
       const scroller = root.current.querySelector<HTMLElement>("[data-scroll]");
       if (scroller && (dir === "up" || dir === "down") && !scroller.querySelector("[data-nav]")) {
         scroller.scrollBy({ top: dir === "down" ? 240 : -240, behavior: "smooth" });
@@ -234,7 +241,7 @@ function Carousel({ cards, chosen, busy, onChoose }: {
   useEffect(() => { center(start, false); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <div className="th-carousel">
-      <div className="th-track" ref={track}>
+      <div className="th-track" ref={track} data-row>
         {cards.map((c, i) => {
           const on = c.id === chosen, key = c.id ?? "default";
           return (
