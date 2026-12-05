@@ -447,6 +447,11 @@ scheme for the whole board ("make it Ramadan themed", "make it blue") is a singl
 ready look by id or the assistant's own colours and recolours every slide's background, backdrop, tables, price lists,
 text and dividers at once. A provider's own passing fault (Gemini's "Internal error encountered", 500/502/503/504) is
 asked again: twice quietly, then up to three more times with a "had a hiccup" countdown.
+Category titles (table and price-list headings) are restyled in one `style_titles` step: font, capitals, hollow or
+engraved letters, size, colour, badge and glow. When Gemini answers with nothing usable (no words and no edits, e.g.
+`MALFORMED_FUNCTION_CALL` when it writes its tool calls as code), it is asked again, twice at most, with a note saying
+what went wrong; the reason is logged as "Gemini gave an empty answer". If it still says nothing, the owner is told
+nothing changed rather than seeing a bare "Done."
 
 Every request is logged in `ai_usage` against the key that paid for it (store, provider, model, provider calls,
 input and output tokens), and shown month by month on the store's AI tab, to check the provider's bill against.

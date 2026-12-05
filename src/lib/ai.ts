@@ -1,4 +1,4 @@
-import type { Design } from "./design";
+import { FONTS, type Design } from "./design";
 import { ToolError, describeTool, priceList, runTool, type ToolContext } from "./ai-tools";
 import { AiHttpError, PROVIDER_NAME, aiErrorMessage, askJson, openSession, rateLimitWait, serverHiccup, type AiConfig, type ToolDef, type ToolResult } from "./ai-providers";
 import { LOOKS } from "./looks";
@@ -40,7 +40,7 @@ First decide what the picture is, from it and from what the owner wrote:
 The picture attached to the latest message is listed in <uploads> with the id "attached": use that id like any upload (an image element's assetId, or {{asset:attached}} in an html board) to put the picture itself on the board; it is saved to the owner's uploads when you do. Pictures from earlier messages can't be placed this way.
 
 # How to work
-Act; don't ask for confirmation unless the request is genuinely ambiguous. <design> already holds every slide and element with its id, so you rarely need get_slide. Work in as few turns as you can: every turn re-sends the whole board, so send all the tool calls a change needs together in one turn (they run in order) — e.g. recolouring six sections is six update_element calls in the same turn, not six turns; a theme or colour scheme for the whole board is one restyle_board call — then check and finish. When done, reply in one to three plain sentences saying what you changed (and anything you couldn't do). Your edits appear in the editor as one change the owner can undo; nothing is saved until they press Save.`;
+Act; don't ask for confirmation unless the request is genuinely ambiguous. <design> already holds every slide and element with its id, so you rarely need get_slide. Work in as few turns as you can: every turn re-sends the whole board, so send all the tool calls a change needs together in one turn (they run in order) — e.g. recolouring six sections is six update_element calls in the same turn, not six turns; a theme or colour scheme for the whole board is one restyle_board call — then check and finish. When done, always reply in one to three plain sentences saying what you changed (and anything you couldn't do); never just "Done". When the owner asks for ideas or suggestions, answer with a short numbered list of options (font, capitals, colour, badge…) in words and change nothing until they pick one. Your edits appear in the editor as one change the owner can undo; nothing is saved until they press Save.`;
 
 const slideProp = { type: "integer", description: "Slide number, starting at 0" } as const;
 const TOOLS: ToolDef[] = [
@@ -63,6 +63,11 @@ const TOOLS: ToolDef[] = [
       sparkles: { type: "object", properties: { off: { type: "boolean" }, type: { type: "string", enum: ["sparkles", "snow", "leaves", "petals", "sun"] }, color: { type: "string" }, highlight: { type: "string" }, strength: { type: "number" } } },
       title: { type: "string" }, header: { type: "string" }, text: { type: "string" }, price: { type: "string" }, rule: { type: "string" },
       titleBadge: { type: "string" }, shine: { type: "string" }, panel: { type: "string" },
+      slides: { type: "array", items: { type: "integer" }, description: "Only these slides (numbers from 0)" } }, required: [] } },
+  { name: "style_titles", description: `Restyle every category title (the headings of tables and price lists, e.g. "HOT COFFEE") in ONE call. Use it whenever the owner asks to change the category text, headings or section titles. Fields you leave out stay as they are. font: one of ${FONTS.map((f) => f.label).join(", ")} (a table's font is also its items' font). uppercase: all capitals. letters: 'plain', 'outline' (hollow) or 'engraved' (etched). titleSize in px. color: the title colour. badge: a solid sign colour behind each title ("" removes it). glow: a glow colour ("" removes it). Leave slides out for every slide.`,
+    parameters: { type: "object", properties: {
+      font: { type: "string", enum: FONTS.map((f) => f.label) }, uppercase: { type: "boolean" }, letters: { type: "string", enum: ["plain", "outline", "engraved"] },
+      titleSize: { type: "number" }, color: { type: "string" }, badge: { type: "string" }, glow: { type: "string" },
       slides: { type: "array", items: { type: "integer" }, description: "Only these slides (numbers from 0)" } }, required: [] } },
   { name: "add_slide", description: "Add an empty slide at the end. Returns its number.",
     parameters: { type: "object", properties: { background: { type: "string" }, duration: { type: "number" } }, required: [] } },
@@ -150,7 +155,9 @@ export async function* runDesignAgent(cfg: AiConfig, opts: {
     session.addResults(results);
     if (step === MAX_STEPS - 1) reply ||= "I stopped after many steps; here is what I have so far.";
   }
-  yield { t: "done", reply: reply || "Done.", design: ctx.changed ? ctx.design : null };
+  // never a bare "Done." when nothing happened: say so, so the owner can ask again
+  yield { t: "done", reply: reply || (ctx.changed ? "Done: the changes are on the board." : `${PROVIDER_NAME[cfg.provider]} didn't answer that one, so nothing changed. Try asking again, maybe in other words.`),
+    design: ctx.changed ? ctx.design : null };
 }
 
 // ---------------------------------------------------------------- price assistant

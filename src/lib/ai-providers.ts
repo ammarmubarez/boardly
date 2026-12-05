@@ -255,15 +255,30 @@ class GeminiSession implements Session {
     this.contents.push({ role: role === "assistant" ? "model" : "user", parts });
   }
   async step(): Promise<StepResult> {
-    const data = await call("gemini", geminiUrl(this.cfg.model), {
-      method: "POST", headers: geminiHeaders(this.cfg),
-      body: JSON.stringify({ systemInstruction: { parts: [{ text: this.system }] }, contents: this.contents, tools: this.tools }),
-    });
-    track(this.cfg, data?.usageMetadata?.promptTokenCount, geminiOut(data?.usageMetadata));
-    const cand = data?.candidates?.[0];
-    if (!cand) return { text: "", calls: [], stop: data?.promptFeedback?.blockReason ? "refusal" : "done" };
-    if (GEMINI_BLOCKED.includes(cand.finishReason)) return { text: "", calls: [], stop: "refusal" };
-    if (cand.finishReason === "MAX_TOKENS") return { text: "", calls: [], stop: "max_tokens" };
+    let cand: any;
+    // Gemini sometimes answers with nothing usable: no words and no edits, e.g. finishReason MALFORMED_FUNCTION_CALL
+    // when it wrote its tool calls as code. Ask again (twice at most), telling it what went wrong.
+    for (let attempt = 0; ; attempt++) {
+      const data = await call("gemini", geminiUrl(this.cfg.model), {
+        method: "POST", headers: geminiHeaders(this.cfg),
+        body: JSON.stringify({ systemInstruction: { parts: [{ text: this.system }] }, contents: this.contents, tools: this.tools }),
+      });
+      track(this.cfg, data?.usageMetadata?.promptTokenCount, geminiOut(data?.usageMetadata));
+      cand = data?.candidates?.[0];
+      if (!cand) return { text: "", calls: [], stop: data?.promptFeedback?.blockReason ? "refusal" : "done" };
+      if (GEMINI_BLOCKED.includes(cand.finishReason)) return { text: "", calls: [], stop: "refusal" };
+      if (cand.finishReason === "MAX_TOKENS") return { text: "", calls: [], stop: "max_tokens" };
+      const usable = (cand.content?.parts ?? []).some((p: any) => p.functionCall || (typeof p.text === "string" && !p.thought && p.text.trim()));
+      if (usable) break;
+      console.warn(`[boardly] Gemini gave an empty answer (${cand.finishReason ?? "no reason"}${cand.finishMessage ? `: ${String(cand.finishMessage).slice(0, 300)}` : ""})`);
+      if (attempt >= 2) return { text: "", calls: [], stop: "done" };
+      const last = this.contents[this.contents.length - 1];
+      const nudge = cand.finishReason === "MALFORMED_FUNCTION_CALL"
+        ? "(Your last answer was an invalid function call. Call the tools directly with plain JSON arguments, not as code, or reply in words.)"
+        : "(Your last answer was empty. Make the change with the tools, or reply in words.)";
+      if (last?.role === "user") last.parts = [...last.parts, { text: nudge }];
+      else this.contents.push({ role: "user", parts: [{ text: nudge }] });
+    }
     const parts: any[] = cand.content?.parts ?? [];
     // The model's turn goes back exactly as it came, including any thought signatures, which later steps need.
     this.contents.push({ role: "model", parts: parts.length ? parts : [{ text: "" }] });

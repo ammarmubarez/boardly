@@ -192,6 +192,33 @@ export function runTool(ctx: ToolContext, name: string, input: unknown): string 
       ctx.changed = true;
       return `restyled ${only ? `slide(s) ${[...only].join(", ")}` : "every slide"}; tables, price lists, text and divider lines now use the theme's colours. Html boards keep their own colours: restyle those with update_element if there are any.`;
     }
+    case "style_titles": {
+      // every category title (table and price-list headings) in one call: font, capitals, letters, size, colour, badge
+      let font: string | undefined;
+      if (typeof input.font === "string") {
+        const f = FONTS.find((x) => x.label.toLowerCase() === input.font.toLowerCase() || x.value === input.font);
+        if (!f) throw new ToolError(`font must be one of ${FONTS.map((x) => x.label).join(", ")}`);
+        font = f.value;
+      }
+      const only = Array.isArray(input.slides) ? new Set(input.slides.filter((n: unknown) => typeof n === "number")) : null;
+      if (only) for (const n of only) slideAt(ctx, n);
+      let n = 0;
+      const slides = d.slides.map((sl, i) => (only && !only.has(i) ? sl : { ...sl, elements: sl.elements.map((e): El => {
+        if (e.type !== "table" && e.type !== "menu") return e;
+        n++;
+        const both = { ...e, ...(font ? { fontFamily: font } : {}), ...(typeof input.titleSize === "number" ? { titleSize: num(input.titleSize, e.titleSize, 16, 200) } : {}),
+          ...(typeof input.color === "string" ? { titleColor: color(input.color, e.titleColor) } : {}) };
+        if (both.type !== "table") return both;
+        const letters = input.letters === "outline" || input.letters === "engraved" ? input.letters : input.letters === "plain" ? undefined : both.titleLetters;
+        const { titleLetters: _l, ...rest } = both;
+        return { ...rest, ...(letters ? { titleLetters: letters } : {}), ...(typeof input.uppercase === "boolean" ? { uppercase: input.uppercase } : {}),
+          ...(typeof input.badge === "string" ? { titleBg: color(input.badge, "") } : {}), ...(typeof input.glow === "string" ? { titleGlow: color(input.glow, "") } : {}) };
+      }) }));
+      if (!n) throw new ToolError("there are no tables or price lists on those slides; style text elements with update_element");
+      ctx.design = { ...d, slides };
+      ctx.changed = true;
+      return `restyled ${n} category title(s); a table's font applies to its items too`;
+    }
     case "add_slide": {
       if (d.slides.length >= 50) throw new ToolError("a menu can have at most 50 slides");
       d.slides.push({ id: uid(), background: color(input.background, "#111111"), duration: num(input.duration, 12, 1, 600), elements: [] });
@@ -238,6 +265,7 @@ export function describeTool(name: string, input: any): string {
     case "reorder_element": return `Reordering layers${n}`;
     case "set_slide": return `Changing slide ${num(input?.slide, 0) + 1}`;
     case "restyle_board": return typeof input?.look === "string" ? `Putting on the ${LOOKS.find((l) => l.id === input.look)?.name ?? "new"} look` : "Restyling the whole board";
+    case "style_titles": return "Restyling the category titles";
     case "add_slide": return "Adding a slide";
     case "delete_slide": return "Removing a slide";
     case "fit_to_slide": return typeof input?.slide === "number" ? `Fitting slide ${input.slide + 1} to the screen` : "Fitting every slide to the screen";
