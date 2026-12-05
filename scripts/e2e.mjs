@@ -190,11 +190,17 @@ check("profile & settings page opens", (await page(owner, "/admin/settings")).st
 const prof = await owner.req("PATCH", "/api/account", { name: "Olive Owner", avatarColor: "violet", theme: "dark" });
 check("save name, badge colour and dark mode", prof.status === 200 && prof.data.name === "Olive Owner" && prof.data.avatar_color === "violet" && prof.data.theme === "dark");
 check("unknown theme refused", (await owner.req("PATCH", "/api/account", { theme: "neon" })).status === 400);
+const look = await owner.req("PATCH", "/api/account", { appearance: { accent: "green", density: "compact" } });
+check("save display settings (accent colour, density)", look.status === 200 && look.data.appearance?.accent === "green" && look.data.appearance?.density === "compact" && look.data.appearance?.text === "default");
+const look2 = await owner.req("PATCH", "/api/account", { appearance: { text: "larger" } });
+check("changing one display setting keeps the others", look2.data.appearance?.accent === "green" && look2.data.appearance?.text === "larger");
+check("unknown accent colour refused", (await owner.req("PATCH", "/api/account", { appearance: { accent: "neon" } })).status === 400);
 check("unknown badge colour refused", (await owner.req("PATCH", "/api/account", { avatarColor: "plaid" })).status === 400);
 check("email change needs the current password", (await owner.req("PATCH", "/api/account", { email: `owner2-${suffix}@test.dev`, currentPassword: "wrong-one" })).status === 400);
 check("can't take someone else's email", (await owner.req("PATCH", "/api/account", { email: `other-${suffix}@test.dev`, currentPassword: "owner-pass-12" })).status !== 200);
 const themedLogin = await fetch(BASE + "/api/auth/login", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ email: `owner-${suffix}@test.dev`, password: "owner-pass-12" }) });
 check("signing in brings back your look", (themedLogin.headers.get("set-cookie") ?? "").includes("boardly_theme=dark"));
+check("signing in brings back your display settings", (themedLogin.headers.get("set-cookie") ?? "").includes("boardly_look=green.compact.standard.larger"));
 check("sign out other devices", (await owner.req("DELETE", "/api/account/sessions")).status === 200 && (await owner.req("GET", "/api/account/sessions")).data?.others === 0);
 check("still signed in here after signing out the others", (await page(owner, "/admin/settings")).status === 200);
 await owner.req("PATCH", "/api/account", { theme: "system" });

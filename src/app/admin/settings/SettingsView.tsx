@@ -1,15 +1,15 @@
 "use client";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { api } from "@/lib/client";
 import { AVATAR_COLORS, initialsOf } from "@/lib/avatars";
 import { MIN_PASSWORD } from "@/lib/passwords";
-import type { ThemeChoice } from "@/lib/theme";
+import { ACCENTS, APPEARANCE_COOKIE, DEFAULT_APPEARANCE, appearanceCookie, applyAppearance, type Accent, type Appearance, type ThemeChoice } from "@/lib/theme";
 import { Field, Modal } from "@/components/ui";
 import { Footer, useAction } from "@/components/forms";
 import { useTheme } from "@/components/AccountMenu";
 
-interface Me { id: string; name: string; email: string; role: string; scope: string; color: string; chosenColor: string; theme: ThemeChoice }
+interface Me { id: string; name: string; email: string; role: string; scope: string; color: string; chosenColor: string; theme: ThemeChoice; appearance: Appearance }
 
 /** Square-style settings: each row says what it is, with its action on the right; edits open a dialog. */
 export function SettingsView({ me, otherDevices }: { me: Me; otherDevices: number }) {
@@ -46,7 +46,7 @@ export function SettingsView({ me, otherDevices }: { me: Me; otherDevices: numbe
 
       <section className="set-card">
         <h2 className="set-title">Appearance</h2>
-        <p className="muted small">How the dashboard and the menu editor look for you. The TVs aren't affected.</p>
+        <p className="muted small">How the dashboard and the menu editor look for you, on every device you sign in to. The TVs aren't affected.</p>
         <div className="theme-cards" role="radiogroup" aria-label="Appearance">
           {([["light", "Light"], ["dark", "Dark"], ["system", "Match my device"]] as [ThemeChoice, string][]).map(([t, label]) => (
             <button key={t} type="button" role="radio" aria-checked={theme === t} className={`theme-card${theme === t ? " on" : ""}`} onClick={() => setTheme(t)}>
@@ -56,12 +56,71 @@ export function SettingsView({ me, otherDevices }: { me: Me; otherDevices: numbe
             </button>
           ))}
         </div>
+        <DisplaySettings initial={me.appearance} />
       </section>
 
       {dialog === "profile" && <ProfileDialog me={me} onClose={close} />}
       {dialog === "email" && <EmailDialog me={me} onClose={close} />}
       {dialog === "password" && <PasswordDialog email={me.email} onClose={close} />}
     </>
+  );
+}
+
+/** Accent colour, density, page width and text size: shown at once, saved to the login. */
+function DisplaySettings({ initial }: { initial: Appearance }) {
+  const [a, setA] = useState(initial);
+  const [error, setError] = useState("");
+  // saves go one after another, so quick clicks can't land out of order and leave an older choice saved
+  const queue = useRef<Promise<unknown>>(Promise.resolve());
+  const save = (next: Appearance) => {
+    setA(next);
+    applyAppearance(next);
+    document.cookie = `${APPEARANCE_COOKIE}=${appearanceCookie(next)}; path=/; max-age=${365 * 86400}; samesite=lax`;
+    setError("");
+    queue.current = queue.current.then(() => api("PATCH", "/api/account", { appearance: next }))
+      .catch(() => setError("Couldn't save that. It's showing here, but check your connection and try again."));
+  };
+  const set = <K extends keyof Appearance>(k: K, v: Appearance[K]) => save({ ...a, [k]: v });
+  const isDefault = (Object.keys(DEFAULT_APPEARANCE) as (keyof Appearance)[]).every((k) => a[k] === DEFAULT_APPEARANCE[k]);
+  return (
+    <>
+      <div className="look-group">
+        <b>Accent colour</b>
+        <p className="muted small">Buttons, the selected tab and page, and the outline around what you're typing in.</p>
+        <div className="accents" role="radiogroup" aria-label="Accent colour">
+          {(Object.entries(ACCENTS) as [Accent, (typeof ACCENTS)[Accent]][]).map(([k, c]) => (
+            <button key={k} type="button" role="radio" aria-checked={a.accent === k} className={`accent-card${a.accent === k ? " on" : ""}`} onClick={() => set("accent", k)}>
+              <span className="accent-dot" aria-hidden style={{ background: k === "classic" ? "linear-gradient(135deg, #000 50%, #f4f4f5 50%)" : `linear-gradient(135deg, ${c.light} 50%, ${c.dark} 50%)` }}>
+                {a.accent === k && <span style={{ color: k === "classic" ? "#888" : "#fff" }}>✓</span>}
+              </span>
+              <span><b>{c.label}</b><small>{c.note}</small></span>
+            </button>
+          ))}
+        </div>
+      </div>
+      <div className="look-group look-segs">
+        <Choice label="Density" text="Compact fits more stores and TVs on the screen." value={a.density} onChange={(v) => set("density", v)}
+          options={[["comfortable", "Comfortable"], ["compact", "Compact"]]} />
+        <Choice label="Page width" text="Full width uses the whole window on big screens." value={a.width} onChange={(v) => set("width", v)}
+          options={[["standard", "Standard"], ["full", "Full width"]]} />
+        <Choice label="Text size" text="Makes the dashboard bigger. The menu editor keeps its size." value={a.text} onChange={(v) => set("text", v)}
+          options={[["default", "Default"], ["large", "Large"], ["larger", "Larger"]]} />
+      </div>
+      {!isDefault && <button type="button" className="link look-reset" onClick={() => save(DEFAULT_APPEARANCE)}>Reset display settings</button>}
+      {error && <div className="err">{error}</div>}
+    </>
+  );
+}
+
+function Choice<T extends string>({ label, text, value, options, onChange }: { label: string; text: string; value: T; options: [T, string][]; onChange: (v: T) => void }) {
+  return (
+    <div>
+      <b className="small">{label}</b>
+      <p className="muted small" style={{ margin: "2px 0 8px" }}>{text}</p>
+      <div className="seg" role="radiogroup" aria-label={label}>
+        {options.map(([v, l]) => <button key={v} type="button" role="radio" aria-checked={value === v} className={value === v ? "on" : ""} onClick={() => onChange(v)}>{l}</button>)}
+      </div>
+    </div>
   );
 }
 

@@ -78,6 +78,8 @@ alter table users add column if not exists must_change_password boolean not null
 alter table users add column if not exists last_login_at timestamptz;
 -- profile & settings: light / dark / system look, and the colour of the person's initials badge
 alter table users add column if not exists theme text not null default 'system';
+-- display settings from Profile & settings: {accent, density, width, text}
+alter table users add column if not exists appearance jsonb not null default '{}'::jsonb;
 alter table users add column if not exists avatar_color text not null default '';
 
 create table if not exists sessions (

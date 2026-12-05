@@ -15,7 +15,7 @@ export default async function SettingsPage() {
   return (
     <>
       <PageHead title="Profile & settings" sub="How you sign in, and how Boardly looks for you." />
-      <SettingsView me={{ id: u.id, name: u.name, email: u.email, role, scope, color: avatarColor(u.id, u.avatar_color).key, chosenColor: u.avatar_color, theme: u.theme }}
+      <SettingsView me={{ id: u.id, name: u.name, email: u.email, role, scope, color: avatarColor(u.id, u.avatar_color).key, chosenColor: u.avatar_color, theme: u.theme, appearance: u.appearance }}
         otherDevices={Math.max(0, (sessions?.n ?? 1) - 1)} />
     </>
   );

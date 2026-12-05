@@ -1,11 +1,13 @@
 import { route, json, body, str } from "@/lib/api";
 import { q, q1 } from "@/lib/db";
-import { apiUser, HttpError, setThemeCookie, THEMES, type Theme } from "@/lib/auth";
+import { apiUser, HttpError, setAppearanceCookie, setThemeCookie, THEMES, type Theme } from "@/lib/auth";
+import { isAppearanceValue, type Appearance } from "@/lib/theme";
 import { verifyPassword } from "@/lib/crypto";
 import { AVATAR_COLORS } from "@/lib/avatars";
 
 /**
- * PATCH /api/account — your own profile: { name?, avatarColor?, theme?, email? + currentPassword }.
+ * PATCH /api/account — your own profile: { name?, avatarColor?, theme?, appearance?: {accent?, density?, width?, text?},
+ * email? + currentPassword }.
  * Changing the sign-in email needs the current password.
  */
 export const PATCH = route(async (req) => {
@@ -22,6 +24,15 @@ export const PATCH = route(async (req) => {
     if (!THEMES.includes(b.theme as Theme)) throw new HttpError(400, "Choose light, dark or match my device");
     next.theme = b.theme as Theme;
   }
+  const appearance: Appearance = { ...u.appearance };
+  if (b.appearance && typeof b.appearance === "object") {
+    for (const k of ["accent", "density", "width", "text"] as const) {
+      if (!(k in b.appearance)) continue;
+      const v = (b.appearance as Record<string, unknown>)[k];
+      if (!isAppearanceValue(k, v)) throw new HttpError(400, `Unknown ${k} setting`);
+      (appearance as unknown as Record<string, unknown>)[k] = v;
+    }
+  }
   if ("email" in b) {
     const email = str(b.email, "email", 200).trim().toLowerCase();
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new HttpError(400, "That doesn't look like an email address.");
@@ -32,9 +43,11 @@ export const PATCH = route(async (req) => {
       next.email = email;
     }
   }
-  const saved = await q1<{ name: string; email: string; theme: Theme; avatar_color: string }>(
-    "update users set name = $2, email = $3, theme = $4, avatar_color = $5 where id = $1 returning name, email, theme, avatar_color",
-    [u.id, next.name, next.email, next.theme, next.avatar_color]);
+  const saved = await q1<{ name: string; email: string; theme: Theme; avatar_color: string; appearance: Appearance }>(
+    `update users set name = $2, email = $3, theme = $4, avatar_color = $5, appearance = $6::jsonb where id = $1
+     returning name, email, theme, avatar_color, appearance`,
+    [u.id, next.name, next.email, next.theme, next.avatar_color, JSON.stringify(appearance)]);
   if ("theme" in b) await setThemeCookie(next.theme);
+  if (b.appearance) await setAppearanceCookie(appearance);
   return json(saved);
 });

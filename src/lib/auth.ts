@@ -2,6 +2,7 @@ import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { q, q1 } from "./db";
 import { randomToken, sha256 } from "./crypto";
+import { APPEARANCE_COOKIE, appearanceCookie, cleanAppearance, type Appearance } from "./theme";
 
 export type Role = "platform_admin" | "org_owner" | "location_manager";
 
@@ -16,6 +17,8 @@ export interface User {
   must_change_password: boolean;
   theme: Theme;
   avatar_color: string;
+  /** display settings: accent colour, density, page width, text size */
+  appearance: Appearance;
 }
 
 export type Theme = "system" | "light" | "dark";
@@ -25,6 +28,9 @@ export const THEME_COOKIE = "boardly_theme";
 
 export async function setThemeCookie(theme: Theme) {
   (await cookies()).set(THEME_COOKIE, theme, { sameSite: "lax", path: "/", maxAge: 365 * 86400 });
+}
+export async function setAppearanceCookie(a: Appearance) {
+  (await cookies()).set(APPEARANCE_COOKIE, appearanceCookie(a), { sameSite: "lax", path: "/", maxAge: 365 * 86400 });
 }
 
 const COOKIE = "boardly_session";
@@ -56,12 +62,14 @@ export async function destroySession() {
 export async function getUser(): Promise<User | null> {
   const token = (await cookies()).get(COOKIE)?.value;
   if (!token) return null;
-  return q1<User>(
-    `select u.id, u.email, u.name, u.role, u.org_id, u.location_id, u.must_change_password, u.theme, u.avatar_color
+  const u = await q1<User>(
+    `select u.id, u.email, u.name, u.role, u.org_id, u.location_id, u.must_change_password, u.theme, u.avatar_color, u.appearance
        from sessions s join users u on u.id = s.user_id
       where s.token_hash = $1 and s.expires_at > now()`,
     [sha256(token)],
   );
+  if (u) u.appearance = cleanAppearance(u.appearance);
+  return u;
 }
 
 /** For pages: redirect to /login when signed out, and to /password while a temporary password is in use. */

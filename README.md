@@ -32,7 +32,12 @@ to send them; the first time they sign in they choose their own. From each perso
 name or access, reset their password (they're signed out everywhere) or remove the login. Owners manage the owners
 and managers of their own franchise; platform admins manage everyone's. Everyone has **Profile & settings** (the account
 menu at the bottom-left of the sidebar): name and badge colour, sign-in email, password, signing out other devices,
-and **Light / Dark / Match my device**. The look is saved to the login, so it follows the person to any browser.
+and **Light / Dark / Match my device**. Under it are the display settings: an **accent colour** for buttons, the
+selected tab and sidebar page and focus outlines (Classic black & white, Mokafé green, Ocean blue, Plum, Espresso, Rose,
+Sunset; each with a light and a dark shade), **density** (Comfortable / Compact), **page width** (Standard / Full width)
+and **text size** (Default / Large / Larger, which zooms the dashboard but not the menu editor or TVs). They apply at
+once. The look is saved to the login (`users.theme`, `users.appearance`), so it follows the person to any browser, and is
+kept in the `boardly_theme` / `boardly_look` cookies so the first frame is already drawn in it.
 
 A menu is either **franchise-wide** (owner designs once, any store can show it) or **store-only**.
 Menus are managed on each store's page and on the franchise page (there is no separate Menus page).
