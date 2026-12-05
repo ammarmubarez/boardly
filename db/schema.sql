@@ -131,6 +131,24 @@ create table if not exists store_ai_settings (
   updated_at  timestamptz not null default now()
 );
 
+-- Every AI key a franchise (location_id null) or a store has saved, one per provider, with the model last picked
+-- for it. ai_settings / store_ai_settings above hold the one in use; switching provider copies a key from here.
+create table if not exists ai_keys (
+  id          uuid primary key default gen_random_uuid(),
+  org_id      uuid not null references organizations(id) on delete cascade,
+  location_id uuid references locations(id) on delete cascade,
+  provider    text not null check (provider in ('anthropic','openai','gemini')),
+  model       text not null,
+  key_enc     text not null,
+  key_hint    text not null,
+  updated_at  timestamptz not null default now()
+);
+create unique index if not exists ai_keys_one on ai_keys (org_id, coalesce(location_id, '00000000-0000-0000-0000-000000000000'::uuid), provider);
+insert into ai_keys (org_id, location_id, provider, model, key_enc, key_hint)
+  select org_id, null, provider, model, key_enc, key_hint from ai_settings on conflict do nothing;
+insert into ai_keys (org_id, location_id, provider, model, key_enc, key_hint)
+  select org_id, location_id, provider, model, key_enc, key_hint from store_ai_settings on conflict do nothing;
+
 -- One row per request to the assistant: whose key paid for it and how many tokens it used.
 create table if not exists ai_usage (
   id            uuid primary key default gen_random_uuid(),

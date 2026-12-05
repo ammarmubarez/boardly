@@ -4,7 +4,7 @@ import { q, q1 } from "@/lib/db";
 import { apiUser, getMenuFor, HttpError } from "@/lib/auth";
 import { validateDesign, type Design } from "@/lib/design";
 import { runDesignAgent, type AgentEvent, type ChatTurn } from "@/lib/ai";
-import { aiFor, recordUsage } from "@/lib/ai-config";
+import { aiChoiceFrom, aiFor, recordUsage } from "@/lib/ai-config";
 import { aiErrorMessage } from "@/lib/ai-providers";
 import { noAi } from "@/lib/ai-access";
 
@@ -28,7 +28,7 @@ const pointAt = (d: Design, id: string): Design =>
 
 /**
  * POST /api/ai/design — the editor's assistant.
- *   { menuId, design, request, history?: [{role, text}], image?: {mediaType, data(base64)} }
+ *   { menuId, design, request, history?: [{role, text}], image?: {mediaType, data(base64)}, provider?, model? }
  * Answers with newline-delimited JSON events (status / text / done / error). The design in `done` is applied in
  * the editor as one undoable change; nothing is saved here. The tokens used are recorded against the key that paid.
  */
@@ -37,7 +37,8 @@ export const POST = route(async (req) => {
   const b = await body(req);
   const menu = await getMenuFor(u, String(b.menuId ?? ""));
   // a store's own menu uses that store's key (billed to it); a franchise-wide menu the franchise's
-  const cfg = await aiFor(menu.org_id, menu.location_id);
+  // a provider and model picked in the assistant (one of this menu's own saved keys), else the one in use
+  const cfg = await aiFor(menu.org_id, menu.location_id, aiChoiceFrom(b));
   if (!cfg) {
     const store = menu.location_id ? await q1<{ name: string }>("select name from locations where id = $1", [menu.location_id]) : null;
     throw new HttpError(503, noAi(store?.name ?? (menu.location_id ? "this store" : null)));

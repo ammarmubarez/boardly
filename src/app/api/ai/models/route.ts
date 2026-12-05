@@ -1,7 +1,7 @@
 import { route, body, json } from "@/lib/api";
 import { apiUser, HttpError } from "@/lib/auth";
 import { aiTarget, assertCanManageAi } from "@/lib/ai-access";
-import { aiSettingsRow } from "@/lib/ai-config";
+import { aiKeys } from "@/lib/ai-config";
 import { decrypt } from "@/lib/secrets";
 import { PROVIDERS, aiErrorMessage, listModels, type Provider } from "@/lib/ai-providers";
 
@@ -18,8 +18,8 @@ export const POST = route(async (req) => {
   if (!PROVIDERS.includes(provider)) throw new HttpError(400, "Choose Claude, OpenAI or Gemini");
   let key = typeof b.key === "string" ? b.key.trim() : "";
   if (!key) {
-    const row = await aiSettingsRow(t);
-    key = (row?.provider === provider && decrypt(row.key_enc)) || "";
+    const row = (await aiKeys(t)).find((k) => k.provider === provider);
+    key = (row && decrypt(row.key_enc)) || "";
     if (!key) throw new HttpError(400, "Paste the API key first");
   }
   try {

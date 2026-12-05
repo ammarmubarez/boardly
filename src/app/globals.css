@@ -1175,3 +1175,8 @@ tr:nth-last-child(-n+2) .t-thumb-big { top: auto; bottom: calc(100% + 8px); }
 .accent-dot { width: 26px; height: 26px; border-radius: 50%; flex: none; display: grid; place-items: center; color: #fff; font-size: 13px; box-shadow: inset 0 0 0 1px #0002; }
 .look-segs { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 18px 24px; }
 .look-reset { margin-top: 18px; }
+
+/* the assistant's AI service and model picker, and the saved-keys list */
+.ai-model { display: flex; align-items: center; gap: 10px; margin: -4px 0 10px; }
+.ai-model select { flex: 1; min-width: 0; height: 32px; padding: 4px 8px; font-size: 12.5px; }
+.ai-keys td { vertical-align: middle; }

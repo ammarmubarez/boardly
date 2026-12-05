@@ -31,11 +31,36 @@ export function AiSettings({ orgId, storeId, name, heading = "Now", initial }: {
   const [busy, setBusy] = useState<"" | "check" | "save" | "remove">("");
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
-  const usingSaved = !key && own?.provider === provider && own.readable;
+  const keys = status.keys ?? [];
+  const saved = (p: Provider) => keys.find((k) => k.provider === p && k.readable);
+  const usingSaved = !key && !!saved(provider);
 
-  function pick(p: Provider) {
-    setProvider(p); setModels(null); setError(""); setNotice("");
-    setModel(own?.provider === p ? own.model : "");
+  function pick(p: Provider, keepNotice = false) {
+    setProvider(p); setModels(null); setError(""); if (!keepNotice) setNotice("");
+    setModel(own?.provider === p ? own.model : saved(p)?.model ?? "");
+  }
+
+  /** A pasted key shows which service it's for: Claude keys start sk-ant-, Google's AIza, OpenAI's sk-. */
+  function typeKey(v: string) {
+    setKey(v); setModels(null);
+    const k = v.trim();
+    const found: Provider | null = /^sk-ant-/.test(k) ? "anthropic" : /^AIza/.test(k) ? "gemini" : /^sk-/.test(k) ? "openai" : null;
+    if (found && found !== provider) { pick(found, true); setNotice(`That's a ${INFO[found].name} key, so ${INFO[found].name} is picked.`); }
+  }
+
+  async function use(p: Provider, m: string) {
+    setBusy("save"); setError(""); setNotice("");
+    try {
+      const res = await fetch("/api/ai/settings", { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ ...target, provider: p, model: m }) });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Couldn't switch");
+      setStatus(data); setProvider(p); setModel(m); setModels(null);
+      setNotice(`${storeId ? orgName : `${orgName}'s franchise-wide work`} now uses ${INFO[p].name} (${m}).`);
+    } catch (e: any) {
+      setError(e.message);
+    } finally {
+      setBusy("");
+    }
   }
 
   async function check() {
@@ -68,20 +93,22 @@ export function AiSettings({ orgId, storeId, name, heading = "Now", initial }: {
     }
   }
 
-  async function remove() {
-    if (!confirm(`Remove ${orgName}'s AI key?`)) return;
+  async function remove(p: Provider) {
+    if (!confirm(`Remove ${orgName}'s ${INFO[p].name} key?`)) return;
     setBusy("remove"); setError(""); setNotice("");
     try {
-      const res = await fetch("/api/ai/settings", { method: "DELETE", headers: { "content-type": "application/json" }, body: JSON.stringify(target) });
+      const res = await fetch("/api/ai/settings", { method: "DELETE", headers: { "content-type": "application/json" }, body: JSON.stringify({ ...target, provider: p }) });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "Couldn't remove it");
-      setStatus(data); setModels(null); setModel(""); setNotice("Key removed.");
+      setStatus(data); setModels(null); setModel(p === provider ? "" : model);
+      setNotice(data.own ? `${INFO[p].name} key removed. Now using ${INFO[data.own.provider as Provider].name} (${data.own.model}).` : "Key removed.");
     } finally {
       setBusy("");
     }
   }
 
-  const canSave = !!model && (key.trim() ? !!models : usingSaved && model !== own?.model);
+  const inUse = own?.provider === provider && model === own?.model;
+  const canSave = !!model && (key.trim() ? !!models : usingSaved && !inUse);
   return (
     <div className="ai-settings">
       <section className="sec">
@@ -99,9 +126,30 @@ export function AiSettings({ orgId, storeId, name, heading = "Now", initial }: {
         </div></div>
       </section>
 
+      {keys.length > 0 && (
+        <section className="sec">
+          <div className="sec-head"><div>
+            <h2>Saved keys</h2>
+            <p>One key per AI service. Switch between them here, or pick a service and model for one chat in the menu editor&apos;s assistant.</p>
+          </div></div>
+          <table className="tbl ai-keys">
+            <tbody>{keys.map((k) => (
+              <tr key={k.provider}>
+                <td><b>{INFO[k.provider].name}</b> <span className="muted">· {INFO[k.provider].by}</span><small className="muted" style={{ display: "block" }}>Key ending {k.keyHint} · {k.model}</small></td>
+                <td>{!k.readable ? <span className="pill off">Paste again</span> : k.inUse ? <span className="pill on">In use</span> : null}</td>
+                <td className="right">
+                  {!k.inUse && k.readable && <button className="secondary sm" disabled={busy !== ""} onClick={() => use(k.provider, k.model)}>Use this</button>}{" "}
+                  <button className="secondary sm" disabled={busy !== ""} onClick={() => remove(k.provider)}>Remove</button>
+                </td>
+              </tr>
+            ))}</tbody>
+          </table>
+        </section>
+      )}
+
       <section className="sec">
         <div className="sec-head"><div>
-          <h2>{own ? "Change the AI service or key" : "Connect an AI service"}</h2>
+          <h2>{own ? "Add a key or change the model" : "Connect an AI service"}</h2>
           <p>{storeId
             ? <>Only {orgName} uses this key: the menu editor for its own menus and its Prices tab. The provider bills that key&apos;s account, so create it in the account (or project) you bill {orgName} from.</>
             : <>Used for franchise-wide menus and Franchise prices. Each store&apos;s own work uses that store&apos;s key. The provider bills this key&apos;s account.</>}</p>
@@ -118,15 +166,15 @@ export function AiSettings({ orgId, storeId, name, heading = "Now", initial }: {
 
         <div className="fld-wrap">
           <label className="fld"><span>{INFO[provider].by} API key</span>
-            <input type="password" autoComplete="off" spellCheck={false} value={key} placeholder={usingSaved ? `Saved key ending ${own!.keyHint} — paste a new one to replace it` : INFO[provider].keyPlace}
-              onChange={(e) => { setKey(e.target.value); setModels(null); }} aria-label={`${INFO[provider].by} API key`} />
+            <input type="password" autoComplete="off" spellCheck={false} value={key} placeholder={saved(provider) ? `Saved key ending ${saved(provider)!.keyHint} — paste a new one to replace it` : INFO[provider].keyPlace}
+              onChange={(e) => typeKey(e.target.value)} aria-label={`${INFO[provider].by} API key`} />
           </label>
           <p className="fld-hint">Create one at <a href={INFO[provider].keyUrl} target="_blank" rel="noreferrer">{INFO[provider].keyUrl.replace("https://", "")}</a>. It&apos;s stored encrypted and never shown again.</p>
         </div>
 
         <div className="btnrow-inline">
           <button className="secondary" onClick={check} disabled={busy !== "" || (!key.trim() && !usingSaved)}>
-            {busy === "check" ? "Checking…" : "Check key"}
+            {busy === "check" ? "Checking…" : usingSaved ? "Show models" : "Check key"}
           </button>
           {models && models.length > 0 && (
             <label className="fld model-pick"><span>Model</span>
@@ -136,7 +184,6 @@ export function AiSettings({ orgId, storeId, name, heading = "Now", initial }: {
             </label>
           )}
           <span className="sp" />
-          {own && <button className="secondary" onClick={remove} disabled={busy !== ""}>{busy === "remove" ? "Removing…" : "Remove key"}</button>}
           <button className="primary" onClick={save} disabled={busy !== "" || !canSave}>{busy === "save" ? "Saving…" : "Save"}</button>
         </div>
         {notice && <div className="notice ok" role="status">{notice}</div>}

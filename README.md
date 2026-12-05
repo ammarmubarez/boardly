@@ -431,6 +431,14 @@ A key is **Claude** (Anthropic), **OpenAI** or **Gemini** (Google): paste it, Bo
 lists the models it can use (best first) and saves it encrypted (`APP_SECRET`). Only its last 4 characters are ever
 shown again.
 
+A franchise or store can save **one key per provider** (table `ai_keys`, with the model last picked for each). Pasting a
+key picks its provider by itself (`sk-ant-` Claude, `AIza` Gemini, `sk-` OpenAI). *Saved keys* lists them with
+**Use this** and **Remove**; removing the key in use hands over to the most recently used other one. The one in use is
+what the TV editor, the Prices tab and the menu editor use by default. In the menu editor's assistant, a picker above
+the chat lists every saved key's models (asked of each provider, `GET /api/ai/choices?menuId=`) so anyone editing the
+menu can pick a service and model for their requests. The pick is remembered per menu in that browser and only ever
+uses that menu's own store or franchise keys.
+
 - **Store → AI** (franchise owners and platform admins) sets that store's key. Work for one store, meaning the editor on
   the store's own menus and the store's Prices tab, uses only that key. A store without one has no assistant; it
   never borrows another store's, the franchise's or the server's key. Create each store's key in the provider account

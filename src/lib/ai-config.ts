@@ -1,6 +1,6 @@
 import { q, q1 } from "./db";
 import { decrypt } from "./secrets";
-import { PROVIDER_NAME, type AiConfig, type Provider } from "./ai-providers";
+import { PROVIDER_NAME, PROVIDERS, listModels, type AiConfig, type ModelOption, type Provider } from "./ai-providers";
 
 /**
  * Which AI key a piece of work uses. Billing follows the key, so they never mix:
@@ -27,7 +27,17 @@ export const aiSettingsRow = (t: AiTarget) => t.storeId
   ? q1<AiSettingsRow>("select provider, model, key_enc, key_hint, updated_at from store_ai_settings where location_id = $1 and org_id = $2", [t.storeId, t.orgId])
   : q1<AiSettingsRow>("select provider, model, key_enc, key_hint, updated_at from ai_settings where org_id = $1", [t.orgId]);
 
+/** Make this key the one in use (saving it among the target's keys, one per provider). */
 export async function saveAiSettings(t: AiTarget, s: { provider: Provider; model: string; keyEnc: string; keyHint: string }) {
+  await setActive(t, s);
+  await q(
+    `insert into ai_keys (org_id, location_id, provider, model, key_enc, key_hint) values ($1, $2, $3, $4, $5, $6)
+     on conflict (org_id, coalesce(location_id, '00000000-0000-0000-0000-000000000000'::uuid), provider)
+     do update set model = excluded.model, key_enc = excluded.key_enc, key_hint = excluded.key_hint, updated_at = now()`,
+    [t.orgId, t.storeId ?? null, s.provider, s.model, s.keyEnc, s.keyHint]);
+}
+
+async function setActive(t: AiTarget, s: { provider: Provider; model: string; keyEnc: string; keyHint: string }) {
   if (t.storeId) {
     await q(
       `insert into store_ai_settings (location_id, org_id, provider, model, key_enc, key_hint) values ($1, $2, $3, $4, $5, $6)
@@ -41,24 +51,83 @@ export async function saveAiSettings(t: AiTarget, s: { provider: Provider; model
   }
 }
 
-/** Change only the model of the saved key (same provider). False if there's no such key. */
+export interface AiKeyRow { provider: Provider; model: string; key_enc: string; key_hint: string; updated_at: string }
+/** Every key the franchise (or the store) has saved, one per provider, most recently used first. */
+export const aiKeys = (t: AiTarget) => q<AiKeyRow>(
+  `select provider, model, key_enc, key_hint, updated_at from ai_keys
+    where org_id = $1 and location_id is not distinct from $2 order by updated_at desc`, [t.orgId, t.storeId ?? null]);
+
+/** Use the saved key for `provider` with `model` (switching provider if needed). False if there's no such key. */
 export async function setAiModel(t: AiTarget, provider: Provider, model: string) {
-  const r = t.storeId
-    ? await q("update store_ai_settings set model = $3, updated_at = now() where location_id = $1 and org_id = $2 and provider = $4 returning 1", [t.storeId, t.orgId, model, provider])
-    : await q("update ai_settings set model = $2, updated_at = now() where org_id = $1 and provider = $3 returning 1", [t.orgId, model, provider]);
-  return r.length > 0;
+  const key = (await aiKeys(t)).find((k) => k.provider === provider);
+  if (!key) return false;
+  await saveAiSettings(t, { provider, model, keyEnc: key.key_enc, keyHint: key.key_hint });
+  return true;
 }
 
-export const removeAiSettings = (t: AiTarget) => t.storeId
-  ? q("delete from store_ai_settings where location_id = $1 and org_id = $2", [t.storeId, t.orgId])
-  : q("delete from ai_settings where org_id = $1", [t.orgId]);
+/** Forget one provider's key (or all of them). If it was in use, the most recently used other key takes over. */
+export async function removeAiSettings(t: AiTarget, provider?: Provider) {
+  await q(`delete from ai_keys where org_id = $1 and location_id is not distinct from $2 ${provider ? "and provider = $3" : ""}`,
+    provider ? [t.orgId, t.storeId ?? null, provider] : [t.orgId, t.storeId ?? null]);
+  const active = await aiSettingsRow(t);
+  if (provider && active && active.provider !== provider) return;
+  const next = (await aiKeys(t))[0];
+  if (next) await setActive(t, { provider: next.provider, model: next.model, keyEnc: next.key_enc, keyHint: next.key_hint });
+  else if (t.storeId) await q("delete from store_ai_settings where location_id = $1 and org_id = $2", [t.storeId, t.orgId]);
+  else await q("delete from ai_settings where org_id = $1", [t.orgId]);
+}
 
-export async function aiFor(orgId: string | null | undefined, storeId?: string | null): Promise<AiConfig | null> {
+/** A provider and model picked in the assistant for one request, instead of the one in use. */
+export interface AiChoice { provider: Provider; model: string }
+export function aiChoiceFrom(b: Record<string, unknown>): AiChoice | undefined {
+  const provider = b.provider as Provider, model = typeof b.model === "string" ? b.model.trim() : "";
+  if (!PROVIDERS.includes(provider) || !model || model.length > 120 || !/^[\w.:\/@-]+$/.test(model)) return undefined;
+  return { provider, model };
+}
+
+export async function aiFor(orgId: string | null | undefined, storeId?: string | null, choice?: AiChoice): Promise<AiConfig | null> {
   if (!orgId) return null;
+  const source = storeId ? "store" : "franchise";
+  if (choice) {
+    // a provider picked in the assistant: only one of this franchise's (or store's) own saved keys, never another's
+    const k = (await aiKeys({ orgId, storeId })).find((x) => x.provider === choice.provider);
+    const key = k && decrypt(k.key_enc);
+    if (k && key) return { provider: k.provider, model: choice.model, key, keyHint: k.key_hint, source };
+    const server = storeId ? null : serverAi();
+    if (server && server.provider === choice.provider && !(await aiSettingsRow({ orgId, storeId }))) return { ...server, model: choice.model };
+  }
   const row = await aiSettingsRow({ orgId, storeId });
   const key = row && decrypt(row.key_enc);
-  if (row && key) return { provider: row.provider, model: row.model, key, keyHint: row.key_hint, source: storeId ? "store" : "franchise" };
+  if (row && key) return { provider: row.provider, model: row.model, key, keyHint: row.key_hint, source };
   return storeId ? null : serverAi();
+}
+
+export interface AiChoiceGroup { provider: Provider; name: string; keyHint: string; inUse: boolean; model: string; models: ModelOption[]; error?: string }
+/**
+ * What the assistant can switch between for a franchise or store: each saved key with the models it can use (asked
+ * of the provider, a few seconds at most), or the server's built-in one. The one in use comes first.
+ */
+export async function aiChoices(t: AiTarget): Promise<AiChoiceGroup[]> {
+  const active = await aiSettingsRow(t);
+  const keys = await aiKeys(t);
+  const groups = await Promise.all(keys.map(async (k): Promise<AiChoiceGroup> => {
+    const inUse = active?.provider === k.provider;
+    const model = inUse ? active!.model : k.model;
+    const base = { provider: k.provider, name: PROVIDER_NAME[k.provider], keyHint: k.key_hint, inUse, model };
+    const key = decrypt(k.key_enc);
+    if (!key) return { ...base, models: [{ id: model, label: model }], error: "This key needs pasting again" };
+    try {
+      const models = await Promise.race([listModels(k.provider, key), new Promise<never>((_, no) => setTimeout(() => no(new Error("timeout")), 8000))]);
+      return { ...base, models: models.some((m) => m.id === model) ? models : [{ id: model, label: model }, ...models] };
+    } catch {
+      return { ...base, models: [{ id: model, label: model }], error: `Couldn't ask ${PROVIDER_NAME[k.provider]} for its models` };
+    }
+  }));
+  const server = t.storeId || active ? null : serverAi();
+  if (server && !groups.some((g) => g.provider === server.provider)) {
+    groups.push({ provider: server.provider, name: `${PROVIDER_NAME[server.provider]} (built in)`, keyHint: "", inUse: true, model: server.model, models: [{ id: server.model, label: server.model }] });
+  }
+  return groups.sort((a, b) => Number(b.inUse) - Number(a.inUse));
 }
 
 /** What a settings page may show: never the key itself. `server` is only offered for franchise-wide work. */
@@ -67,6 +136,7 @@ export async function aiStatus(t: AiTarget) {
   const server = t.storeId ? null : serverAi();
   return {
     own: row ? { provider: row.provider, model: row.model, keyHint: row.key_hint, updatedAt: row.updated_at, readable: decrypt(row.key_enc) !== null } : null,
+    keys: (await aiKeys(t)).map((k) => ({ provider: k.provider, model: k.model, keyHint: k.key_hint, readable: decrypt(k.key_enc) !== null, inUse: row?.provider === k.provider })),
     server: server ? { provider: server.provider, name: PROVIDER_NAME[server.provider], model: server.model } : null,
   };
 }

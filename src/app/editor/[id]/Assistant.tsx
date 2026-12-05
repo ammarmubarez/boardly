@@ -44,6 +44,8 @@ async function shrink(file: File): Promise<Photo> {
 }
 
 const storeKey = (menuId: string) => `boardly.assistant.${menuId}`;
+const pickKey = (menuId: string) => `boardly.assistant.model.${menuId}`;
+interface Choice { provider: string; name: string; keyHint: string; inUse: boolean; model: string; models: { id: string; label: string }[]; error?: string }
 function loadTurns(menuId: string): Turn[] {
   try {
     const raw = sessionStorage.getItem(storeKey(menuId));
@@ -81,6 +83,30 @@ export function Assistant({ menuId, service, setup, getDesign, apply }: {
   applyRef.current = apply;
   const fileRef = useRef<HTMLInputElement>(null);
   const logRef = useRef<HTMLDivElement>(null);
+
+  // which AI service and model to use: this menu's saved keys, each with its models; the pick is remembered per menu
+  const [choices, setChoices] = useState<Choice[] | null>(null);
+  const [pick, setPick] = useState<{ provider: string; model: string } | null>(null);
+  useEffect(() => {
+    if (!service) return;
+    let gone = false;
+    fetch(`/api/ai/choices?menuId=${encodeURIComponent(menuId)}`).then((r) => r.json()).then((d) => {
+      if (gone || !Array.isArray(d.choices)) return;
+      setChoices(d.choices);
+      let mine: { provider: string; model: string } | null = null;
+      try { mine = JSON.parse(localStorage.getItem(pickKey(menuId)) ?? "null"); } catch { /* none */ }
+      const ok = mine && d.choices.some((c: Choice) => c.provider === mine!.provider && c.models.some((m) => m.id === mine!.model));
+      const def = d.choices.find((c: Choice) => c.inUse) ?? d.choices[0];
+      setPick(ok ? mine : def ? { provider: def.provider, model: def.model } : null);
+    }).catch(() => {});
+    return () => { gone = true; };
+  }, [menuId, service]);
+  const choose = (v: string) => {
+    const [provider, ...rest] = v.split("|");
+    const next = { provider, model: rest.join("|") };
+    setPick(next);
+    try { localStorage.setItem(pickKey(menuId), JSON.stringify(next)); } catch { /* private window */ }
+  };
 
   useEffect(() => { setTurns(loadTurns(menuId)); setLoaded(true); }, [menuId]);
   useEffect(() => { if (loaded) saveTurns(menuId, turns); }, [menuId, turns, loaded]);
@@ -123,7 +149,7 @@ export function Assistant({ menuId, service, setup, getDesign, apply }: {
     try {
       const res = await fetch("/api/ai/design", {
         method: "POST", headers: { "content-type": "application/json" }, signal: abort.current.signal,
-        body: JSON.stringify({ menuId, design: getDesign(), request, history, image: pic ? { mediaType: "image/jpeg", data: pic.data } : undefined }),
+        body: JSON.stringify({ menuId, design: getDesign(), request, history, image: pic ? { mediaType: "image/jpeg", data: pic.data } : undefined, ...(pick ?? {}) }),
       });
       if (!res.ok || !res.body) {
         const data = await res.json().catch(() => ({}));
@@ -178,9 +204,21 @@ export function Assistant({ menuId, service, setup, getDesign, apply }: {
   return (
     <div className="ai">
       <div className="ai-head">
-        <h3>AI assistant <span className="muted small">· {service}</span></h3>
+        <h3>AI assistant{!choices && <span className="muted small"> · {service}</span>}</h3>
         {turns.length > 0 && !busy && <button className="link sm" onClick={() => setTurns([])}>New chat</button>}
       </div>
+      {choices && pick && (
+        <div className="ai-model">
+          <select value={`${pick.provider}|${pick.model}`} onChange={(e) => choose(e.target.value)} disabled={busy} aria-label="AI service and model">
+            {choices.map((c) => (
+              <optgroup key={c.provider} label={`${c.name}${c.keyHint ? ` · key …${c.keyHint}` : ""}${c.error ? ` (${c.error})` : ""}`}>
+                {c.models.map((m) => <option key={m.id} value={`${c.provider}|${m.id}`}>{c.name} · {m.label}</option>)}
+              </optgroup>
+            ))}
+          </select>
+          {setup.href && <a className="link small" href={setup.href}>Keys</a>}
+        </div>
+      )}
       <div className="ai-log" ref={logRef}>
         {turns.length === 0 && (
           <>

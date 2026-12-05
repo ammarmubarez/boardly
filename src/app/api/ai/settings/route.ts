@@ -18,7 +18,7 @@ export const GET = route(async (req) => {
 
 /**
  * PUT /api/ai/settings — { orgId, storeId?, provider, model, key? }. A new key is checked with the provider before
- * it is saved (encrypted). Without `key`, only the model changes (same provider as the saved key).
+ * it is saved (encrypted) and put in use. Without `key`, the saved key for that provider is put in use with that model.
  */
 export const PUT = route(async (req) => {
   const u = await apiUser();
@@ -33,7 +33,7 @@ export const PUT = route(async (req) => {
   const key = typeof b.key === "string" ? b.key.trim() : "";
 
   if (!key) {
-    if (!(await setAiModel(t, provider, model))) throw new HttpError(400, "Paste the API key first");
+    if (!(await setAiModel(t, provider, model))) throw new HttpError(400, `Paste a ${PROVIDER_NAME[provider]} API key first`);
     return json(await aiStatus(t));
   }
   if (key.length < 20 || key.length > 400 || /\s/.test(key)) throw new HttpError(400, "That doesn't look like an API key — copy it again from the provider's site");
@@ -50,13 +50,15 @@ export const PUT = route(async (req) => {
   return json(await aiStatus(t));
 });
 
-/** DELETE /api/ai/settings — { orgId, storeId? }: forget the key. */
+/** DELETE /api/ai/settings — { orgId, storeId?, provider? }: forget that provider's key (or every key). */
 export const DELETE = route(async (req) => {
   const u = await apiUser();
-  const t = aiTarget(await body(req));
+  const b = await body(req);
+  const t = aiTarget(b);
   await assertCanManageAi(u, t);
-  await removeAiSettings(t);
+  const provider = PROVIDERS.includes(b.provider as Provider) ? (b.provider as Provider) : undefined;
+  await removeAiSettings(t, provider);
   await logActivity(u, { orgId: t.orgId, locationId: t.storeId, action: "ai.remove", targetId: t.storeId ?? t.orgId, targetName: "",
-    summary: `removed ${t.storeId ? "the store's" : "the franchise"} AI key` });
+    summary: `removed ${t.storeId ? "the store's" : "the franchise"} ${provider ? `${PROVIDER_NAME[provider]} ` : ""}AI key` });
   return json(await aiStatus(t));
 });
