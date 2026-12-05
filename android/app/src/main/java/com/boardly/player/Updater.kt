@@ -20,13 +20,23 @@ import java.net.URL
  * (BootReceiver listens for MY_PACKAGE_REPLACED), still paired and on its menu.
  *
  * Progress goes to the page as { state, message, pct }: downloading, confirm, installing, permission, error.
+ *
+ * 0.6: the overnight update ([quiet]): Boardly tells the TV during the store's quiet hours. Nothing appears on the
+ * screen; if Android wants someone to press OK after all, the install is called off ("needs-ok") rather than leaving
+ * an Install screen over the menu until the morning. Android lets it through without an OK on Android 12+ when the
+ * app updates itself, declares UPDATE_PACKAGES_WITHOUT_USER_ACTION and may install apps ([canUpdateQuietly]).
  */
 class Updater(private val activity: Activity, private val report: (state: String, message: String, pct: Int?) -> Unit) {
 
-    fun start(url: String) {
+    /** whether the update under way is the overnight one (its progress goes to window.boardlyQuietUpdate) */
+    val quiet get() = InstallResult.quiet
+
+    fun start(url: String, quiet: Boolean = false) {
+        InstallResult.quiet = quiet
         if (!url.startsWith("https://") && !url.startsWith("http://")) return report("error", "That isn't a download address.", null)
         // Android only lets an app install updates once the TV allows it ("Install unknown apps" for Boardly)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !activity.packageManager.canRequestPackageInstalls()) {
+            if (quiet) return report("permission", "Installing isn't allowed for Boardly on this TV yet.", null)
             report("permission", "First allow Boardly to install its updates: turn on “Allow from this source”, then press Back and choose Update again.", null)
             try {
                 activity.startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${activity.packageName}")))
@@ -108,7 +118,12 @@ class Updater(private val activity: Activity, private val report: (state: String
     class InstallResult : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
             when (intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE)) {
-                PackageInstaller.STATUS_PENDING_USER_ACTION -> {
+                PackageInstaller.STATUS_PENDING_USER_ACTION -> if (quiet) {
+                    // nobody is there to press OK: call it off instead of leaving the Install screen on the menu board
+                    val id = intent.getIntExtra(PackageInstaller.EXTRA_SESSION_ID, -1)
+                    if (id >= 0) try { context.packageManager.packageInstaller.abandonSession(id) } catch (_: Exception) {}
+                    listener?.invoke("needs-ok", "Android asked for an OK to install")
+                } else {
                     @Suppress("DEPRECATION")
                     val confirm = intent.getParcelableExtra<Intent>(Intent.EXTRA_INTENT) ?: return
                     listener?.invoke("confirm", "Choose Install on the next screen (OK on the remote).")
@@ -123,6 +138,14 @@ class Updater(private val activity: Activity, private val report: (state: String
         companion object {
             /** set by MainActivity while it runs, to pass the result on to the page */
             @Volatile var listener: ((String, String) -> Unit)? = null
+            /** the update under way is the overnight one: never ask anyone to confirm */
+            @Volatile var quiet = false
         }
+    }
+
+    companion object {
+        /** Android installs this app's own updates without anyone pressing OK (Android 12+, installing allowed for Boardly). */
+        fun canUpdateQuietly(context: Context): Boolean =
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && context.packageManager.canRequestPackageInstalls()
     }
 }

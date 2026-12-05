@@ -4,6 +4,7 @@ import { CANVAS_W, type Design, type Slide } from "@/lib/design";
 import { fitDesign } from "@/lib/fit";
 import { applyLook, applyLookToSlide, currentLook, suggestedLooks, type Look } from "@/lib/looks";
 import { SlideView } from "@/components/SlideView";
+import { useCenteredTrack } from "./carousel";
 import { ls, native } from "./native";
 
 const TOKEN_KEY = "boardly.token";
@@ -399,12 +400,7 @@ function LooksPanel({ design, slide, onPeek, onPick }: { design: Design; slide: 
   const [at, setAt] = useState(start);
   const [inside, setInside] = useState(false); // the remote is on a card (not on the tabs or the buttons)
   const [drawn, setDrawn] = useState(() => new Set([start - 1, start, start + 1, start + 2]));
-  const track = useRef<HTMLDivElement>(null);
-  const center = (i: number, smooth = true) => requestAnimationFrame(() => {
-    const t = track.current, el = t?.children[i] as HTMLElement | undefined;
-    if (t && el) t.scrollTo({ left: el.offsetLeft + el.offsetWidth / 2 - t.clientWidth / 2, behavior: smooth ? "smooth" : "auto" });
-  });
-  useEffect(() => { center(start, false); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  const { track, center } = useCenteredTrack(start);
   // pictures are drawn for the cards near the middle (and kept once drawn)
   useEffect(() => setDrawn((d) => (d.has(at - 1) && d.has(at + 1) && d.has(at + 2) ? d : new Set([...d, at - 1, at, at + 1, at + 2]))), [at]);
   // try the look on the preview after the remote rests on it for a moment

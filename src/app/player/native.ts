@@ -15,6 +15,9 @@ export type NativeStore = {
   // app 0.5+
   listen?(): void;                // Android's speech recogniser; the words → window.boardlySpeech({text} | {error})
   canListen?(): boolean;          // whether this device has one (Google TV does; Fire TV may not)
+  // app 0.6+
+  installUpdateQuietly?(url: string): void; // the overnight update: nothing on screen, and no Install screen left waiting;
+                                            // progress → window.boardlyQuietUpdate({state, message})
   /** the TV simulator's stand-in: its storage is the only storage (no localStorage shared with other tabs) */
   isolated?: boolean;
 };
@@ -63,7 +66,11 @@ export const ls = {
 };
 
 /** What the TV app (0.4+) says about itself and the device. */
-export interface AppInfo { versionCode: number; versionName: string; model: string; manufacturer: string; android: string; needsPowerCut: boolean }
+export interface AppInfo {
+  versionCode: number; versionName: string; model: string; manufacturer: string; android: string; needsPowerCut: boolean;
+  /** 0.6+: Android lets the app install its own updates without anyone pressing OK (Android 12+, installing allowed) */
+  quietUpdates?: boolean;
+}
 export function appInfo(): AppInfo | null {
   try {
     const raw = native()?.appInfo?.();
@@ -73,5 +80,5 @@ export function appInfo(): AppInfo | null {
 /** Sent with each check-in, so the dashboard knows which TVs have an old app. */
 export function appHeader(): Record<string, string> {
   const a = appInfo();
-  return a ? { "x-boardly-app": `${a.versionCode} ${a.versionName}` } : {};
+  return a ? { "x-boardly-app": `${a.versionCode} ${a.versionName}${a.quietUpdates ? " quiet" : ""}` } : {};
 }

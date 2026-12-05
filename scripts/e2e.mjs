@@ -501,6 +501,16 @@ check("TV app downloads without signing in", apk.status === 200 && apk.headers.g
   await tvB.req("GET", "/api/device/config", null, { ...authTvB, "x-boardly-app": `${newest.versionCode} ${newest.versionName}` });
   const upd2 = await mgr.req("POST", `/api/screens/${home.data.screen.id}/update-app`);
   check("update from the website: a TV with the newest app is told so", upd2.status === 409 && /newest/.test(upd2.data?.error ?? "") && !(await tvB.req("GET", "/api/device/config", null, authTvB)).data.updateId, JSON.stringify(upd2.data));
+  // automatic updates: the franchise's quiet hours (a TV on the newest app is never told; managers can't change them)
+  check("TV updates: managers can't set the franchise's hours", (await mgr.req("PATCH", `/api/orgs/${org.id}/tv-updates`, { auto: true, from: 120, to: 240 })).status === 403);
+  check("TV updates: the owner sets them", (await owner.req("PATCH", `/api/orgs/${org.id}/tv-updates`, { auto: true, from: 0, to: 1439 })).status === 200);
+  check("TV updates: a store can have its own", (await owner.req("PATCH", `/api/locations/${locB.id}/tv-updates`, { from: 60, to: 180 })).status === 200
+    && (await owner.req("PATCH", `/api/locations/${locB.id}/tv-updates`, { from: null })).status === 200);
+  check("TV updates: a TV on the newest app isn't told to update", (await tvB.req("GET", "/api/device/config", null, { ...authTvB, "x-boardly-app": `${newest.versionCode} ${newest.versionName} quiet` })).data.autoUpdate === null);
+  check("TV updates: the TV reports how a quiet update went", (await tvB.req("POST", "/api/device/update-status", { state: "error", message: "no internet" }, authTvB)).status === 200);
+  const tvu = await fetch(BASE + `/admin/orgs/${org.id}/tv`, { headers: { cookie: owner.cookie } }).then((r) => r.text());
+  check("TV updates tab lists stores and TVs", tvu.includes("Automatic updates") && tvu.includes("Up to date") && tvu.includes(locB.name));
+  check("TV updates tab is closed to managers", (await page(mgr, `/admin/orgs/${org.id}/tv`)).status === 404);
   const html = await fetch(BASE + "/admin/analytics", { headers: { cookie: admin.cookie } }).then((r) => r.text());
   check("analytics shows stores, TVs and app versions", html.includes("Needs attention") && html.includes(`Boardly ${newest.versionName}`) && html.includes("TV outages"));
   check("analytics is closed to owners and managers", (await page(owner, "/admin/analytics")).status === 404 && (await page(mgr, "/admin/analytics")).status === 404);

@@ -783,7 +783,7 @@ button.hist-toggle:hover { background: none; text-decoration: underline; }
 .th-net.off i { background: #f5a524; }
 .th-grid { display: grid; grid-template-columns: 1.35fr 1fr 1fr 1fr; grid-template-rows: 1fr 1fr; gap: 28px; flex: 1; min-height: 0; }
 .th-tile { all: unset; box-sizing: border-box; display: flex; flex-direction: column; justify-content: flex-end; gap: 8px; padding: 36px;
-  border-radius: 28px; background: #ffffff12; border: 3px solid transparent; cursor: pointer; transition: transform .12s, background .12s; }
+  border-radius: 28px; background: #ffffff12; border: 3px solid transparent; cursor: pointer; transition: transform .12s, background .12s; will-change: transform; }
 .th-tile svg { margin-bottom: auto; color: #ffffffcc; }
 .th-tile-label { font-size: 36px; font-weight: 700; }
 .th-tile-sub { font-size: 23px; color: #ffffff99; }
@@ -1040,14 +1040,19 @@ button.hist-toggle:hover { background: none; text-decoration: underline; }
 /* TV Home: Choose the menu, a carousel of cards with a picture of each menu's first slide: ← → move, OK picks */
 .th-panel.wide { max-width: none; }
 .th-panel.wide .th-lead { margin-bottom: 4px; }
-.th-carousel { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; justify-content: center; margin: 0 -96px; }
-.th-track { display: flex; gap: 44px; align-items: center; overflow: hidden; padding: 30px calc(50% - 340px) 34px; }
+/* the track slides with a transform (see carousel.ts) and the cards scale and fade on their own layers: the
+   onn's small graphics chip moves them without redrawing; no blurred shadows, which it has to redraw every frame */
+.th-carousel { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; justify-content: center; margin: 0 -96px; overflow: hidden; overflow: clip; }
+.th-track, .ed-track { position: relative; will-change: transform; transition: transform .26s cubic-bezier(.25, .8, .3, 1); }
+.th-track { display: flex; gap: 44px; align-items: center; padding: 30px calc(50% - 340px) 34px; }
 .th-card { all: unset; box-sizing: border-box; flex: none; width: 680px; display: flex; flex-direction: column; cursor: pointer; border-radius: 28px;
-  background: #1f1f22; border: 4px solid #ffffff14; overflow: hidden; opacity: .45; transform: scale(.88);
-  transition: transform .25s ease, opacity .25s ease, border-color .15s, box-shadow .2s; }
+  background: #1f1f22; border: 4px solid #ffffff14; overflow: hidden; opacity: .45; transform: scale(.88); will-change: transform, opacity;
+  transition: transform .22s ease, opacity .22s ease, border-color .15s; }
+/* menu pictures on the cards hold still: a shine sweeping across every card is drawn afresh each frame */
+.th-card-pic *, .ed-lcard-pic * { animation: none !important; }
 .th-card:hover { background: #26262a; }
 .th-card.at { opacity: 1; transform: scale(1); }
-.th-card:focus { outline: none; border-color: #5ab0ff; box-shadow: 0 0 0 8px #5ab0ff40, 0 30px 60px #000a; }
+.th-card:focus { outline: none; border-color: #5ab0ff; box-shadow: 0 0 0 8px #5ab0ff40; }
 .th-card.on:not(:focus) { border-color: #3ecf8e; }
 .th-card-pic { position: relative; display: block; width: 640px; height: 360px; margin: 16px 16px 0; border-radius: 16px; overflow: hidden; background: #ffffff10; }
 .th-card-pic > div:first-child { pointer-events: none; }
@@ -1093,15 +1098,15 @@ tr:nth-last-child(-n+2) .t-thumb-big { top: auto; bottom: calc(100% + 8px); }
 
 /* TV Editor: Suggested Looks as a carousel of cards (like Home's Choose the menu) */
 .ed-looks { gap: 0; padding: 0; }
-.ed-car { position: relative; margin: 0 -8px; }
-.ed-track { display: flex; gap: 26px; align-items: center; overflow: hidden; padding: 18px calc(50% - 260px) 22px; }
+.ed-car { position: relative; margin: 0 -8px; overflow: hidden; overflow: clip; }
+.ed-track { display: flex; gap: 26px; align-items: center; padding: 18px calc(50% - 260px) 22px; }
 .ed-lcard { all: unset; box-sizing: border-box; flex: none; width: 520px; display: flex; flex-direction: column; cursor: pointer; border-radius: 24px;
-  background: #1f1f22; border: 4px solid #ffffff14; overflow: hidden; opacity: .45; transform: scale(.9);
-  transition: transform .2s ease, opacity .2s ease, border-color .15s, box-shadow .2s; }
+  background: #1f1f22; border: 4px solid #ffffff14; overflow: hidden; opacity: .45; transform: scale(.9); will-change: transform, opacity;
+  transition: transform .2s ease, opacity .2s ease, border-color .15s; }
 .ed-lcard:hover { background: #26262a; }
 .ed-lcard.at { opacity: 1; transform: scale(1); }
 .ed-lcard.on:not(:focus) { border-color: #3ecf8e; }
-.ed-lcard:focus { outline: none; border-color: #5ab0ff; box-shadow: 0 0 0 7px #5ab0ff40, 0 24px 50px #000a; }
+.ed-lcard:focus { outline: none; border-color: #5ab0ff; box-shadow: 0 0 0 7px #5ab0ff40; }
 .ed-lcard-pic { position: relative; display: block; width: 488px; height: 274.5px; margin: 12px 12px 0; border-radius: 14px; overflow: hidden; background: #ffffff10; line-height: normal; }
 .ed-lcard-tag { position: absolute; left: 12px; top: 12px; padding: 5px 14px; border-radius: 999px; background: #000000b3; color: #fff; font-size: 18px; font-weight: 600; }
 .ed-lcard-on { position: absolute; left: 12px; bottom: 12px; padding: 5px 14px; border-radius: 999px; background: #3ecf8e; color: #04140c; font-size: 18px; font-weight: 700; }
@@ -1180,3 +1185,20 @@ tr:nth-last-child(-n+2) .t-thumb-big { top: auto; bottom: calc(100% + 8px); }
 .ai-model { display: flex; align-items: center; gap: 10px; margin: -4px 0 10px; }
 .ai-model select { flex: 1; min-width: 0; height: 32px; padding: 4px 8px; font-size: 12.5px; }
 .ai-keys td { vertical-align: middle; }
+
+/* franchise TV updates tab (/admin/orgs/[id]/tv) */
+.tvu-set { max-width: 640px; }
+.tvu-seg { max-width: 460px; margin-bottom: 14px; }
+.tvu-seg button { height: 32px; line-height: 32px; }
+.tvu-hours { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 14px; }
+.tvu-hours .fld-hint { grid-column: 1 / -1; margin-top: 0; }
+.tvu-note { margin-top: 6px; line-height: 1.5; max-width: 760px; }
+.tvu-store { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.tvu-store select { height: 32px; font-size: 13px; padding: 0 28px 0 10px; border: 1px solid var(--line-2); border-radius: 6px; background-color: var(--surface); }
+.tvu-store .tvu-mode { min-width: 230px; }
+.tvu-err { color: var(--bad); font-size: 12.5px; }
+.tvu-sent { color: var(--ok); font-size: 12.5px; font-weight: 500; }
+.tvu-now { color: var(--ok); font-size: 12px; font-weight: 600; }
+.tvu-why { max-width: 360px; margin-top: 3px; }
+.tvu-tvs td { vertical-align: top; }
+td.nowrap, .nowrap { white-space: nowrap; }

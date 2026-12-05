@@ -1,4 +1,5 @@
 import { q, q1 } from "./db";
+import { hoursText } from "./tv-updates";
 import { getLocationFor, getMenuFor, HttpError, type User } from "./auth";
 import { assertMenuAssignable } from "./locations";
 import { extractPrices } from "./prices";
@@ -18,7 +19,7 @@ export type Action =
   | "prices.edit"
   | "store.create" | "store.edit" | "store.delete" | "store.code"
   | "screen.add" | "screen.edit" | "screen.delete" | "screen.swap" | "screen.disconnect"
-  | "franchise.create" | "franchise.rename"
+  | "franchise.create" | "franchise.rename" | "franchise.updates"
   | "team.add" | "team.edit" | "team.remove" | "team.password"
   | "ai.key" | "ai.remove";
 
@@ -165,6 +166,10 @@ export function describe(action: Action | string, before: any, after: any): Chan
     }
     case "franchise.rename":
       return [{ label: "Name", from: before?.name, to: after?.name }];
+    case "franchise.updates": {
+      const t = (x: any) => !x ? "" : x.auto === false ? "Off" : x.from == null ? "The franchise's hours" : hoursText(x.from, x.to);
+      return [{ label: "TV app updates", from: t(before), to: t(after) }];
+    }
     default:
       return [];
   }

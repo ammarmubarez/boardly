@@ -71,6 +71,7 @@ export default function Player() {
   // the Home screen (Back, OK or Menu on the remote): store, menus, settings, update
   const [home, setHome] = useState(false);
   const [autoUpdate, setAutoUpdate] = useState(0); // set when the website asks this TV to update its app
+  const quietUpdating = useRef(false); // an overnight update is under way
   const homeBack = useRef<() => boolean>(() => false);
 
   const poll = useCallback(async () => {
@@ -118,6 +119,23 @@ export default function Player() {
       if (data.updateId && data.updateId !== ls.get(UPDATE_KEY)) {
         ls.set(UPDATE_KEY, data.updateId);
         if (native()?.installUpdate) { setAutoUpdate(Number(data.updateId)); setHome(true); }
+      }
+      // the store's quiet hours and a newer app (0.6+, Android 12+): it installs itself, nothing shows on the TV
+      // and it restarts on its menu; if Android wants an OK after all, nothing waits on screen till morning
+      if (data.autoUpdate && !quietUpdating.current && native()?.installUpdateQuietly) {
+        quietUpdating.current = true;
+        const w = window as unknown as { boardlyQuietUpdate?: (s: unknown) => void };
+        w.boardlyQuietUpdate = (raw) => {
+          const st = (typeof raw === "string" ? JSON.parse(raw) : raw) as { state: string; message?: string };
+          if (st.state !== "error" && st.state !== "needs-ok" && st.state !== "permission") return;
+          quietUpdating.current = false;
+          fetch("/api/device/update-status", {
+            method: "POST", headers: { "content-type": "application/json", authorization: `Bearer ${ls.get(TOKEN_KEY)}` },
+            body: JSON.stringify({ state: st.state, message: st.message ?? "" }),
+          }).catch(() => {});
+        };
+        native()!.installUpdateQuietly!(`${location.origin}/tv`);
+        setTimeout(() => { quietUpdating.current = false; }, 15 * 60_000); // no word back: Boardly may tell it again later
       }
       setState((prev) => {
         // keep the same object identity when nothing changed so the slideshow doesn't restart
@@ -180,7 +198,7 @@ export default function Player() {
   const hasMenu = config.design && config.design.slides.length > 0;
   return (
     <>
-      {hasMenu ? <Slideshow key={clockEpoch} design={config.design!} /> : (
+      {hasMenu ? <Slideshow key={clockEpoch} design={config.design!} paused={home} /> : (
         <TvStage>
           <div className="kicker">{config.locationName.toUpperCase()}</div>
           <p className="lead">“{config.screenName}” is connected.<br />Choose a menu for it in the Boardly dashboard.</p>

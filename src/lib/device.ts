@@ -33,8 +33,11 @@ export async function recordGap(s: { id: string; location_id: string; last_seen_
   await add("no_connection", since, now);
 }
 
-/** "4 0.4.0" from the TV app (X-Boardly-App); older apps send nothing. */
-export function appVersionOf(req: Request): { code: number; name: string } | null {
-  const m = /^(\d+) ([\w.-]{1,20})$/.exec(req.headers.get("x-boardly-app") || "");
-  return m ? { code: Number(m[1]), name: m[2] } : null;
+/**
+ * "4 0.4.0" from the TV app (X-Boardly-App); older apps send nothing. App 0.6+ adds " quiet" when this TV lets it
+ * install its own updates without anyone pressing OK (Android 12+, installing allowed for Boardly).
+ */
+export function appVersionOf(req: Request): { code: number; name: string; silent: boolean } | null {
+  const m = /^(\d+) ([\w.-]{1,20})( quiet)?$/.exec(req.headers.get("x-boardly-app") || "");
+  return m ? { code: Number(m[1]), name: m[2], silent: !!m[3] } : null;
 }

@@ -7,6 +7,7 @@ import { moveTo } from "@/lib/cloud";
 import { PLAYER_VERSION } from "@/lib/player-version";
 import { appVersionOf, recordGap } from "@/lib/device";
 import { latestTvApp } from "@/lib/tv-app";
+import { shouldAutoUpdate } from "@/lib/tv-updates";
 
 /**
  * The TV polls this every ~10s. It doubles as the heartbeat (updates last_seen_at).
@@ -18,13 +19,15 @@ export const GET = route(async (req) => {
   if (!token) throw new HttpError(401, "Missing device token");
 
   const row = await q1<any>(
-    `select s.id as screen_id, s.name as screen_name, s.last_seen_at, s.app_code,
+    `select s.id as screen_id, s.name as screen_name, s.last_seen_at, s.app_code, s.app_silent, s.auto_update_at, s.auto_update_code, s.auto_update_note,
+            l.timezone, coalesce(l.tv_update_from, o.tv_update_from) as update_from, coalesce(l.tv_update_to, o.tv_update_to) as update_to, o.tv_auto_update,
             coalesce(s.device_info->>'ua', '') like '%BoardlySim%' as simulated, l.name as location_name, l.id as location_id,
             m.id as menu_id, m.version, m.design,
             case when s.identify_until > now() then (extract(epoch from s.identify_until) * 1000)::bigint::text end as identify_id,
             case when s.update_requested_at > now() - interval '10 minutes' then (extract(epoch from s.update_requested_at) * 1000)::bigint::text end as update_id
        from screens s
        join locations l on l.id = s.location_id
+       join organizations o on o.id = l.org_id
        left join menus m on m.id = coalesce(s.menu_id, l.default_menu_id)
       where s.token_hash = $1`,
     [sha256(token)],
@@ -37,10 +40,22 @@ export const GET = route(async (req) => {
   if (!row.simulated) await recordGap({ id: row.screen_id, location_id: row.location_id, last_seen_at: row.last_seen_at }, Number(sp.get("offlineSince")) || null)
     .catch((e) => console.error("[outage]", e));
   const app = appVersionOf(req);
-  if (app && app.code !== row.app_code) {
-    await q("update screens set last_seen_at = now(), app_code = $2, app_version = $3 where id = $1", [row.screen_id, app.code, app.name]);
+  if (app && (app.code !== row.app_code || app.silent !== row.app_silent)) {
+    await q("update screens set last_seen_at = now(), app_code = $2, app_version = $3, app_silent = $4 where id = $1", [row.screen_id, app.code, app.name, app.silent]);
   } else {
     await q("update screens set last_seen_at = now() where id = $1", [row.screen_id]);
+  }
+
+  // the store's quiet hours and a newer TV app: tell this TV to update itself, quietly (see tv-updates.ts)
+  const latest = latestTvApp();
+  let autoUpdate: number | null = null;
+  if (app && latest && shouldAutoUpdate({
+    on: row.tv_auto_update, latest: latest.versionCode, timeZone: row.timezone, from: row.update_from, to: row.update_to, now: new Date(),
+    screen: { app_code: app.code, app_silent: app.silent, auto_update_at: row.auto_update_at, auto_update_code: row.auto_update_code, auto_update_note: row.auto_update_note },
+  })) {
+    autoUpdate = latest.versionCode;
+    await q("update screens set auto_update_at = now(), auto_update_code = $2, auto_update_note = case when auto_update_code = $2 then auto_update_note end where id = $1",
+      [row.screen_id, latest.versionCode]);
   }
 
   // this store's own prices for a franchise-wide menu; they are part of the etag so a price change reaches the TV
@@ -49,7 +64,7 @@ export const GET = route(async (req) => {
     : [];
   const priceTag = overrides.length ? ":" + sha256(JSON.stringify(overrides)).slice(0, 12) : "";
   const etag = row.menu_id ? `${row.menu_id}:${row.version}${priceTag}` : "none";
-  const base = { screenName: row.screen_name, locationName: row.location_name, etag, identifyId: row.identify_id ?? null, updateId: row.update_id && behind(app?.code ?? row.app_code) ? row.update_id : null, moveTo: moveTo(req),
+  const base = { screenName: row.screen_name, locationName: row.location_name, etag, identifyId: row.identify_id ?? null, updateId: row.update_id && behind(app?.code ?? row.app_code) ? row.update_id : null, autoUpdate, moveTo: moveTo(req),
     // the TV keeps its shines on this clock, and reloads when its player page is older than this server
     now: Date.now(), player: PLAYER_VERSION };
   if (sp.get("etag") === etag) return json({ ...base, unchanged: true });

@@ -10,6 +10,8 @@
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
     <!-- "Update the app" on the Home screen: the app installs its own newer version (Android asks to confirm). -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <!-- 0.6: overnight updates install without anyone pressing OK (Android 12+, when the app updates itself) -->
+    <uses-permission android:name="android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION" />
 
     <!-- the Editor's "Speak": find Android's speech recogniser (package visibility, Android 11+) -->
     <queries>

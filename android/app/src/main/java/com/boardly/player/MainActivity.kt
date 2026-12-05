@@ -237,6 +237,7 @@ class MainActivity : Activity() {
                 override fun powerCutSetting() { handler.post { openAutoStartSetting() } }
                 override fun needsPowerCut() = needsAutoStartPermission()
                 override fun installUpdate(url: String) { handler.post { updater.start(url) } }
+                override fun installUpdateQuietly(url: String) { handler.post { updater.start(url, quiet = true) } }
                 override fun listen() { handler.post { listenForSpeech() } }
                 override fun canListen() = speechAvailable()
             }), "BoardlyNative")
@@ -423,7 +424,8 @@ class MainActivity : Activity() {
 
     private fun updateStatus(state: String, message: String, pct: Int?) {
         val json = JSONObject().put("state", state).put("message", message).apply { if (pct != null) put("pct", pct) }.toString()
-        handler.post { web?.evaluateJavascript("window.boardlyUpdateStatus && window.boardlyUpdateStatus($json)", null) }
+        val fn = if (updater.quiet) "boardlyQuietUpdate" else "boardlyUpdateStatus"
+        handler.post { web?.evaluateJavascript("window.$fn && window.$fn($json)", null) }
     }
 
     /** The Boardly this TV used has moved (e.g. from a laptop to the online Boardly): remember and load the new one. */
@@ -441,13 +443,14 @@ class MainActivity : Activity() {
      * outlives the server's address changing, moving to another server, and from 0.4 the Home screen's device details,
      * settings and updater.
      */
-    class Store(context: Context, private val host: Host) {
+    class Store(private val context: Context, private val host: Host) {
         interface Host {
             fun moveTo(url: String)
             fun changeServer()
             fun powerCutSetting()
             fun needsPowerCut(): Boolean
             fun installUpdate(url: String)
+            fun installUpdateQuietly(url: String)
             fun listen()
             fun canListen(): Boolean
         }
@@ -463,10 +466,13 @@ class MainActivity : Activity() {
             .put("manufacturer", Build.MANUFACTURER)
             .put("android", Build.VERSION.RELEASE)
             .put("needsPowerCut", host.needsPowerCut())
+            .put("quietUpdates", Updater.canUpdateQuietly(context))
             .toString()
         @JavascriptInterface fun changeServer() = host.changeServer()
         @JavascriptInterface fun powerCutSetting() = host.powerCutSetting()
         @JavascriptInterface fun installUpdate(url: String) = host.installUpdate(url)
+        // 0.6: the overnight update, during the store's quiet hours (nothing on screen, never waits for an OK)
+        @JavascriptInterface fun installUpdateQuietly(url: String) = host.installUpdateQuietly(url)
         // 0.5: speech for the Editor's AI assistant
         @JavascriptInterface fun listen() = host.listen()
         @JavascriptInterface fun canListen(): Boolean = host.canListen()

@@ -1,9 +1,10 @@
 "use client";
-import { useCallback, useEffect, useRef, useState, type MutableRefObject, type ReactNode } from "react";
+import { memo, useCallback, useEffect, useRef, useState, type MutableRefObject, type ReactNode } from "react";
 import { PLAYER_VERSION } from "@/lib/player-version";
 import { PrivacyText } from "@/components/PrivacyText";
 import { appInfo, ls, native } from "./native";
 import { TvStage } from "./TvStage";
+import { useCenteredTrack } from "./carousel";
 import { Editor } from "./Editor";
 import type { Config } from "./Player";
 import { SlideView } from "@/components/SlideView";
@@ -83,7 +84,7 @@ export function Home({ config, offline, lastOk, backRef, autoUpdate = 0, onClose
       const row = t?.closest<HTMLElement>("[data-row]");
       if (row && t && (dir === "left" || dir === "right")) {
         const cards = [...row.querySelectorAll<HTMLElement>("[data-nav]:not(:disabled)")];
-        cards[cards.indexOf(t) + (dir === "right" ? 1 : -1)]?.focus();
+        cards[cards.indexOf(t) + (dir === "right" ? 1 : -1)]?.focus({ preventScroll: true });
         return;
       }
       const scroller = root.current.querySelector<HTMLElement>("[data-scroll]");
@@ -230,15 +231,10 @@ function Carousel({ cards, chosen, busy, onChoose }: {
   cards: { id: string | null; name: string; sub: string; sub2: string; preview?: Slide | null }[];
   chosen: string | null; busy: string | null; onChoose: (id: string | null) => void;
 }) {
-  const track = useRef<HTMLDivElement>(null);
   const start = Math.max(0, cards.findIndex((c) => c.id === chosen));
   const [at, setAt] = useState(start);
-  // keep the card with focus in the middle (after the focus change, so nothing else scrolls it back)
-  const center = (i: number, smooth = true) => requestAnimationFrame(() => {
-    const t = track.current, el = t?.children[i] as HTMLElement | undefined;
-    if (t && el) t.scrollTo({ left: el.offsetLeft + el.offsetWidth / 2 - t.clientWidth / 2, behavior: smooth ? "smooth" : "auto" });
-  });
-  useEffect(() => { center(start, false); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  // keep the card with focus in the middle
+  const { track, center } = useCenteredTrack(start);
   return (
     <div className="th-carousel">
       <div className="th-track" ref={track} data-row>
@@ -248,7 +244,7 @@ function Carousel({ cards, chosen, busy, onChoose }: {
             <button key={key} className={`th-card${on ? " on" : ""}${i === at ? " at" : ""}`} data-nav data-first={i === start ? "" : undefined}
               disabled={busy !== null} onFocus={() => { setAt(i); center(i); }} onClick={() => onChoose(c.id)}>
               <span className="th-card-pic">
-                {c.preview ? <SlideView slide={c.preview} scale={CARD_W / CANVAS_W} playVideo={false} /> : <span className="th-card-empty">No slides yet</span>}
+                {c.preview ? <CardPic slide={c.preview} /> : <span className="th-card-empty">No slides yet</span>}
                 {(on || busy === key) && <span className="th-card-badge">{busy === key ? "Switching…" : "Showing now"}</span>}
               </span>
               <span className="th-card-body">
@@ -269,6 +265,11 @@ function Carousel({ cards, chosen, busy, onChoose }: {
     </div>
   );
 }
+
+/** A card's picture, drawn once: moving the remote re-renders the carousel, not every menu in it. */
+const CardPic = memo(function CardPic({ slide }: { slide: Slide }) {
+  return <SlideView slide={slide} scale={CARD_W / CANVAS_W} playVideo={false} />;
+});
 
 function StorePanel({ data, config, loadError }: { data: HomeData | null; config: Config; loadError: string }) {
   const s = data?.store;

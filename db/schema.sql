@@ -258,6 +258,19 @@ alter table screens add column if not exists editor_until timestamptz;  -- the T
 alter table locations add column if not exists tv_pin_hash text;          -- the store's PIN for the Editor on its TVs
 alter table locations add column if not exists tv_editor_open boolean not null default false;  -- the Editor on its TVs needs no PIN
 
+-- Automatic TV app updates: TVs whose app can install its own updates without anyone pressing OK (app 0.6+ on
+-- Android 12+) get the newest app during the store's quiet hours, in the store's own time zone. The franchise sets
+-- the hours (minutes after midnight; to < from wraps past midnight); a store can have its own.
+alter table organizations add column if not exists tv_auto_update boolean not null default true;
+alter table organizations add column if not exists tv_update_from smallint not null default 180;  -- 3:00 AM
+alter table organizations add column if not exists tv_update_to smallint not null default 300;    -- 5:00 AM
+alter table locations add column if not exists tv_update_from smallint;   -- null: the franchise's hours
+alter table locations add column if not exists tv_update_to smallint;
+alter table screens add column if not exists app_silent boolean not null default false;  -- its app says it can update without an OK
+alter table screens add column if not exists auto_update_at timestamptz;   -- when it was last told to update itself
+alter table screens add column if not exists auto_update_code integer;     -- to which app version
+alter table screens add column if not exists auto_update_note text;        -- what went wrong last time, if anything ("needs-ok: …")
+
 -- When a TV was off the network, seen when it checks in again after a gap. 'no_connection': the TV was on but couldn't
 -- reach Boardly (store internet down, Boardly down) — it showed its saved menu meanwhile. 'off': it didn't check in at
 -- all (switched off, unplugged, app closed). Shown on the Analytics page, never on the TV.
@@ -289,7 +302,7 @@ declare t text;
 begin
   foreach t in array array['organizations','locations','menus','screens','users','sessions','assets','price_overrides',
                            'ai_settings','store_ai_settings','ai_usage','pairing_requests','asset_blobs',
-                           'helpers','helper_jobs','activity','screen_outages','ai_prices'] loop
+                           'helpers','helper_jobs','activity','screen_outages','ai_prices','ai_keys'] loop
     execute format('alter table %I enable row level security', t);
   end loop;
   if exists (select 1 from pg_roles where rolname = 'anon') then

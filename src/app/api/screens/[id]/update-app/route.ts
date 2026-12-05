@@ -19,7 +19,7 @@ export const POST = route<{ params: Promise<{ id: string }> }>(async (req, { par
     throw new HttpError(409, `This TV has the older Boardly app (0.3), which can't update itself. Install the new app on it once: open Downloader on the TV and type ${hostOf(req)}/tv. After that, updates work from here.`);
   }
   if (latest && s.app_code >= latest.versionCode) throw new HttpError(409, `This TV already has the newest app (Boardly ${s.app_version}).`);
-  await q("update screens set update_requested_at = now() where id = $1", [s.id]);
+  await q("update screens set update_requested_at = now(), auto_update_note = null where id = $1", [s.id]);
   return json({ ok: true, latest });
 });
 

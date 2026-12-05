@@ -241,6 +241,19 @@ app itself (`android/`) do. After building a new app, copy the APK to `android/d
 `android/dist/version.json` (`versionCode`, `versionName`) so TVs see it. The app sends its version with each check-in
 (`x-boardly-app` header), and Analytics shows which TVs run which version.
 
+**Automatic updates overnight (app 0.6+).** Franchise page → **TV updates**: the owner turns automatic updates on and
+picks quiet hours (default 3:00–5:00 AM, in each store's own time zone; a store that closes at a different time can
+have its own). When `android/dist/version.json` is newer than a TV's app and the TV checks in during those hours,
+Boardly tells it to update quietly (`autoUpdate` in `/api/device/config`, `src/lib/tv-updates.ts`): the app
+downloads and installs itself with nothing on screen and restarts on its menu. At most one try every 30 minutes;
+a failure is reported to `/api/device/update-status` and shown on the tab.
+Android only installs without someone pressing OK on **Android 12+**, when the app updates itself, declares
+`UPDATE_PACKAGES_WITHOUT_USER_ACTION` and is allowed to install apps; app 0.6 reports this (`x-boardly-app: 6 0.6.0 quiet`).
+So: getting 0.6 onto a TV with an older app needs one OK (*Update now* on the tab, or *Update the TV app*), and Fire
+TV / Android 9–11 ask for an OK every time; those TVs are never updated at night, so no Install screen is left over a
+menu board. If Android asks for an OK during a quiet update anyway, the app calls it off and the tab says *Needs one OK*.
+TVs must be switched on during the hours.
+
 **Boardly Helper: set up TVs from the dashboard (best for several TVs).** A website can't reach the TVs on a
 store's Wi-Fi, so a small Windows program does it: *Boardly Helper* (`helper/boardly-helper.cjs`, built into
 `Boardly Helper.exe` by `helper/build.mjs` after `next build`, downloadable at `/helper`).
@@ -566,7 +579,8 @@ best on a logo with a transparent background.
 
 ## Known gaps / next steps
 
-- **Android app not yet run on a real TV** (above), including the Home button, one-click update and 0.5's *Speak*.
+- **Android app not yet run on a real TV** (above), including the Home button, one-click update, 0.5's *Speak* and 0.6's
+  quiet overnight updates.
 - The privacy policy (`src/components/PrivacyText.tsx`) is a plain-language draft; have it reviewed before signing more franchises.
 - Rate limits (login, code entry) are in-memory; use a shared store if you run more than one instance.
 - Uploads are kept in the database (`asset_blobs`), which is fine for menus (Supabase's free plan holds 500 MB in all); move them to S3/R2 if franchises upload lots of video.
