@@ -177,14 +177,17 @@ export const tableHeight = (el: Parameters<typeof tableMetrics>[0]) => tableMetr
 /**
  * Moving backdrop behind a slide's elements. "sparkles" is a slow field of twinkling dust drifting in waves
  * (after thobewear.com); the seasonal ones fall or float across the board: "snow" (winter), "leaves" (fall),
- * "petals" (spring), "sun" (summer: warm motes of light rising). `color` is the main colour, `highlight` a second
+ * "petals" (spring), "sun" (summer: warm motes of light rising), "lanterns" (Ramadan: lanterns hanging along the top,
+ * swaying and glowing, with twinkling stars; `color` is the glow, `highlight` the metal) and "crescent" (Ramadan and Eid:
+ * a crescent moon in a sky of twinkling stars; `color` the stars, `highlight` the moon). `color` is the main colour, `highlight` a second
  * one, `strength` 0-1 how visible.
  */
-export const EFFECTS = ["sparkles", "snow", "leaves", "petals", "sun"] as const;
+export const EFFECTS = ["sparkles", "snow", "leaves", "petals", "sun", "lanterns", "crescent"] as const;
 export type EffectType = (typeof EFFECTS)[number];
 export const EFFECT_NAMES: Record<EffectType, string> = {
   sparkles: "Sparkles — drifting, twinkling dust", snow: "Snow — gently falling flakes", leaves: "Leaves — autumn leaves tumbling down",
   petals: "Petals — spring blossom drifting by", sun: "Summer light — warm glints rising",
+  lanterns: "Lanterns — Ramadan lanterns glowing under the stars", crescent: "Crescent moon — a starry night sky, for Ramadan and Eid",
 };
 export interface SlideEffect { type: EffectType; color: string; highlight?: string; strength?: number }
 export interface Slide {

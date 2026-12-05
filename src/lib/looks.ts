@@ -67,16 +67,22 @@ export const LOOKS: Look[] = [
     background: "linear-gradient(160deg, #3a1340 0%, #1a0820 100%)", effect: { type: "sparkles", color: "#b04a9a", highlight: "#ffd6f2", strength: 0.6 },
     title: "#ff9fd8", titleBg: "", header: "#e6c9e0", text: "#fbeaf6", price: "#ffffff", rule: "#6d3a6a", shine: "#ff9fd8" },
 
-  // ---- occasions
-  { id: "ramadan-night", occasion: true, name: "Ramadan nights", note: "Deep midnight blue with gold titles and gold stardust, like a lantern-lit night",
-    background: "linear-gradient(170deg, #0f1d3d 0%, #070d1f 100%)", effect: { type: "sparkles", color: "#c9a24a", highlight: "#fff2c4", strength: 0.65 },
+  // ---- occasions: Ramadan and Eid
+  { id: "ramadan-night", occasion: true, name: "Ramadan nights", note: "Midnight blue, gold titles, glowing lanterns under the stars",
+    background: "linear-gradient(170deg, #0f1d3d 0%, #070d1f 100%)", effect: { type: "lanterns", color: "#f5b754", highlight: "#e8c66a", strength: 0.75 },
     title: "#f2d27a", titleBg: "", header: "#e6dcc0", text: "#f6f1e3", price: "#f2d27a", rule: "#5d5a4a", shine: "#f2d27a" },
-  { id: "ramadan-lantern", occasion: true, name: "Lantern glow", note: "Plum dusk with warm amber titles, like the glow of a fanoos",
-    background: "linear-gradient(165deg, #3b1840 0%, #1a0b22 100%)", effect: { type: "sparkles", color: "#e09a3a", highlight: "#ffe7b8", strength: 0.6 },
+  { id: "ramadan-lantern", occasion: true, name: "Lantern glow", note: "Plum dusk with warm amber lanterns, like a street lit for iftar",
+    background: "linear-gradient(165deg, #3b1840 0%, #1a0b22 100%)", effect: { type: "lanterns", color: "#ff9d3c", highlight: "#f0c27a", strength: 0.7 },
     title: "#f5b754", titleBg: "", header: "#ecd6c8", text: "#fbefe4", price: "#f5b754", rule: "#6e4560", shine: "#f5b754" },
-  { id: "eid-green-gold", occasion: true, name: "Eid green & gold", note: "Emerald with gold badges on the titles, for Eid",
-    background: "linear-gradient(165deg, #0f4a3a 0%, #062a20 100%)", effect: { type: "sparkles", color: "#d4af37", highlight: "#fff4cc", strength: 0.6 },
+  { id: "ramadan-teal", occasion: true, name: "Ramadan Kareem", note: "Deep teal with gold sign badges and a crescent moon",
+    background: "linear-gradient(165deg, #0b3b3f 0%, #05211f 100%)", effect: { type: "crescent", color: "#f2e3b0", highlight: "#f2d27a", strength: 0.7 },
+    title: "#0b2b2e", titleBg: "#e2bf5f", header: "#d9e6e1", text: "#f4f1e6", price: "#f2d27a", rule: "#3f6b66", shine: "#f2d27a" },
+  { id: "eid-green-gold", occasion: true, name: "Eid green & gold", note: "Emerald with gold badges on the titles and a crescent moon",
+    background: "linear-gradient(165deg, #0f4a3a 0%, #062a20 100%)", effect: { type: "crescent", color: "#fff4cc", highlight: "#f2d27a", strength: 0.65 },
     title: "#1a1307", titleBg: "#d4af37", header: "#e8e1c8", text: "#f6f1e3", price: "#f2d27a", rule: "#4f7a64", shine: "#f2d27a" },
+  { id: "eid-ivory", occasion: true, name: "Eid morning", note: "Bright ivory with emerald titles and gold prices, for the Eid morning rush",
+    background: "linear-gradient(170deg, #fbf6ea 0%, #efe2c4 100%)", effect: { type: "crescent", color: "#c9a24a", highlight: "#c9a24a", strength: 0.6 },
+    title: "#0f5a43", titleBg: "", header: "#6b5a3a", text: "#2d2618", price: "#9a7420", rule: "#d8c79a", shine: "#ffffff", panel: "#f5ecd6" },
 
   // ---- seasonal: each with a moving backdrop for its season
   { id: "winter-frost", season: "winter", name: "Winter frost", note: "Icy midnight blue with snow falling",

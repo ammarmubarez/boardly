@@ -213,7 +213,9 @@ uses Back for its own server dialog, so install 0.4 once on older TVs (below).
   Google TV / onn); where there is none (some Fire TVs), the on-screen keyboard's mic dictates into the box. It uses
   the store's own AI key, like the website's assistant, and its answer is only a preview.
 - **Suggested Looks:** colour schemes and seasonal looks, this season's first (by month: December starts winter),
-  then Ramadan & Eid looks (Ramadan nights, Lantern glow, Eid green & gold).
+  then Ramadan & Eid looks: Ramadan nights and Lantern glow (glowing lanterns swaying along the top under twinkling
+  stars, backdrop `lanterns`), Ramadan Kareem, Eid green & gold and Eid morning (a crescent moon in a starry sky,
+  backdrop `crescent`). Looks are built into Boardly, so every franchise and store, including new ones, has all of them.
   They're a carousel of cards (→ ← move, like Home's Choose the menu); resting on a card tries the look on the
   preview, OK puts it on the draft. The assistant on the TV answers with a quicker, lighter pass (low effort) than
   the website's. Seasonal looks bring a moving

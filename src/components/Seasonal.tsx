@@ -3,15 +3,17 @@ import { useEffect, useRef } from "react";
 import type { SlideEffect } from "@/lib/design";
 
 /**
- * The seasonal moving backdrops: snow falling (winter), leaves tumbling (fall), blossom petals drifting (spring) and
- * warm glints of light rising (summer). A few dozen shapes on a plain 2D canvas at 30 fps, light enough for a TV
+ * The seasonal moving backdrops: snow falling (winter), leaves tumbling (fall), blossom petals drifting (spring),
+ * warm glints of light rising (summer), and for Ramadan and Eid lanterns swaying under the stars, or a crescent moon. A few dozen shapes on a plain 2D canvas at 30 fps, light enough for a TV
  * stick, drawn behind everything on the slide. `strength` sets how many there are and how visible.
  */
 const W = 1280, H = 720;
-type Kind = "snow" | "leaves" | "petals" | "sun";
+type Kind = "snow" | "leaves" | "petals" | "sun" | "lanterns" | "crescent";
 interface P { x: number; y: number; r: number; vx: number; vy: number; a: number; va: number; phase: number; c: number }
 
-const COUNT: Record<Kind, number> = { snow: 110, leaves: 26, petals: 40, sun: 45 };
+const COUNT: Record<Kind, number> = { snow: 110, leaves: 26, petals: 40, sun: 45, lanterns: 70, crescent: 90 };
+/** lanterns hanging along the top of a "lanterns" backdrop (the rest of its parts are stars) */
+const LANTERNS = 7;
 
 function spawn(kind: Kind, anywhere: boolean): P {
   const rnd = Math.random;
@@ -21,7 +23,74 @@ function spawn(kind: Kind, anywhere: boolean): P {
   if (kind === "leaves") { p.vy = 0.7 + rnd() * 0.6; p.vx = (rnd() - 0.3) * 0.5; p.va = (rnd() - 0.5) * 0.06; }
   if (kind === "petals") { p.vy = 0.45 + rnd() * 0.4; p.vx = 0.35 + rnd() * 0.5; if (!anywhere) p.x = rnd() * W - W * 0.3; }
   if (kind === "sun") { p.vy = -(0.15 + rnd() * 0.3); p.vx = (rnd() - 0.5) * 0.15; if (!anywhere) p.y = H + 20; }
+  if (kind === "lanterns" || kind === "crescent") { p.r = 0.6 + rnd() * 1.6; p.y = rnd() * H * 0.92; }  // stars stay put and twinkle
   return p;
+}
+
+/** One Ramadan lantern (fanoos) hanging on its string from the top edge: dome, glowing glass body and finial. */
+function lantern(ctx: CanvasRenderingContext2D, p: P, e: SlideEffect, t: number, s: number) {
+  const glow = e.color, metal = e.highlight ?? "#f2d27a";
+  const size = p.r, len = p.y;
+  const flicker = 0.82 + 0.18 * Math.sin(t * 2.3 + p.phase) * Math.sin(t * 1.1 + p.phase * 2);
+  ctx.save();
+  ctx.translate(p.x, 0);
+  ctx.rotate(Math.sin(t * 0.7 + p.phase) * 0.05);  // a gentle sway from the top
+  ctx.strokeStyle = rgba(metal, 0.55 * s); ctx.lineWidth = 1.2;
+  ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(0, len); ctx.stroke();
+  ctx.translate(0, len);
+  const w = size, h = size * 1.5;
+  // soft light around it
+  const halo = ctx.createRadialGradient(0, h * 0.75, 0, 0, h * 0.75, w * 2.6);
+  halo.addColorStop(0, rgba(glow, 0.38 * s * flicker)); halo.addColorStop(1, rgba(glow, 0));
+  ctx.fillStyle = halo; ctx.beginPath(); ctx.arc(0, h * 0.75, w * 2.6, 0, Math.PI * 2); ctx.fill();
+  // ring, dome
+  ctx.strokeStyle = rgba(metal, 0.9 * s); ctx.lineWidth = 1.5;
+  ctx.beginPath(); ctx.arc(0, 3, 3, 0, Math.PI * 2); ctx.stroke();
+  ctx.fillStyle = rgba(metal, 0.92 * s);
+  ctx.beginPath(); ctx.moveTo(0, 6); ctx.lineTo(w * 0.55, h * 0.28); ctx.lineTo(-w * 0.55, h * 0.28); ctx.closePath(); ctx.fill();
+  ctx.fillRect(-w * 0.6, h * 0.28, w * 1.2, h * 0.07);
+  // glass body: wider in the middle, glowing from inside
+  const body = ctx.createLinearGradient(0, h * 0.35, 0, h * 1.15);
+  body.addColorStop(0, rgba(glow, 0.7 * s * flicker)); body.addColorStop(0.5, rgba("#fff6d8", 0.85 * s * flicker)); body.addColorStop(1, rgba(glow, 0.7 * s * flicker));
+  ctx.fillStyle = body;
+  ctx.beginPath();
+  ctx.moveTo(-w * 0.5, h * 0.35); ctx.lineTo(w * 0.5, h * 0.35); ctx.lineTo(w * 0.62, h * 0.75);
+  ctx.lineTo(w * 0.45, h * 1.15); ctx.lineTo(-w * 0.45, h * 1.15); ctx.lineTo(-w * 0.62, h * 0.75); ctx.closePath(); ctx.fill();
+  // metal frame over the glass
+  ctx.strokeStyle = rgba(metal, 0.85 * s); ctx.lineWidth = 1.3; ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(0, h * 0.35); ctx.lineTo(0, h * 1.15); ctx.moveTo(-w * 0.62, h * 0.75); ctx.lineTo(w * 0.62, h * 0.75); ctx.stroke();
+  // base and finial
+  ctx.fillStyle = rgba(metal, 0.92 * s);
+  ctx.fillRect(-w * 0.5, h * 1.15, w, h * 0.07);
+  ctx.beginPath(); ctx.moveTo(-w * 0.28, h * 1.22); ctx.lineTo(w * 0.28, h * 1.22); ctx.lineTo(0, h * 1.42); ctx.closePath(); ctx.fill();
+  ctx.restore();
+}
+
+/** A star: a small point of light that slowly twinkles. */
+function star(ctx: CanvasRenderingContext2D, p: P, col: string, t: number, s: number) {
+  const tw = 0.3 + 0.7 * Math.pow(0.5 + 0.5 * Math.sin(t * (0.8 + p.c) + p.phase), 3);
+  ctx.fillStyle = rgba(col, 0.9 * s * tw);
+  ctx.beginPath(); ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2); ctx.fill();
+  if (p.r > 1.7) {  // the brighter ones get a little cross of light
+    ctx.strokeStyle = rgba(col, 0.45 * s * tw); ctx.lineWidth = 0.8;
+    ctx.beginPath(); ctx.moveTo(p.x - p.r * 3, p.y); ctx.lineTo(p.x + p.r * 3, p.y); ctx.moveTo(p.x, p.y - p.r * 3); ctx.lineTo(p.x, p.y + p.r * 3); ctx.stroke();
+  }
+}
+
+/** The crescent moon in the top-right corner, with a soft glow; the inner circle is cut out of the canvas. */
+function moon(ctx: CanvasRenderingContext2D, e: SlideEffect, s: number) {
+  const col = e.highlight ?? "#fff2c4", x = W * 0.9, y = H * 0.12, r = 32;
+  ctx.save();
+  const halo = ctx.createRadialGradient(x, y, r * 0.6, x, y, r * 2.4);
+  halo.addColorStop(0, rgba(col, 0.18 * s)); halo.addColorStop(1, rgba(col, 0));
+  ctx.fillStyle = halo; ctx.beginPath(); ctx.arc(x, y, r * 2.4, 0, Math.PI * 2); ctx.fill();
+  // soft enough that prices drawn over it stay easy to read
+  ctx.fillStyle = rgba(col, 0.6 * Math.max(0.5, s));
+  ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
+  ctx.globalCompositeOperation = "destination-out";
+  ctx.fillStyle = "#000";
+  ctx.beginPath(); ctx.arc(x + r * 0.42, y - r * 0.22, r * 0.86, 0, Math.PI * 2); ctx.fill();
+  ctx.restore();
 }
 
 function rgba(hex: string, alpha: number) {
@@ -85,6 +154,15 @@ export function Seasonal({ effect, animate = true }: { effect: SlideEffect; anim
     if (!ctx) return;
     const strength = () => Math.max(0.1, Math.min(1, live.current.strength ?? 0.7));
     const parts = Array.from({ length: Math.round(COUNT[kind] * (0.5 + strength() / 2)) }, () => spawn(kind, true));
+    if (kind === "lanterns") {
+      // lanterns spread along the top at different heights (x across, y = string length, r = size); the rest are stars
+      for (let i = 0; i < LANTERNS && i < parts.length; i++) {
+        const p = parts[i];
+        p.x = W * (0.07 + (0.86 * i) / (LANTERNS - 1)) + (Math.random() - 0.5) * 30;
+        p.y = 8 + ((i * 29) % 46) + Math.random() * 10;  // short strings: they hang in the top band, above most prices
+        p.r = 16 + ((i * 7) % 3) * 3;
+      }
+    }
     let raf = 0, last = 0;
     const start = performance.now();
     const frame = (now: number) => {
@@ -94,6 +172,13 @@ export function Seasonal({ effect, animate = true }: { effect: SlideEffect; anim
       const t = animate ? (now - start) / 1000 : 2;
       const s = strength();
       ctx.clearRect(0, 0, W, H);
+      if (kind === "lanterns" || kind === "crescent") {
+        const e = live.current;
+        for (let i = 0; i < parts.length; i++) if (kind === "crescent" || i >= LANTERNS) star(ctx, parts[i], kind === "crescent" ? e.color : e.highlight ?? "#fff2c4", t, s);
+        if (kind === "crescent") moon(ctx, e, s);
+        else for (let i = 0; i < LANTERNS && i < parts.length; i++) lantern(ctx, parts[i], e, t, s);
+        return;
+      }
       for (let i = 0; i < parts.length; i++) {
         const p = parts[i];
         if (animate) {
