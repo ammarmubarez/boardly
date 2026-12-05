@@ -13,8 +13,8 @@ import { CANVAS_W, type Slide } from "@/lib/design";
 const IDLE_MS = 2 * 60_000;
 const EDITOR_IDLE_MS = 15 * 60_000;
 const TOKEN_KEY = "boardly.token";
-/** Width of a menu card's picture on Home's 1920-wide screen (three cards a row). */
-const CARD_W = 424;
+/** Width of a menu card's picture on Home's 1920-wide screen (one card in the middle, its neighbours peeking in). */
+const CARD_W = 640;
 
 interface HomeData {
   screen: { id: string; name: string };
@@ -142,7 +142,7 @@ export function Home({ config, offline, lastOk, backRef, autoUpdate = 0, onClose
               <Tile icon="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z" label="Privacy" sub="What Boardly keeps" onClick={() => setPanel("privacy")} />
             </div>
           ) : (
-            <section className="th-panel">
+            <section className={`th-panel${panel === "menus" ? " wide" : ""}`}>
               <h2>{title[panel]}</h2>
               {panel === "menus" && <MenusPanel data={data} loadError={loadError} onRetry={load} onChosen={onChosen} />}
               {panel === "store" && <StorePanel data={data} config={config} loadError={loadError} />}
@@ -202,34 +202,64 @@ function MenusPanel({ data, loadError, onRetry, onChosen }: { data: HomeData | n
       setBusy(null);
     }
   }
-  const card = (id: string | null, name: string, sub: string, sub2: string, preview: Slide | null | undefined) => {
-    const on = (id ?? null) === data.chosen;
-    const key = id ?? "default";
-    return (
-      <button key={key} className={`th-card${on ? " on" : ""}`} data-nav data-first={on ? "" : undefined}
-        disabled={busy !== null} onClick={() => choose(id)}>
-        <span className="th-card-pic">
-          {preview ? <SlideView slide={preview} scale={CARD_W / CANVAS_W} playVideo={false} /> : <span className="th-card-empty">No slides yet</span>}
-          {(on || busy === key) && <span className="th-card-badge">{busy === key ? "Switching…" : "Showing now"}</span>}
-        </span>
-        <span className="th-card-name">{name}</span>
-        <span className="th-card-sub">{sub}</span>
-        {sub2 && <span className="th-card-sub">{sub2}</span>}
-      </button>
-    );
-  };
   const def = data.storeDefault ? data.menus.find((m) => m.id === data.storeDefault!.id) : undefined;
   const slides = (n?: number) => (n && n > 1 ? ` · ${n} slides` : "");
+  const cards: { id: string | null; name: string; sub: string; sub2: string; preview?: Slide | null }[] = [
+    { id: null, name: "Store default", sub: data.storeDefault ? `Now: ${data.storeDefault.name}` : "No default menu yet", sub2: "Follows the store if it changes", preview: def?.preview },
+    ...data.menus.map((m) => ({ id: m.id, name: m.name, sub: m.scope === "franchise" ? "Shared with every store" : "This store's own", sub2: `Updated ${when(m.updated_at)}${slides(m.slides)}`, preview: m.preview })),
+  ];
   return (
     <>
-      <p className="th-lead">The menu you pick shows on this TV within a few seconds. You can also change it on the Boardly website.</p>
+      <p className="th-lead">Press <b>→</b> for the next menu and <b>OK</b> to show it on this TV.</p>
       {error && <p className="th-error">{error}</p>}
-      <div className="th-scroll th-cards">
-        {card(null, "Store default", data.storeDefault ? `Now: ${data.storeDefault.name}` : "No default menu yet", "Follows the store if it changes", def?.preview)}
-        {data.menus.map((m) => card(m.id, m.name, m.scope === "franchise" ? "Shared with every store" : "This store's own", `Updated ${when(m.updated_at)}${slides(m.slides)}`, m.preview))}
-        {data.menus.length === 0 && <p className="th-lead">There are no menus yet. Create one on the Boardly website.</p>}
-      </div>
+      {data.menus.length === 0 && <p className="th-lead">There are no menus yet. Create one on the Boardly website.</p>}
+      <Carousel cards={cards} chosen={data.chosen} busy={busy} onChoose={choose} />
     </>
+  );
+}
+
+/** One big card at a time, the ones before and after peeking in at the sides; ← → move, OK picks. */
+function Carousel({ cards, chosen, busy, onChoose }: {
+  cards: { id: string | null; name: string; sub: string; sub2: string; preview?: Slide | null }[];
+  chosen: string | null; busy: string | null; onChoose: (id: string | null) => void;
+}) {
+  const track = useRef<HTMLDivElement>(null);
+  const start = Math.max(0, cards.findIndex((c) => c.id === chosen));
+  const [at, setAt] = useState(start);
+  // keep the card with focus in the middle (after the focus change, so nothing else scrolls it back)
+  const center = (i: number, smooth = true) => requestAnimationFrame(() => {
+    const t = track.current, el = t?.children[i] as HTMLElement | undefined;
+    if (t && el) t.scrollTo({ left: el.offsetLeft + el.offsetWidth / 2 - t.clientWidth / 2, behavior: smooth ? "smooth" : "auto" });
+  });
+  useEffect(() => { center(start, false); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  return (
+    <div className="th-carousel">
+      <div className="th-track" ref={track}>
+        {cards.map((c, i) => {
+          const on = c.id === chosen, key = c.id ?? "default";
+          return (
+            <button key={key} className={`th-card${on ? " on" : ""}${i === at ? " at" : ""}`} data-nav data-first={i === start ? "" : undefined}
+              disabled={busy !== null} onFocus={() => { setAt(i); center(i); }} onClick={() => onChoose(c.id)}>
+              <span className="th-card-pic">
+                {c.preview ? <SlideView slide={c.preview} scale={CARD_W / CANVAS_W} playVideo={false} /> : <span className="th-card-empty">No slides yet</span>}
+                {(on || busy === key) && <span className="th-card-badge">{busy === key ? "Switching…" : "Showing now"}</span>}
+              </span>
+              <span className="th-card-body">
+                <span className="th-card-name">{c.name}</span>
+                <span className="th-card-sub">{c.sub}</span>
+                {c.sub2 && <span className="th-card-sub">{c.sub2}</span>}
+              </span>
+            </button>
+          );
+        })}
+      </div>
+      {at > 0 && <span className="th-peek left" aria-hidden>‹</span>}
+      {at < cards.length - 1 && <span className="th-peek right" aria-hidden>›</span>}
+      <div className="th-dots" aria-hidden>
+        {cards.map((c, i) => <span key={c.id ?? "default"} className={i === at ? "on" : ""} />)}
+        <span className="th-count">{at + 1} of {cards.length}</span>
+      </div>
+    </div>
   );
 }
 
