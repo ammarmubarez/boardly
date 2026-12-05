@@ -501,6 +501,10 @@ check("TV app downloads without signing in", apk.status === 200 && apk.headers.g
   await tvB.req("GET", "/api/device/config", null, { ...authTvB, "x-boardly-app": `${newest.versionCode} ${newest.versionName}` });
   const upd2 = await mgr.req("POST", `/api/screens/${home.data.screen.id}/update-app`);
   check("update from the website: a TV with the newest app is told so", upd2.status === 409 && /newest/.test(upd2.data?.error ?? "") && !(await tvB.req("GET", "/api/device/config", null, authTvB)).data.updateId, JSON.stringify(upd2.data));
+  // AI credits: only Boardly can add extra AI; the editor's meter is empty without Boardly's own key
+  check("AI credits: owners can't add extra AI", (await owner.req("PUT", "/api/ai/credits", { orgId: org.id, storeId: locB.id, monthly: 10, thisMonth: 0 })).status === 403);
+  check("AI credits: admin adds extra AI", (await admin.req("PUT", "/api/ai/credits", { orgId: org.id, storeId: locB.id, monthly: "10", thisMonth: "0" })).status === 200);
+  check("AI credits: bad amount refused", (await admin.req("PUT", "/api/ai/credits", { orgId: org.id, storeId: locB.id, monthly: "lots" })).status === 400);
   // automatic updates: the franchise's quiet hours (a TV on the newest app is never told; managers can't change them)
   check("TV updates: managers can't set the franchise's hours", (await mgr.req("PATCH", `/api/orgs/${org.id}/tv-updates`, { auto: true, from: 120, to: 240 })).status === 403);
   check("TV updates: the owner sets them", (await owner.req("PATCH", `/api/orgs/${org.id}/tv-updates`, { auto: true, from: 0, to: 1439 })).status === 200);

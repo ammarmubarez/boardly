@@ -333,6 +333,21 @@ code on the TV with the remote).
 > **Status:** the APK compiles and was checked with `aapt`/`apksigner`, and the player page was tested over a network
 > address. It has **not yet been run on a real TV**; the first onn box is the real test.
 
+## AI credits (Boardly AI)
+
+A store without its own AI key uses **Boardly's key** (`ANTHROPIC_API_KEY`, or `GEMINI_API_KEY` + `GEMINI_MODEL`, or
+`OPENAI_API_KEY` + `OPENAI_MODEL` in the server's environment) within a monthly allowance: `AI_CREDIT_PER_SCREEN`
+dollars (default 5) for each of its screens. Franchise-wide work (franchise menus, Franchise prices) has its own pool of
+the same amount per store. The platform admin can add **Extra AI** for a store or a franchise (every month and/or this
+month only) on the franchise's AI assistant tab.
+
+Nothing is kept as a balance (`src/lib/ai-credits.ts`): before each request Boardly adds up what the store used on its
+key since the 1st of the month in the store's time zone, priced with the model prices on the Analytics page (a model
+with no price counts at a high $5/$25 per million tokens), and stops politely once the allowance is reached. So unused
+AI never rolls over. Stores see a percentage (the editor's assistant and the AI tabs); only the platform admin sees
+dollars, and Analytics shows what's included against what Boardly's key cost this month. A store with its own key has
+no cap, and its provider bills it. Set a spending cap in the provider's console as a safety net.
+
 ## Menu design
 
 Each menu is JSON (`src/lib/design.ts`): a list of 1920×1080 slides, each with text, shapes, images, videos and

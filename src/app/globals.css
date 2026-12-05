@@ -1202,3 +1202,13 @@ tr:nth-last-child(-n+2) .t-thumb-big { top: auto; bottom: calc(100% + 8px); }
 .tvu-why { max-width: 360px; margin-top: 3px; }
 .tvu-tvs td { vertical-align: top; }
 td.nowrap, .nowrap { white-space: nowrap; }
+
+/* the editor assistant's Boardly AI meter (AI credits) */
+.ai-credit { display: flex; flex-direction: column; gap: 4px; margin: -2px 0 10px; font-size: 12px; color: var(--muted); }
+.ai-credit-bar { height: 5px; border-radius: 999px; background: var(--soft-2); overflow: hidden; }
+.ai-credit-bar i { display: block; height: 100%; border-radius: inherit; background: var(--accent); }
+.ai-credit.out { color: var(--bad); }
+.ai-credit.out .ai-credit-bar i { background: var(--bad); }
+
+.credit-cell { display: flex; flex-direction: column; gap: 4px; min-width: 150px; font-size: 12.5px; }
+.bad-text { color: var(--bad); font-weight: 600; }

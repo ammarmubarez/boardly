@@ -1,3 +1,4 @@
+import { assertCredit } from "@/lib/ai-credits";
 import { route, body } from "@/lib/api";
 import { saveAsset } from "@/lib/storage";
 import { q, q1 } from "@/lib/db";
@@ -43,6 +44,9 @@ export const POST = route(async (req) => {
     const store = menu.location_id ? await q1<{ name: string }>("select name from locations where id = $1", [menu.location_id]) : null;
     throw new HttpError(503, noAi(store?.name ?? (menu.location_id ? "this store" : null)));
   }
+  // Boardly's own AI: within this store's (or the franchise's) monthly credits
+  await assertCredit(cfg, menu.org_id, menu.location_id ?? null,
+    menu.location_id ? (await q1<{ name: string }>("select name from locations where id = $1", [menu.location_id]))?.name : null);
   if (!validateDesign(b.design)) throw new HttpError(400, "Invalid design");
   const request = typeof b.request === "string" ? b.request.trim().slice(0, 4000) : "";
   if (!request && !b.image) throw new HttpError(400, "Ask for something first");

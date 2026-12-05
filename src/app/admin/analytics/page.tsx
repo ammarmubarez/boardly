@@ -104,7 +104,19 @@ export default async function AnalyticsPage() {
         )}
       </Section>
 
-      <Section title="AI usage this month" sub="Each store pays its AI provider with its own key. Costs here are estimates from the prices below; the provider's billing page has the exact amount.">
+      {a.credits && (
+        <Section title="Boardly AI this month" sub="Stores without their own AI key use Boardly's, up to what's included with their screens. Unused AI doesn't carry over. Costs are estimates from the model prices below (a model with no price counts at a high guess).">
+          <Tiles>
+            <Tile label="Included this month" value={money(a.credits.included)} />
+            <Tile label="Used on Boardly's key" value={`${money(a.credits.used)}${a.credits.included ? ` (${Math.round((a.credits.used / a.credits.included) * 100)}%)` : ""}`} />
+            <Tile label="Stores on Boardly AI" value={a.credits.stores} />
+            <Tile label="Used up" value={a.credits.usedUp.length} tone={a.credits.usedUp.length ? "bad" : undefined} />
+          </Tiles>
+          {a.credits.usedUp.length > 0 && <p className="muted small">Used up: {a.credits.usedUp.map((x) => `${x.franchise} · ${x.name}`).join(", ")}. Add extra on the franchise&apos;s AI assistant tab.</p>}
+        </Section>
+      )}
+
+      <Section title="AI usage this month" sub="Each store pays its AI provider with its own key, or uses Boardly's within its monthly AI. Costs here are estimates from the prices below; the provider's billing page has the exact amount.">
         {a.ai.length === 0 ? <p className="muted">No AI requests this month.</p> : (
           <div className="tbl-wrap">
             <table className="tbl">

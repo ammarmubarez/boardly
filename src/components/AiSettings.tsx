@@ -119,7 +119,7 @@ export function AiSettings({ orgId, storeId, name, heading = "Now", initial }: {
               ? <>Using <b>{INFO[own.provider].name}</b> · {own.model} with {orgName}&apos;s own key ending <b>{own.keyHint}</b>.</>
               : <>A key was saved but can&apos;t be read on this server any more (its APP_SECRET changed). Paste the key again.</>
             : status.server
-              ? <>Using the server&apos;s built-in assistant ({status.server.name} · {status.server.model}). Add {orgName}&apos;s own key below to use your own account instead.</>
+              ? <>Using <b>Boardly AI</b>, included with {storeId ? `${orgName}'s screens` : "the franchise's stores"} each month (it resets on the 1st). Add {orgName}&apos;s own key below to use your own account instead, with no monthly limit.</>
               : storeId
                 ? <>Off. {orgName} has no AI key, so the assistant is off for its own menus and its Prices tab. It never borrows another store&apos;s or the franchise&apos;s key.</>
                 : <>Off. Add a key below to switch on the assistant for franchise-wide menus and Franchise prices.</>}</p>

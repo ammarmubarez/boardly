@@ -1,3 +1,4 @@
+import { assertCredit } from "@/lib/ai-credits";
 import { route, body, json } from "@/lib/api";
 import { apiUser, HttpError } from "@/lib/auth";
 import { priceBook, type PriceBook } from "@/lib/queries";
@@ -36,6 +37,7 @@ export const POST = route(async (req) => {
   // a store's Prices tab uses only that store's key, so its usage is billed to it
   const cfg = await aiFor(book.org.id, book.store?.id);
   if (!cfg) throw new HttpError(503, noAi(book.store?.name));
+  await assertCredit(cfg, book.org.id, book.store?.id ?? null, book.store?.name);
   const instruction = typeof b.instruction === "string" ? b.instruction.trim().slice(0, 2000) : "";
   if (!instruction) throw new HttpError(400, "Say what to change");
 

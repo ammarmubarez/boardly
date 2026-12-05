@@ -4,10 +4,10 @@ import { PROVIDER_NAME, PROVIDERS, listModels, type AiConfig, type ModelOption, 
 
 /**
  * Which AI key a piece of work uses. Billing follows the key, so they never mix:
- *  - work for one store (its own menus in the editor, its Prices tab) uses only that store's own key. A store without
- *    a key has no assistant; it never borrows the franchise's or the server's key.
- *  - franchise-wide work (franchise menus, Franchise prices) uses the franchise's key, otherwise the server's default
- *    from the environment, if any:
+ *  - work for one store (its own menus in the editor, its Prices tab) uses that store's own key; without one, Boardly's
+ *    key (the server's) within the store's monthly AI credits (ai-credits.ts). It never borrows the franchise's key.
+ *  - franchise-wide work (franchise menus, Franchise prices) uses the franchise's key, otherwise Boardly's within the
+ *    franchise's credits. Boardly's key comes from the environment:
  *      ANTHROPIC_API_KEY (+ AI_MODEL, default Claude Opus 5.5)
  *      OPENAI_API_KEY + OPENAI_MODEL,  GEMINI_API_KEY + GEMINI_MODEL
  */
@@ -93,13 +93,13 @@ export async function aiFor(orgId: string | null | undefined, storeId?: string |
     const k = (await aiKeys({ orgId, storeId })).find((x) => x.provider === choice.provider);
     const key = k && decrypt(k.key_enc);
     if (k && key) return { provider: k.provider, model: choice.model, key, keyHint: k.key_hint, source };
-    const server = storeId ? null : serverAi();
+    const server = serverAi();
     if (server && server.provider === choice.provider && !(await aiSettingsRow({ orgId, storeId }))) return { ...server, model: choice.model };
   }
   const row = await aiSettingsRow({ orgId, storeId });
   const key = row && decrypt(row.key_enc);
   if (row && key) return { provider: row.provider, model: row.model, key, keyHint: row.key_hint, source };
-  return storeId ? null : serverAi();
+  return serverAi();
 }
 
 export interface AiChoiceGroup { provider: Provider; name: string; keyHint: string; inUse: boolean; model: string; models: ModelOption[]; error?: string }
@@ -123,17 +123,17 @@ export async function aiChoices(t: AiTarget): Promise<AiChoiceGroup[]> {
       return { ...base, models: [{ id: model, label: model }], error: `Couldn't ask ${PROVIDER_NAME[k.provider]} for its models` };
     }
   }));
-  const server = t.storeId || active ? null : serverAi();
+  const server = active ? null : serverAi();
   if (server && !groups.some((g) => g.provider === server.provider)) {
-    groups.push({ provider: server.provider, name: `${PROVIDER_NAME[server.provider]} (built in)`, keyHint: "", inUse: true, model: server.model, models: [{ id: server.model, label: server.model }] });
+    groups.push({ provider: server.provider, name: `${PROVIDER_NAME[server.provider]} (Boardly AI)`, keyHint: "", inUse: true, model: server.model, models: [{ id: server.model, label: server.model }] });
   }
   return groups.sort((a, b) => Number(b.inUse) - Number(a.inUse));
 }
 
-/** What a settings page may show: never the key itself. `server` is only offered for franchise-wide work. */
+/** What a settings page may show: never the key itself. `server`: Boardly's AI, used within the monthly credits. */
 export async function aiStatus(t: AiTarget) {
   const row = await aiSettingsRow(t);
-  const server = t.storeId ? null : serverAi();
+  const server = serverAi();
   return {
     own: row ? { provider: row.provider, model: row.model, keyHint: row.key_hint, updatedAt: row.updated_at, readable: decrypt(row.key_enc) !== null } : null,
     keys: (await aiKeys(t)).map((k) => ({ provider: k.provider, model: k.model, keyHint: k.key_hint, readable: decrypt(k.key_enc) !== null, inUse: row?.provider === k.provider })),

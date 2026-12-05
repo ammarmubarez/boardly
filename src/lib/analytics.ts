@@ -1,4 +1,6 @@
 import { q, q1 } from "./db";
+import { serverAi } from "./ai-config";
+import { creditFor } from "./ai-credits";
 import { ONLINE_SECONDS } from "./queries";
 import { latestTvApp } from "./tv-app";
 import { PLAYER_VERSION } from "./player-version";
@@ -74,7 +76,27 @@ export async function analytics() {
   const uploads = (await q1<{ files: number; bytes: string }>("select count(*)::int as files, coalesce(sum(size), 0)::bigint as bytes from assets"))!;
   const dbLimitMb = Number(process.env.DB_LIMIT_MB) || 500;
 
+  // Boardly AI (AI credits): what's included this month for stores (and franchise pools) without their own key,
+  // against what they used on Boardly's key
+  let credits = null as null | { included: number; used: number; usedUp: { name: string; franchise: string }[]; stores: number };
+  if (serverAi()) {
+    const noKey = await q<{ id: string; org_id: string; name: string; franchise: string }>(
+      `select l.id, l.org_id, l.name, o.name as franchise from locations l join organizations o on o.id = l.org_id
+        where not exists (select 1 from store_ai_settings k where k.location_id = l.id) order by o.name, l.name`);
+    const pools = await q<{ id: string; name: string }>(
+      "select o.id, o.name from organizations o where not exists (select 1 from ai_settings k where k.org_id = o.id)");
+    const cs = await Promise.all([
+      ...noKey.map(async (l) => ({ c: await creditFor(l.org_id, l.id), name: l.name, franchise: l.franchise })),
+      ...pools.map(async (o) => ({ c: await creditFor(o.id, null), name: "Franchise-wide", franchise: o.name })),
+    ]);
+    credits = {
+      included: cs.reduce((t, x) => t + x.c.allowance, 0), used: cs.reduce((t, x) => t + x.c.used, 0),
+      usedUp: cs.filter((x) => x.c.allowance > 0 && x.c.left <= 0).map((x) => ({ name: x.name, franchise: x.franchise })), stores: noKey.length,
+    };
+  }
+
   return {
+    credits,
     totals, offline, outages, models,
     stores: stores.map((s) => ({ ...s, last_change: s.last_change && new Date(s.last_change).toISOString() })),
     ai: aiRows,

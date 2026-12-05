@@ -1,3 +1,4 @@
+import { assertCredit } from "@/lib/ai-credits";
 import { route, body } from "@/lib/api";
 import { q, q1 } from "@/lib/db";
 import { HttpError } from "@/lib/auth";
@@ -23,6 +24,8 @@ export const POST = route(async (req) => {
     const store = await q1<{ name: string }>("select name from locations where id = $1", [s.location_id]);
     throw new HttpError(503, noAi(store?.name ?? "this store"));
   }
+  const store = await q1<{ name: string }>("select name from locations where id = $1", [s.location_id]);
+  await assertCredit(found, s.org_id, s.location_id, store?.name);
   // on the TV people wait with a remote in hand: a quick, lighter pass is enough for one spoken change
   const cfg = { ...found, effort: "low" as const };
   if (!validateDesign(b.design)) throw new HttpError(400, "Invalid design");

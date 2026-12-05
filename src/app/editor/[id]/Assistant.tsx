@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { Design } from "@/lib/design";
 
 /** A picture attached to a message: `data` (base64 JPEG) is what the AI sees, `thumb` what the chat shows. */
@@ -101,6 +101,13 @@ export function Assistant({ menuId, service, setup, getDesign, apply }: {
     }).catch(() => {});
     return () => { gone = true; };
   }, [menuId, service]);
+  // Boardly's own AI (no key of the store's): how much of this month's allowance is used
+  const [credit, setCredit] = useState<{ pct: number; resetsOn: string; left: boolean } | null>(null);
+  const loadCredit = useCallback(() => {
+    fetch(`/api/ai/credit?menuId=${encodeURIComponent(menuId)}`).then((r) => r.json()).then((d) => setCredit(d.credit ?? null)).catch(() => {});
+  }, [menuId]);
+  useEffect(() => { if (service) loadCredit(); }, [service, loadCredit]);
+  const onBoardly = !!choices && !!pick && choices.find((c) => c.provider === pick.provider)?.keyHint === "";
   const choose = (v: string) => {
     const [provider, ...rest] = v.split("|");
     const next = { provider, model: rest.join("|") };
@@ -184,6 +191,7 @@ export function Assistant({ menuId, service, setup, getDesign, apply }: {
       setTurns((t) => [...t, { role: "assistant", text: msg, error: true, retry: { text: request, photo: pic } }]);
     } finally {
       setBusy(false); setStatus(""); abort.current = null;
+      loadCredit();
     }
   }
 
@@ -217,6 +225,12 @@ export function Assistant({ menuId, service, setup, getDesign, apply }: {
             ))}
           </select>
           {setup.href && <a className="link small" href={setup.href}>Keys</a>}
+        </div>
+      )}
+      {onBoardly && credit && (
+        <div className={`ai-credit${credit.left ? "" : " out"}`} title="Boardly AI is included with your screens each month. It resets on the 1st.">
+          <div className="ai-credit-bar"><i style={{ width: `${credit.pct}%` }} /></div>
+          <span>{credit.left ? `This month's AI: ${credit.pct}% used` : "This month's AI is used up"} · resets {resets(credit.resetsOn)}</span>
         </div>
       )}
       <div className="ai-log" ref={logRef}>
@@ -261,4 +275,10 @@ export function Assistant({ menuId, service, setup, getDesign, apply }: {
         onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) attach(f); }} />
     </div>
   );
+}
+
+/** "January 1" from "2027-01-01" */
+function resets(ymd: string) {
+  const d = new Date(`${ymd}T12:00:00Z`);
+  return Number.isNaN(d.getTime()) ? "on the 1st" : d.toLocaleDateString("en-US", { month: "long", day: "numeric", timeZone: "UTC" });
 }

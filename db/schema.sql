@@ -266,6 +266,14 @@ alter table organizations add column if not exists tv_update_from smallint not n
 alter table organizations add column if not exists tv_update_to smallint not null default 300;    -- 5:00 AM
 alter table locations add column if not exists tv_update_from smallint;   -- null: the franchise's hours
 alter table locations add column if not exists tv_update_to smallint;
+-- AI credits (ai-credits.ts): extra AI the platform admin adds on top of the $5 a screen a month, for a store or
+-- for the franchise's pool: every month, and/or for one month only (ai_extra_month is the 1st of that month).
+alter table locations add column if not exists ai_extra_monthly numeric(10,2) not null default 0;
+alter table locations add column if not exists ai_extra_amount numeric(10,2) not null default 0;
+alter table locations add column if not exists ai_extra_month date;
+alter table organizations add column if not exists ai_extra_monthly numeric(10,2) not null default 0;
+alter table organizations add column if not exists ai_extra_amount numeric(10,2) not null default 0;
+alter table organizations add column if not exists ai_extra_month date;
 alter table screens add column if not exists app_silent boolean not null default false;  -- its app says it can update without an OK
 alter table screens add column if not exists auto_update_at timestamptz;   -- when it was last told to update itself
 alter table screens add column if not exists auto_update_code integer;     -- to which app version
