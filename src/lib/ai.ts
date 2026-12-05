@@ -1,6 +1,6 @@
 import type { Design } from "./design";
 import { ToolError, describeTool, priceList, runTool, type ToolContext } from "./ai-tools";
-import { askJson, openSession, type AiConfig, type ToolDef, type ToolResult } from "./ai-providers";
+import { PROVIDER_NAME, aiErrorMessage, askJson, openSession, rateLimitWait, type AiConfig, type ToolDef, type ToolResult } from "./ai-providers";
 
 /**
  * The design and price assistants. Each franchise can use its own Claude, OpenAI or Gemini key (src/lib/ai-config.ts);
@@ -39,7 +39,7 @@ First decide what the picture is, from it and from what the owner wrote:
 The picture attached to the latest message is listed in <uploads> with the id "attached": use that id like any upload (an image element's assetId, or {{asset:attached}} in an html board) to put the picture itself on the board; it is saved to the owner's uploads when you do. Pictures from earlier messages can't be placed this way.
 
 # How to work
-Act; don't ask for confirmation unless the request is genuinely ambiguous. Read a slide with get_slide before editing it if <design> doesn't already show what you need. Element ids are in <design>. When done, reply in one to three plain sentences saying what you changed (and anything you couldn't do). Your edits appear in the editor as one change the owner can undo; nothing is saved until they press Save.`;
+Act; don't ask for confirmation unless the request is genuinely ambiguous. <design> already holds every slide and element with its id, so you rarely need get_slide. Work in as few turns as you can: every turn re-sends the whole board, so send all the tool calls a change needs together in one turn (they run in order) — e.g. recolouring six sections is six update_element calls in the same turn, not six turns — then check and finish. When done, reply in one to three plain sentences saying what you changed (and anything you couldn't do). Your edits appear in the editor as one change the owner can undo; nothing is saved until they press Save.`;
 
 const slideProp = { type: "integer", description: "Slide number, starting at 0" } as const;
 const TOOLS: ToolDef[] = [
@@ -99,8 +99,27 @@ export async function* runDesignAgent(cfg: AiConfig, opts: {
   session.addTurn("user", `${context}\n\n${opts.request}`, opts.image);
 
   let reply = "";
+  let waited = 0; // seconds spent waiting for the provider's per-minute limit in this request
   for (let step = 0; step < MAX_STEPS; step++) {
-    const r = await session.step();
+    let r;
+    for (;;) {
+      try { r = await session.step(); break; } catch (e) {
+        // asked to slow down: wait it out and carry on (up to ~3 minutes in all), saying so, instead of failing
+        const wait = rateLimitWait(e);
+        if (wait === null || waited + wait > 200) {
+          // keep what's been done so far (the owner can undo it as one change) rather than throwing it away
+          if (!ctx.changed) throw e;
+          yield { t: "done", reply: `${reply ? reply + " " : ""}I made part of the change, then ${aiErrorMessage(e, cfg)}`, design: ctx.design };
+          return;
+        }
+        waited += wait;
+        for (let left = Math.ceil(wait); left > 0; left -= 5) {
+          yield { t: "status", text: `${PROVIDER_NAME[cfg.provider]} asked Boardly to slow down for a moment. Carrying on in ${left} s…` };
+          await new Promise((res) => setTimeout(res, Math.min(5, left) * 1000));
+        }
+        yield { t: "status", text: "Carrying on…" };
+      }
+    }
     if (r.stop === "refusal") { yield { t: "error", message: "The assistant can't help with that request." }; return; }
     if (r.stop === "max_tokens") { yield { t: "error", message: "That was too much for one go — try asking for part of it." }; return; }
     if (r.text) { reply = r.text; yield { t: "text", text: reply }; }

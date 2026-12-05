@@ -79,14 +79,15 @@ const base = {
 
 // one step of the design assistant can be a whole board of HTML from a reasoning model: allow it 10 minutes
 async function call(provider: Provider, url: string, init: RequestInit, timeoutMs = 600_000): Promise<any> {
-  // a per-minute limit clears by itself: wait as long as the provider asks (up to 30 s), twice at most
+  // a short per-minute pause clears by itself: wait it out quietly (twice at most). Longer ones go back to the
+  // caller, which can tell the person it's waiting (the design assistant does; see rateLimitWait)
   for (let attempt = 0; ; attempt++) {
     try {
       return await callOnce(provider, url, init, timeoutMs);
     } catch (e) {
       const q = e instanceof AiHttpError && (e.status === 429 || e.status === 503) ? e.quota : undefined;
-      const wait = e instanceof AiHttpError && e.status === 503 ? 5 : q && !q.none && !q.billing && q.per !== "day" ? Math.min(q.retryAfter ?? 10, 30) : 0;
-      if (!wait || attempt >= 2) throw e;
+      const wait = e instanceof AiHttpError && e.status === 503 ? 5 : q && !q.none && !q.billing && q.per !== "day" ? q.retryAfter ?? 10 : 0;
+      if (!wait || wait > 12 || attempt >= 2) throw e;
       await new Promise((r) => setTimeout(r, wait * 1000));
     }
   }
@@ -360,6 +361,24 @@ export async function listModels(provider: Provider, key: string): Promise<Model
     .sort((a: ModelOption, b: ModelOption) => version(b.id) - version(a.id) || tier(a.id) - tier(b.id) || unstable(a.id) - unstable(b.id));
 }
 
+/**
+ * Seconds to wait before trying again when a provider asked us to slow down (a per-minute limit), or null when
+ * waiting won't help (a daily limit, no access to the model, out of credit, or not a rate limit at all).
+ */
+export function rateLimitWait(e: unknown): number | null {
+  if (e instanceof AiHttpError) {
+    if (e.status === 503) return 5;
+    const q = e.quota;
+    if (e.status !== 429 || !q || q.none || q.billing || q.per === "day") return null;
+    return Math.min(Math.max(q.retryAfter ?? 30, 5), 65);
+  }
+  if (e instanceof Anthropic.APIError && e.status === 429) {
+    const after = Number((e.headers as any)?.get?.("retry-after") ?? (e.headers as any)?.["retry-after"]);
+    return Math.min(Math.max(Number.isFinite(after) && after > 0 ? after : 30, 5), 65);
+  }
+  return null;
+}
+
 /** A sentence for the person, from an error any provider raised. */
 export function aiErrorMessage(e: unknown, cfg?: Pick<AiConfig, "provider" | "source">): string {
   // the provider's own words, in the window where Boardly runs, for when the short message isn't enough
@@ -397,6 +416,6 @@ function quotaMessage(name: string, provider: Provider | undefined, detail: stri
   }
   if (q?.billing) return `${name} says this account is out of credit or its billing isn't set up${said}. ${where}`.trim();
   if (q?.per === "day") return `${name}'s daily limit for ${model ?? "this model"} on this key is used up${said}. It resets tomorrow; a Flash model has higher limits.`;
-  if (q?.per === "minute") return `${name} is limiting how fast this key can send requests to ${model ?? "this model"}${said}. Boardly waited and tried again; try once more in a minute, or pick a Flash model, which has higher limits.`;
+  if (q?.per === "minute") return `${name} is still limiting how fast this key can send requests to ${model ?? "this model"}${said}, after Boardly waited for it. Ask again in a minute.`;
   return `${name} turned the request away as too many${said}. Try again in a minute.`;
 }

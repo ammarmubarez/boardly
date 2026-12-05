@@ -437,6 +437,12 @@ shown again.
 - **Store managers** use the assistant at their store but can't see or change its key; the store's AI tab says whether
   it's on and shows the store's usage.
 
+**Speed limits.** Providers cap how many tokens a key may send per minute (Gemini's paid tier, for example, 200,000
+input tokens a minute on some models). Every step of the assistant re-sends the board, so it's told to make all the
+edits a request needs together in one step rather than one edit per step. When a provider still says "slow down", the
+assistant waits as long as it asks (showing a countdown) and carries on, for up to about 3 minutes in all; if it
+had already made part of the change by then, that part is kept as one change the owner can undo.
+
 Every request is logged in `ai_usage` against the key that paid for it (store, provider, model, provider calls,
 input and output tokens), and shown month by month on the store's AI tab, to check the provider's bill against.
 
