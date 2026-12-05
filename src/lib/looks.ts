@@ -14,6 +14,8 @@ export interface Look {
   note: string;
   /** a seasonal look, suggested first in its season */
   season?: Season;
+  /** a look for a holiday or occasion (Ramadan, Eid…), shown in its own group */
+  occasion?: boolean;
   background: string;
   effect?: SlideEffect;
   title: string;
@@ -65,6 +67,17 @@ export const LOOKS: Look[] = [
     background: "linear-gradient(160deg, #3a1340 0%, #1a0820 100%)", effect: { type: "sparkles", color: "#b04a9a", highlight: "#ffd6f2", strength: 0.6 },
     title: "#ff9fd8", titleBg: "", header: "#e6c9e0", text: "#fbeaf6", price: "#ffffff", rule: "#6d3a6a", shine: "#ff9fd8" },
 
+  // ---- occasions
+  { id: "ramadan-night", occasion: true, name: "Ramadan nights", note: "Deep midnight blue with gold titles and gold stardust, like a lantern-lit night",
+    background: "linear-gradient(170deg, #0f1d3d 0%, #070d1f 100%)", effect: { type: "sparkles", color: "#c9a24a", highlight: "#fff2c4", strength: 0.65 },
+    title: "#f2d27a", titleBg: "", header: "#e6dcc0", text: "#f6f1e3", price: "#f2d27a", rule: "#5d5a4a", shine: "#f2d27a" },
+  { id: "ramadan-lantern", occasion: true, name: "Lantern glow", note: "Plum dusk with warm amber titles, like the glow of a fanoos",
+    background: "linear-gradient(165deg, #3b1840 0%, #1a0b22 100%)", effect: { type: "sparkles", color: "#e09a3a", highlight: "#ffe7b8", strength: 0.6 },
+    title: "#f5b754", titleBg: "", header: "#ecd6c8", text: "#fbefe4", price: "#f5b754", rule: "#6e4560", shine: "#f5b754" },
+  { id: "eid-green-gold", occasion: true, name: "Eid green & gold", note: "Emerald with gold badges on the titles, for Eid",
+    background: "linear-gradient(165deg, #0f4a3a 0%, #062a20 100%)", effect: { type: "sparkles", color: "#d4af37", highlight: "#fff4cc", strength: 0.6 },
+    title: "#1a1307", titleBg: "#d4af37", header: "#e8e1c8", text: "#f6f1e3", price: "#f2d27a", rule: "#4f7a64", shine: "#f2d27a" },
+
   // ---- seasonal: each with a moving backdrop for its season
   { id: "winter-frost", season: "winter", name: "Winter frost", note: "Icy midnight blue with snow falling",
     background: "linear-gradient(170deg, #12263d 0%, #08121f 100%)", effect: { type: "snow", color: "#ffffff", highlight: "#cfe8ff", strength: 0.7 },
@@ -115,14 +128,17 @@ export function seasonOf(d = new Date()): Season {
   return m === 11 || m <= 1 ? "winter" : m <= 4 ? "spring" : m <= 7 ? "summer" : "fall";
 }
 
-/** Looks in the order to suggest them: this season's first, then the other seasons in turn, then the colour schemes. */
+/** Looks in the order to suggest them: this season's first, then Ramadan & Eid, then the other seasons in turn, then the colour schemes. */
 export function suggestedLooks(d = new Date()): { title: string; looks: Look[] }[] {
   const order: Season[] = ["winter", "spring", "summer", "fall"];
   const now = order.indexOf(seasonOf(d));
   const seasons = [0, 1, 2, 3].map((i) => order[(now + i) % 4]);
+  const season = (s: Season, i: number) => ({ title: i === 0 ? `${SEASON_NAMES[s]} · this season` : SEASON_NAMES[s], looks: LOOKS.filter((l) => l.season === s) });
   return [
-    ...seasons.map((s, i) => ({ title: i === 0 ? `${SEASON_NAMES[s]} · this season` : SEASON_NAMES[s], looks: LOOKS.filter((l) => l.season === s) })),
-    { title: "Colour schemes", looks: LOOKS.filter((l) => !l.season) },
+    season(seasons[0], 0),
+    { title: "Ramadan & Eid", looks: LOOKS.filter((l) => l.occasion) },
+    ...seasons.slice(1).map((s, i) => season(s, i + 1)),
+    { title: "Colour schemes", looks: LOOKS.filter((l) => !l.season && !l.occasion) },
   ];
 }
 

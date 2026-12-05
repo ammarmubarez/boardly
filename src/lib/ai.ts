@@ -1,6 +1,7 @@
 import type { Design } from "./design";
 import { ToolError, describeTool, priceList, runTool, type ToolContext } from "./ai-tools";
-import { PROVIDER_NAME, aiErrorMessage, askJson, openSession, rateLimitWait, type AiConfig, type ToolDef, type ToolResult } from "./ai-providers";
+import { AiHttpError, PROVIDER_NAME, aiErrorMessage, askJson, openSession, rateLimitWait, serverHiccup, type AiConfig, type ToolDef, type ToolResult } from "./ai-providers";
+import { LOOKS } from "./looks";
 
 /**
  * The design and price assistants. Each franchise can use its own Claude, OpenAI or Gemini key (src/lib/ai-config.ts);
@@ -39,7 +40,7 @@ First decide what the picture is, from it and from what the owner wrote:
 The picture attached to the latest message is listed in <uploads> with the id "attached": use that id like any upload (an image element's assetId, or {{asset:attached}} in an html board) to put the picture itself on the board; it is saved to the owner's uploads when you do. Pictures from earlier messages can't be placed this way.
 
 # How to work
-Act; don't ask for confirmation unless the request is genuinely ambiguous. <design> already holds every slide and element with its id, so you rarely need get_slide. Work in as few turns as you can: every turn re-sends the whole board, so send all the tool calls a change needs together in one turn (they run in order) — e.g. recolouring six sections is six update_element calls in the same turn, not six turns — then check and finish. When done, reply in one to three plain sentences saying what you changed (and anything you couldn't do). Your edits appear in the editor as one change the owner can undo; nothing is saved until they press Save.`;
+Act; don't ask for confirmation unless the request is genuinely ambiguous. <design> already holds every slide and element with its id, so you rarely need get_slide. Work in as few turns as you can: every turn re-sends the whole board, so send all the tool calls a change needs together in one turn (they run in order) — e.g. recolouring six sections is six update_element calls in the same turn, not six turns; a theme or colour scheme for the whole board is one restyle_board call — then check and finish. When done, reply in one to three plain sentences saying what you changed (and anything you couldn't do). Your edits appear in the editor as one change the owner can undo; nothing is saved until they press Save.`;
 
 const slideProp = { type: "integer", description: "Slide number, starting at 0" } as const;
 const TOOLS: ToolDef[] = [
@@ -53,9 +54,16 @@ const TOOLS: ToolDef[] = [
     parameters: { type: "object", properties: { slide: slideProp, id: { type: "string" } }, required: ["slide", "id"] } },
   { name: "reorder_element", description: "Move an element in front of or behind everything else on its slide.",
     parameters: { type: "object", properties: { slide: slideProp, id: { type: "string" }, to: { type: "string", enum: ["front", "back"] } }, required: ["slide", "id", "to"] } },
-  { name: "set_slide", description: "Change a slide's background (CSS colour or gradient), seconds on screen, and/or its moving backdrop behind everything, set with `sparkles`: {type, color, highlight, strength 0.1-1} where type is 'sparkles' (twinkling dust drifting in waves), 'snow' (winter), 'leaves' (fall; color and highlight are two leaf colours), 'petals' (spring blossom) or 'sun' (summer: warm glints rising); keep strength at or under 0.7 behind prices. {off: true} removes it. For seasonal requests (winter, fall, spring, summer, holidays) pick the matching backdrop and recolour the board to suit.",
+  { name: "set_slide", description: "Change a slide's background (CSS colour or gradient), seconds on screen, and/or its moving backdrop behind everything, set with `sparkles`: {type, color, highlight, strength 0.1-1} where type is 'sparkles' (twinkling dust drifting in waves), 'snow' (winter), 'leaves' (fall; color and highlight are two leaf colours), 'petals' (spring blossom) or 'sun' (summer: warm glints rising); keep strength at or under 0.7 behind prices. {off: true} removes it. To re-theme the whole board use restyle_board instead.",
     parameters: { type: "object", properties: { slide: slideProp, background: { type: "string" }, duration: { type: "number" },
       sparkles: { type: "object", properties: { off: { type: "boolean" }, type: { type: "string", enum: ["sparkles", "snow", "leaves", "petals", "sun"] }, color: { type: "string" }, highlight: { type: "string" }, strength: { type: "number" } } } }, required: ["slide"] } },
+  { name: "restyle_board", description: `Re-theme the whole board in ONE call: sets every slide's background and moving backdrop, and recolours every table and price list (titles, headers, items, prices), text and divider line. Use this first for any theme, season, holiday or colour-scheme request (Ramadan, Eid, Christmas, fall, "make it blue"…) instead of many update_element calls; then fix only what it can't reach (html boards, a single odd element). Either pick a ready look by id: ${LOOKS.map((l) => `${l.id} (${l.name})`).join(", ")}; or give your own colours (anything left out comes from the look, if one is given). sparkles is the backdrop, as in set_slide. titleBadge is a solid sign behind each table title ("" for none). panel (light backgrounds only) refills big shapes so dark text stays readable. Leave slides out to restyle every slide.`,
+    parameters: { type: "object", properties: {
+      look: { type: "string", enum: LOOKS.map((l) => l.id) }, background: { type: "string", description: "CSS colour or gradient" },
+      sparkles: { type: "object", properties: { off: { type: "boolean" }, type: { type: "string", enum: ["sparkles", "snow", "leaves", "petals", "sun"] }, color: { type: "string" }, highlight: { type: "string" }, strength: { type: "number" } } },
+      title: { type: "string" }, header: { type: "string" }, text: { type: "string" }, price: { type: "string" }, rule: { type: "string" },
+      titleBadge: { type: "string" }, shine: { type: "string" }, panel: { type: "string" },
+      slides: { type: "array", items: { type: "integer" }, description: "Only these slides (numbers from 0)" } }, required: [] } },
   { name: "add_slide", description: "Add an empty slide at the end. Returns its number.",
     parameters: { type: "object", properties: { background: { type: "string" }, duration: { type: "number" } }, required: [] } },
   { name: "delete_slide", description: "Delete a slide.",
@@ -100,13 +108,15 @@ export async function* runDesignAgent(cfg: AiConfig, opts: {
 
   let reply = "";
   let waited = 0; // seconds spent waiting for the provider's per-minute limit in this request
+  let hiccups = 0; // the provider's own passing errors (500/503) asked again in this request
   for (let step = 0; step < MAX_STEPS; step++) {
     let r;
     for (;;) {
       try { r = await session.step(); break; } catch (e) {
         // asked to slow down: wait it out and carry on (up to ~3 minutes in all), saying so, instead of failing
         const wait = rateLimitWait(e);
-        if (wait === null || waited + wait > 200) {
+        const hiccup = e instanceof AiHttpError && serverHiccup(e.status);
+        if (wait === null || waited + wait > 200 || (hiccup && ++hiccups > 3)) {
           // keep what's been done so far (the owner can undo it as one change) rather than throwing it away
           if (!ctx.changed) throw e;
           yield { t: "done", reply: `${reply ? reply + " " : ""}I made part of the change, then ${aiErrorMessage(e, cfg)}`, design: ctx.design };
@@ -114,7 +124,8 @@ export async function* runDesignAgent(cfg: AiConfig, opts: {
         }
         waited += wait;
         for (let left = Math.ceil(wait); left > 0; left -= 5) {
-          yield { t: "status", text: `${PROVIDER_NAME[cfg.provider]} asked Boardly to slow down for a moment. Carrying on in ${left} s…` };
+          yield { t: "status", text: hiccup ? `${PROVIDER_NAME[cfg.provider]} had a hiccup. Trying again in ${left} s…`
+            : `${PROVIDER_NAME[cfg.provider]} asked Boardly to slow down for a moment. Carrying on in ${left} s…` };
           await new Promise((res) => setTimeout(res, Math.min(5, left) * 1000));
         }
         yield { t: "status", text: "Carrying on…" };

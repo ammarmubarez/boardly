@@ -207,7 +207,8 @@ uses Back for its own server dialog, so install 0.4 once on older TVs (below).
 - **AI assistant:** type, or speak. *Speak* uses Android's speech recogniser through the remote's mic (TV app 0.5+,
   Google TV / onn); where there is none (some Fire TVs), the on-screen keyboard's mic dictates into the box. It uses
   the store's own AI key, like the website's assistant, and its answer is only a preview.
-- **Suggested Looks:** colour schemes and seasonal looks, this season's first (by month: December starts winter).
+- **Suggested Looks:** colour schemes and seasonal looks, this season's first (by month: December starts winter),
+  then Ramadan & Eid looks (Ramadan nights, Lantern glow, Eid green & gold).
   They're a carousel of cards (→ ← move, like Home's Choose the menu); resting on a card tries the look on the
   preview, OK puts it on the draft. The assistant on the TV answers with a quicker, lighter pass (low effort) than
   the website's. Seasonal looks bring a moving
@@ -441,7 +442,11 @@ shown again.
 input tokens a minute on some models). Every step of the assistant re-sends the board, so it's told to make all the
 edits a request needs together in one step rather than one edit per step. When a provider still says "slow down", the
 assistant waits as long as it asks (showing a countdown) and carries on, for up to about 3 minutes in all; if it
-had already made part of the change by then, that part is kept as one change the owner can undo.
+had already made part of the change by then, that part is kept as one change the owner can undo. A theme or colour
+scheme for the whole board ("make it Ramadan themed", "make it blue") is a single `restyle_board` step: it takes a
+ready look by id or the assistant's own colours and recolours every slide's background, backdrop, tables, price lists,
+text and dividers at once. A provider's own passing fault (Gemini's "Internal error encountered", 500/502/503/504) is
+asked again: twice quietly, then up to three more times with a "had a hiccup" countdown.
 
 Every request is logged in `ai_usage` against the key that paid for it (store, provider, model, provider calls,
 input and output tokens), and shown month by month on the store's AI tab, to check the provider's bill against.

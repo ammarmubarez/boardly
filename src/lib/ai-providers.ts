@@ -86,7 +86,7 @@ async function call(provider: Provider, url: string, init: RequestInit, timeoutM
       return await callOnce(provider, url, init, timeoutMs);
     } catch (e) {
       const q = e instanceof AiHttpError && (e.status === 429 || e.status === 503) ? e.quota : undefined;
-      const wait = e instanceof AiHttpError && e.status === 503 ? 5 : q && !q.none && !q.billing && q.per !== "day" ? q.retryAfter ?? 10 : 0;
+      const wait = e instanceof AiHttpError && serverHiccup(e.status) ? 3 : q && !q.none && !q.billing && q.per !== "day" ? q.retryAfter ?? 10 : 0;
       if (!wait || wait > 12 || attempt >= 2) throw e;
       await new Promise((r) => setTimeout(r, wait * 1000));
     }
@@ -365,9 +365,12 @@ export async function listModels(provider: Provider, key: string): Promise<Model
  * Seconds to wait before trying again when a provider asked us to slow down (a per-minute limit), or null when
  * waiting won't help (a daily limit, no access to the model, out of credit, or not a rate limit at all).
  */
+/** A provider's own passing fault (Gemini's "Internal error encountered", overloaded, a gateway timeout): asking again usually works. */
+export const serverHiccup = (status: number) => status === 500 || status === 502 || status === 503 || status === 504;
+
 export function rateLimitWait(e: unknown): number | null {
   if (e instanceof AiHttpError) {
-    if (e.status === 503) return 5;
+    if (serverHiccup(e.status)) return 5;
     const q = e.quota;
     if (e.status !== 429 || !q || q.none || q.billing || q.per === "day") return null;
     return Math.min(Math.max(q.retryAfter ?? 30, 5), 65);

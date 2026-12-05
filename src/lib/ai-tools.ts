@@ -4,6 +4,7 @@ import {
 } from "./design";
 import { applyPrices, extractPrices } from "./prices";
 import { cleanBreaks, fitDesign } from "./fit";
+import { LOOKS, applyLookToSlide, type Look } from "./looks";
 
 /**
  * The design assistant's tools. They act on an in-memory copy of the menu that the editor sent; the result goes
@@ -161,6 +162,36 @@ export function runTool(ctx: ToolContext, name: string, input: unknown): string 
       ctx.changed = true;
       return "slide updated";
     }
+    case "restyle_board": {
+      // a whole theme in one call: background, backdrop and every title, header, item, price and divider colour
+      const base = typeof input.look === "string" ? LOOKS.find((l) => l.id === input.look) : undefined;
+      if (typeof input.look === "string" && !base) throw new ToolError(`unknown look; use one of ${LOOKS.map((l) => l.id).join(", ")}`);
+      if (!base && typeof input.background !== "string") throw new ToolError("give a look, or at least a background and colours");
+      const text = color(input.text, base?.text ?? "#f4f1e6");
+      const title = color(input.title, base?.title ?? text);
+      let effect = base?.effect;
+      if (input.sparkles === false || input.sparkles?.off === true) effect = undefined;
+      else if (isObj(input.sparkles)) effect = { type: (EFFECTS as readonly string[]).includes(input.sparkles.type) ? input.sparkles.type : "sparkles",
+        color: color(input.sparkles.color, effect?.color ?? title), highlight: color(input.sparkles.highlight, effect?.highlight ?? "#ffffff"),
+        strength: num(input.sparkles.strength, effect?.strength ?? 0.6, 0.1, 1) };
+      const look: Look = {
+        id: "custom", name: "", note: "",
+        background: color(input.background, base?.background ?? "#111111"),
+        ...(effect ? { effect } : {}),
+        title, text,
+        titleBg: color(input.titleBadge, base?.titleBg ?? ""),
+        header: color(input.header, base?.header ?? text),
+        price: color(input.price, base?.price ?? title),
+        rule: color(input.rule, base?.rule ?? color(input.header, base?.header ?? text)),
+        shine: color(input.shine, base?.shine ?? title),
+        ...(typeof input.panel === "string" ? { panel: color(input.panel, "") } : base?.panel ? { panel: base.panel } : {}),
+      };
+      const only = Array.isArray(input.slides) ? new Set(input.slides.filter((n: unknown) => typeof n === "number")) : null;
+      if (only) for (const n of only) slideAt(ctx, n);
+      ctx.design = { ...d, slides: d.slides.map((sl, i) => (!only || only.has(i) ? applyLookToSlide(sl, look) : sl)) };
+      ctx.changed = true;
+      return `restyled ${only ? `slide(s) ${[...only].join(", ")}` : "every slide"}; tables, price lists, text and divider lines now use the theme's colours. Html boards keep their own colours: restyle those with update_element if there are any.`;
+    }
     case "add_slide": {
       if (d.slides.length >= 50) throw new ToolError("a menu can have at most 50 slides");
       d.slides.push({ id: uid(), background: color(input.background, "#111111"), duration: num(input.duration, 12, 1, 600), elements: [] });
@@ -206,6 +237,7 @@ export function describeTool(name: string, input: any): string {
     case "delete_element": return `Removing an element${n}`;
     case "reorder_element": return `Reordering layers${n}`;
     case "set_slide": return `Changing slide ${num(input?.slide, 0) + 1}`;
+    case "restyle_board": return typeof input?.look === "string" ? `Putting on the ${LOOKS.find((l) => l.id === input.look)?.name ?? "new"} look` : "Restyling the whole board";
     case "add_slide": return "Adding a slide";
     case "delete_slide": return "Removing a slide";
     case "fit_to_slide": return typeof input?.slide === "number" ? `Fitting slide ${input.slide + 1} to the screen` : "Fitting every slide to the screen";
