@@ -116,7 +116,14 @@ export function StoreTree({ orgs, stores, screens, showOrg, emptyAction, menus =
                     </span>
                   </td>
                   <td><StorePill l={l} /></td>
-                  <td>{l.menu_name ? <Showing name={l.menu_name} slide={slides.get(l.default_menu_id ?? "")} /> : <span className="muted">—</span>}</td>
+                  <td>
+                    <span className="t-store-menus">
+                      {l.menu_name ? <Showing name={l.menu_name} slide={slides.get(l.default_menu_id ?? "")} /> : <span className="muted">No default menu</span>}
+                      <Link className="btn secondary sm" href={`${href}/menus`} onClick={(e) => e.stopPropagation()}>
+                        All menus{menus.length > 0 && ` (${menusAt(l).length})`}
+                      </Link>
+                    </span>
+                  </td>
                   <td><code className="mono">{l.enroll_code.slice(0, 4)} {l.enroll_code.slice(4)}</code></td>
                   <td className="right">
                     <Kebab label={`${l.name} actions`} items={[

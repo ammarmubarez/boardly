@@ -752,10 +752,12 @@ export function EditScreenDialog({ screen, menus, defaultMenuId, onClose }: {
  * Create a menu from a store or franchise page. `locations` are the stores the menu could be limited to;
  * pass `lockedLocationId` when the user can only make menus for one store (store managers).
  */
-export function CreateMenuButton({ orgId, orgName, locations, defaultLocationId = "", lockedLocationId, from, secondary }: {
+export function CreateMenuButton({ orgId, orgName, locations, defaultLocationId = "", lockedLocationId, from, secondary, card }: {
   orgId: string; orgName: string;
   locations: { id: string; name: string }[];
   defaultLocationId?: string; lockedLocationId?: string; from: string; secondary?: boolean;
+  /** draw the button as a "New menu" card, for a grid of menu cards */
+  card?: boolean;
 }) {
   const { busy, error, run, router, setError } = useAction();
   const [open, setOpen] = useState(false);
@@ -765,7 +767,11 @@ export function CreateMenuButton({ orgId, orgName, locations, defaultLocationId 
   const close = () => { setOpen(false); setError(""); };
   return (
     <>
-      <button type="button" className={secondary ? "secondary" : "primary"} onClick={() => setOpen(true)}>Create menu</button>
+      {card ? (
+        <button type="button" className="mcard-new" onClick={() => setOpen(true)}>
+          <span className="mcard-plus" aria-hidden>+</span><b>New menu</b><small>Start from a template</small>
+        </button>
+      ) : <button type="button" className={secondary ? "secondary" : "primary"} onClick={() => setOpen(true)}>Create menu</button>}
       <Modal open={open} onClose={close} title="Create menu">
         <form onSubmit={(e) => { e.preventDefault(); run(async () => {
           const m = await api("POST", "/api/menus", { name, template, orgId, locationId: locationId || undefined });

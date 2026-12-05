@@ -1,9 +1,10 @@
 import Link from "next/link";
 
-/** Overview | Prices | AI | History tabs under a store's page head. */
-export function StoreTabs({ id, on }: { id: string; on: "overview" | "prices" | "ai" | "history" }) {
+/** Overview | Menus | Prices | AI | History tabs under a store's page head. */
+export function StoreTabs({ id, on }: { id: string; on: "overview" | "menus" | "prices" | "ai" | "history" }) {
   const tabs = [
     { key: "overview", label: "Overview", href: `/admin/locations/${id}` },
+    { key: "menus", label: "Menus", href: `/admin/locations/${id}/menus` },
     { key: "prices", label: "Prices", href: `/admin/locations/${id}/prices` },
     { key: "ai", label: "AI", href: `/admin/locations/${id}/ai` },
     { key: "history", label: "History", href: `/admin/locations/${id}/history` },

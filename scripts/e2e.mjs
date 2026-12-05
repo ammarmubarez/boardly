@@ -123,6 +123,12 @@ check("wrong temporary password refused", (await mgr.req("POST", "/api/account/p
 check("too-short new password refused", (await mgr.req("POST", "/api/account/password", { current: "password123", next: "short" })).status === 400);
 check("manager chooses own password", (await mgr.req("POST", "/api/account/password", { current: "password123", next: "manager-pass-1" })).status === 200);
 check("dashboard opens after choosing a password", (await page(mgr, `/admin/locations/${locB.id}`)).status === 200);
+{
+  const r = await fetch(`${BASE}/admin/locations/${locB.id}/menus`, { headers: { cookie: mgr.cookie } });
+  const html = await r.text();
+  check("store menus page lists the store's menus as cards, with New menu", r.status === 200 && html.includes(menu.name) && !html.includes(storeMenu.name) && html.includes("New menu"));
+  check("store manager can't open another store's menus page", (await page(mgr, `/admin/locations/${locA.id}/menus`)).status === 404);
+}
 check("temporary password stops working", (await new Client().login({ email: `mgr-${suffix}@test.dev`, password: "password123" })).status === 401);
 check("store manager can't add logins", (await mgr.req("POST", "/api/users", { role: "location_manager", locationId: locB.id, email: `x-${suffix}@test.dev`, password: "password123" })).status === 403);
 check("store manager has no Team page", (await page(mgr, "/admin/team")).status !== 200);
