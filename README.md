@@ -186,7 +186,7 @@ http) can't use it.
 Back again or *Show the menu* returns to it, and Home closes by itself after 2 minutes untouched. Home has:
 
 - **Show the menu** (the big button).
-- **Choose the menu**: every menu the store can use, its own first; picking one puts it on this TV straight away, the
+- **Choose the menu**: every menu the store can use as a card with a picture of its first slide (with the store's prices), its own first; picking one puts it on this TV straight away, the
   same as the *Showing* dropdown on the website, and it's recorded in History as made by that TV, with Undo. So after
   changing or creating a menu on the website, either choose it for the TV on the website, or pick it on the TV.
   *Use the store's menu* goes back to the store's default.

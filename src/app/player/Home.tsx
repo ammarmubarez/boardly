@@ -6,18 +6,23 @@ import { appInfo, ls, native } from "./native";
 import { TvStage } from "./TvStage";
 import { Editor } from "./Editor";
 import type { Config } from "./Player";
+import { SlideView } from "@/components/SlideView";
+import { CANVAS_W, type Slide } from "@/lib/design";
 
 /** Back to the menu by itself after this long without a key press, so a TV is never left on Home (longer in the Editor). */
 const IDLE_MS = 2 * 60_000;
 const EDITOR_IDLE_MS = 15 * 60_000;
 const TOKEN_KEY = "boardly.token";
+/** Width of a menu card's picture on Home's 1920-wide screen (three cards a row). */
+const CARD_W = 424;
 
 interface HomeData {
   screen: { id: string; name: string };
   store: { name: string; franchise: string; address: string; city: string; state: string; zip: string; phone: string; timezone: string };
   chosen: string | null;
   storeDefault: { id: string; name: string } | null;
-  menus: { id: string; name: string; scope: "franchise" | "store"; updated_at: string }[];
+  /** preview: the menu's first slide (null on an empty menu, or from a server before cards had pictures) */
+  menus: { id: string; name: string; scope: "franchise" | "store"; updated_at: string; slides?: number; preview?: Slide | null }[];
   app: { versionCode: number; versionName: string } | null;
 }
 type Panel = "tiles" | "editor" | "menus" | "store" | "settings" | "update" | "about" | "privacy";
@@ -197,23 +202,31 @@ function MenusPanel({ data, loadError, onRetry, onChosen }: { data: HomeData | n
       setBusy(null);
     }
   }
-  const row = (id: string | null, name: string, sub: string, first = false) => {
+  const card = (id: string | null, name: string, sub: string, sub2: string, preview: Slide | null | undefined) => {
     const on = (id ?? null) === data.chosen;
+    const key = id ?? "default";
     return (
-      <button key={id ?? "default"} className={`th-row${on ? " on" : ""}`} data-nav data-first={first || on ? "" : undefined}
+      <button key={key} className={`th-card${on ? " on" : ""}`} data-nav data-first={on ? "" : undefined}
         disabled={busy !== null} onClick={() => choose(id)}>
-        <span className="th-row-name">{name}</span>
-        <span className="th-row-sub">{busy === (id ?? "default") ? "Switching…" : on ? "Showing now" : sub}</span>
+        <span className="th-card-pic">
+          {preview ? <SlideView slide={preview} scale={CARD_W / CANVAS_W} playVideo={false} /> : <span className="th-card-empty">No slides yet</span>}
+          {(on || busy === key) && <span className="th-card-badge">{busy === key ? "Switching…" : "Showing now"}</span>}
+        </span>
+        <span className="th-card-name">{name}</span>
+        <span className="th-card-sub">{sub}</span>
+        {sub2 && <span className="th-card-sub">{sub2}</span>}
       </button>
     );
   };
+  const def = data.storeDefault ? data.menus.find((m) => m.id === data.storeDefault!.id) : undefined;
+  const slides = (n?: number) => (n && n > 1 ? ` · ${n} slides` : "");
   return (
     <>
       <p className="th-lead">The menu you pick shows on this TV within a few seconds. You can also change it on the Boardly website.</p>
       {error && <p className="th-error">{error}</p>}
-      <div className="th-scroll th-list">
-        {row(null, data.storeDefault ? `Store default · ${data.storeDefault.name}` : "Store default", "Whatever the store shows unless a TV picks its own", !data.chosen)}
-        {data.menus.map((m) => row(m.id, m.name, `${m.scope === "franchise" ? "Shared with every store" : "This store's own"} · updated ${when(m.updated_at)}`))}
+      <div className="th-scroll th-cards">
+        {card(null, "Store default", data.storeDefault ? `Now: ${data.storeDefault.name}` : "No default menu yet", "Follows the store if it changes", def?.preview)}
+        {data.menus.map((m) => card(m.id, m.name, m.scope === "franchise" ? "Shared with every store" : "This store's own", `Updated ${when(m.updated_at)}${slides(m.slides)}`, m.preview))}
         {data.menus.length === 0 && <p className="th-lead">There are no menus yet. Create one on the Boardly website.</p>}
       </div>
     </>

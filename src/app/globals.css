@@ -1029,3 +1029,21 @@ button.hist-toggle:hover { background: none; text-decoration: underline; }
   .sim-stage.sim-full { flex-direction: column; padding: 8px; }
   .sim-full:not(.sim-noremote) .sim-full-bar { right: 14px; }
 }
+
+/* TV Home: Choose the menu, as cards with a picture of each menu's first slide */
+.th-cards { display: grid; grid-template-columns: repeat(3, 424px); gap: 30px 34px; padding: 12px; align-content: start; flex: 1; min-height: 0;
+  overflow-y: auto; scrollbar-width: none; }
+.th-cards::-webkit-scrollbar { display: none; }
+.th-card { all: unset; box-sizing: border-box; display: flex; flex-direction: column; gap: 6px; cursor: pointer; border-radius: 22px; padding: 0 0 14px;
+  transition: transform .12s; }
+.th-card-pic { position: relative; width: 424px; height: 238.5px; border-radius: 18px; overflow: hidden; background: #ffffff12;
+  border: 4px solid transparent; box-sizing: content-box; margin: -4px; transition: border-color .12s, box-shadow .12s; }
+.th-card-pic > div:first-child { pointer-events: none; }
+.th-card.on .th-card-pic { border-color: #3ecf8e; }
+.th-card:focus { outline: none; transform: scale(1.04); }
+.th-card:focus .th-card-pic { border-color: #5ab0ff; box-shadow: 0 0 0 8px #5ab0ff55, 0 18px 40px #0009; }
+.th-card-empty { position: absolute; inset: 0; display: grid; place-items: center; font-size: 24px; color: #ffffff80; }
+.th-card-badge { position: absolute; left: 14px; bottom: 14px; padding: 6px 16px; border-radius: 999px; background: #3ecf8e; color: #04140c;
+  font-size: 20px; font-weight: 700; }
+.th-card-name { margin-top: 12px; font-size: 28px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.th-card-sub { font-size: 20px; color: #ffffff99; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
