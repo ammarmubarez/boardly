@@ -1,12 +1,14 @@
 "use client";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { LocationRow, ScreenTreeRow, StoreFormOrg, TreeMenu } from "@/lib/queries";
 import { Empty } from "./page";
 import { Kebab } from "./ui";
 import { AddScreenDialog, CreateLocationDialog, EditLocationDialog, EditOrgDialog, EditScreenDialog } from "./forms";
 import { AiDialog } from "./AiDialog";
+import { SlideView } from "./SlideView";
+import { CANVAS_W, type Slide } from "@/lib/design";
 
 const OPEN_KEY = "boardly.storeTree.closed";
 
@@ -28,6 +30,7 @@ export function StoreTree({ orgs, stores, screens, showOrg, emptyAction, menus =
   formOrgs?: StoreFormOrg[];
 }) {
   const router = useRouter();
+  const slides = useMemo(() => new Map(menus.map((m) => [m.id, m.slide ?? null])), [menus]);
   const [dialog, setDialog] = useState<Dialog | null>(null);
   const closeDialog = () => setDialog(null);
   const menusAt = (l: { id: string; org_id: string }) => menus.filter((m) => m.org_id === l.org_id && (!m.location_id || m.location_id === l.id));
@@ -113,7 +116,7 @@ export function StoreTree({ orgs, stores, screens, showOrg, emptyAction, menus =
                     </span>
                   </td>
                   <td><StorePill l={l} /></td>
-                  <td>{l.menu_name ?? <span className="muted">—</span>}</td>
+                  <td>{l.menu_name ? <Showing name={l.menu_name} slide={slides.get(l.default_menu_id ?? "")} /> : <span className="muted">—</span>}</td>
                   <td><code className="mono">{l.enroll_code.slice(0, 4)} {l.enroll_code.slice(4)}</code></td>
                   <td className="right">
                     <Kebab label={`${l.name} actions`} items={[
@@ -136,7 +139,9 @@ export function StoreTree({ orgs, stores, screens, showOrg, emptyAction, menus =
                       </span>
                     </td>
                     <td><ScreenStatus s={s} /></td>
-                    <td>{s.menu_name ?? <span className="muted">{l.menu_name ? `${l.menu_name} (store default)` : "—"}</span>}</td>
+                    <td>{s.menu_name ? <Showing name={s.menu_name} slide={slides.get(s.menu_id ?? "")} />
+                      : l.menu_name ? <Showing name={l.menu_name} note="store default" slide={slides.get(l.default_menu_id ?? "")} />
+                      : <span className="muted">—</span>}</td>
                     <td />
                     <td className="right">
                       <Kebab label={`${s.name} actions`} items={[
@@ -200,6 +205,32 @@ type Dialog =
   | { k: "addScreen"; store: LocationRow }
   | { k: "editScreen"; screen: ScreenTreeRow; store: LocationRow }
   | { k: "ai"; orgId: string; storeId?: string; name: string };
+
+/** A menu's name with a small picture of its first slide; pointing at the picture shows it bigger. */
+function Showing({ name, slide, note }: { name: string; slide?: Slide | null; note?: string }) {
+  const [big, setBig] = useState(false);
+  // the Stores page can list hundreds of TVs: draw a picture only once its row scrolls into view
+  const ref = useRef<HTMLSpanElement>(null);
+  const [seen, setSeen] = useState(false);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || seen) return;
+    if (typeof IntersectionObserver === "undefined") { setSeen(true); return; }
+    const io = new IntersectionObserver((e) => { if (e.some((x) => x.isIntersecting)) { setSeen(true); io.disconnect(); } }, { rootMargin: "300px" });
+    io.observe(el);
+    return () => io.disconnect();
+  }, [seen]);
+  return (
+    <span className="t-showing">
+      <span className="t-thumb" ref={ref} onMouseEnter={() => setBig(true)} onMouseLeave={() => setBig(false)}>
+        {slide && seen ? <SlideView slide={slide} scale={THUMB_W / CANVAS_W} playVideo={false} /> : <span className="t-thumb-none" />}
+        {big && slide && <span className="t-thumb-big" role="tooltip"><SlideView slide={slide} scale={BIG_W / CANVAS_W} playVideo={false} /></span>}
+      </span>
+      <span className={note ? "muted" : undefined}>{name}{note && ` (${note})`}</span>
+    </span>
+  );
+}
+const THUMB_W = 80, BIG_W = 400;
 
 function Chevron({ open, onClick, label, empty }: { open: boolean; onClick: () => void; label: string; empty?: boolean }) {
   if (empty) return <span className="t-chev-space" aria-hidden />;
