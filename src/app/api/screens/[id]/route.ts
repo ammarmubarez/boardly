@@ -3,6 +3,7 @@ import { logActivity, screenSnapshot } from "@/lib/activity";
 import { q, q1 } from "@/lib/db";
 import { apiUser, getLocationFor, HttpError } from "@/lib/auth";
 import { assertMenuAssignable } from "@/lib/locations";
+import { cleanMac, cleanSerial } from "@/lib/hardware";
 
 type Ctx = { params: Promise<{ id: string }> };
 
@@ -34,8 +35,13 @@ export const PATCH = route<Ctx>(async (req, { params }) => {
     if (b.part !== null && !(Number.isInteger(b.part) && b.part >= 0 && b.part <= 3)) throw new HttpError(400, "part must be 0–3, or null for the whole menu");
     part = b.part;
   }
-  const updated = (await q<any>("update screens set name=$2, menu_id=$3, rotation=$4, span_part=$5 where id=$1 returning id,name,menu_id,rotation,span_part",
-    [s.id, name, menuId, rotation, part]))[0];
+  // the box's serial number and MAC address, typed in (from its label, or the router)
+  const serial = "serial" in b ? cleanSerial(b.serial) : s.serial ?? null;
+  const mac = "mac" in b ? cleanMac(b.mac) : s.mac ?? null;
+  const hwSource = "serial" in b || "mac" in b ? (serial || mac ? "typed" : null) : s.hw_source ?? null;
+  const updated = (await q<any>(
+    "update screens set name=$2, menu_id=$3, rotation=$4, span_part=$5, serial=$6, mac=$7, hw_source=$8 where id=$1 returning id,name,menu_id,rotation,span_part,serial,mac",
+    [s.id, name, menuId, rotation, part, serial, mac, hwSource]))[0];
   await logActivity(u, { orgId: loc.org_id, locationId: loc.id, action: "screen.edit", targetId: s.id, targetName: name,
     summary: `changed the screen “${name}”`, before, after: await screenSnapshot(s.id) });
   return json(updated);

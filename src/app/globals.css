@@ -261,6 +261,15 @@ select.ghost { background-color: transparent; }
 .tile b { display: block; font-size: 26px; font-weight: 700; letter-spacing: -.02em; line-height: 1.1; font-variant-numeric: tabular-nums; }
 .tile b.ok { color: var(--ok); }
 .tile b.bad { color: var(--bad); }
+.tile small { display: block; font-size: 12px; color: var(--muted); margin-top: 4px; }
+a.tile-link { color: inherit; text-decoration: none; transition: border-color .15s, background .15s; }
+a.tile-link:hover { border-color: var(--line-2); background: var(--soft); }
+a.tile-link small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--ink); font-weight: 600; text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--faint); }
+.tbl.tvs td { vertical-align: top; }
+.tbl.tvs .mono { font-size: 12px; }
+.tvs-none { padding: 24px 0; }
+.toolbar .seg { flex: 0 0 auto; }
+.toolbar .search { flex: 1; max-width: 360px; }
 
 /* ---------- tables ---------- */
 .tbl-wrap { overflow-x: auto; max-width: 100%; }
@@ -844,6 +853,8 @@ button.hist-toggle:hover { background: none; text-decoration: underline; }
 .meter i { display: block; height: 100%; background: var(--ok); }
 .meter i.hot { background: var(--bad); }
 .tiles:has(.tile:nth-child(5)) { grid-template-columns: repeat(5, 1fr); }
+.tiles:has(.tile:nth-child(6)) { grid-template-columns: repeat(6, 1fr); }
+@media (max-width: 1100px) { .tiles:has(.tile:nth-child(6)) { grid-template-columns: repeat(3, 1fr); } }
 @media (max-width: 900px) { .tiles:has(.tile:nth-child(5)) { grid-template-columns: repeat(2, 1fr); } }
 
 /* ---------- store page: TV editor PIN ---------- */

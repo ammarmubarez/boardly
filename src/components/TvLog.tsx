@@ -6,7 +6,7 @@ import { Modal } from "./ui";
 
 interface Ev { at: string; kind: string; message: string; source: string }
 interface Log {
-  name: string; timezone: string; appVersion: string | null; model: string | null; online: boolean;
+  name: string; timezone: string; appVersion: string | null; model: string | null; serial: string | null; mac: string | null; online: boolean;
   vitals: Record<string, string | number | boolean> | null; vitalsAt: string | null; lastSeen: string | null; events: Ev[];
   why: { current: boolean; since: string | null; outage: string | null; cause: string | null } | null;
 }
@@ -41,7 +41,7 @@ export function TvLog({ screenId, name, onClose }: { screenId: string; name: str
 
   function download() {
     if (!log) return;
-    const lines = [`Boardly diagnostic log: ${log.name}`, `App ${log.appVersion ?? "?"}${log.model ? ` · ${log.model}` : ""} · times in ${log.timezone}`,
+    const lines = [`Boardly diagnostic log: ${log.name}`, `App ${log.appVersion ?? "?"}${log.model ? ` · ${log.model}` : ""}${log.serial ? ` · SN ${log.serial}` : ""}${log.mac ? ` · MAC ${log.mac}` : ""} · times in ${log.timezone}`,
       `Readings${log.vitalsAt ? ` (${when(log.vitalsAt)})` : ""}: ${JSON.stringify(log.vitals ?? {})}`, "",
       ...[...log.events].reverse().map((e) => `${fmt(e.at, { year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false })}\t${SOURCE[e.source] ?? e.source}\t${kindInfo(e.kind).label}${e.message ? `: ${e.message}` : ""}`)];
     const a = document.createElement("a");
@@ -62,6 +62,7 @@ export function TvLog({ screenId, name, onClose }: { screenId: string; name: str
     ...(typeof v.screenOn === "boolean" ? [["Screen", v.screenOn ? "On" : "Standby"] as [string, string]] : []),
     ...(typeof v.pageUpMin === "number" ? [["Menu page running for", duration(v.pageUpMin)] as [string, string]] : []),
     ...(typeof v.pageMemMb === "number" ? [["Menu page memory", `${v.pageMemMb} MB`] as [string, string]] : []),
+    ...(log.serial || log.mac ? [["Box", [log.serial ? `SN ${log.serial}` : "", log.mac ? `MAC ${log.mac}` : ""].filter(Boolean).join(" · ")] as [string, string]] : []),
     ["Software", [v.app ? `Boardly ${v.app}` : log.appVersion ? `Boardly ${log.appVersion}` : "", v.android ? `Android ${v.android}` : "", v.webview ? `WebView ${String(v.webview).split(".")[0]}` : ""].filter(Boolean).join(" · ") || "—"],
   ] : [];
 

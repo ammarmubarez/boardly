@@ -664,6 +664,31 @@ check("TV app downloads without signing in", apk.status === 200 && apk.headers.g
   const cfg = (await new Client().req("GET", "/api/device/config", null, tvAuth)).data;
   check("helper: the TV gets its screen and menu", cfg?.screenName === "Helper TV" && cfg.design?.slides?.length >= 1);
 
+  // the box's serial number and MAC address: read by the helper, typed in, cleared with the TV
+  check("hw: the scan reads each TV's serial and MAC", tv?.serial === "R9ONN4K0012345" && tv?.mac === "1C:3B:F3:12:AB:90", JSON.stringify(tv));
+  const hwId = installed?.result?.screenId;
+  const hwLog = (await owner.req("GET", `/api/screens/${hwId}/diag`)).data;
+  check("hw: installing notes them on the screen", hwLog?.serial === "R9ONN4K0012345" && hwLog?.mac === "1C:3B:F3:12:AB:90", JSON.stringify(hwLog && { serial: hwLog.serial, mac: hwLog.mac }));
+  check("hw: a bad MAC is refused", (await owner.req("PATCH", `/api/screens/${hwId}`, { mac: "not-a-mac" })).status === 400);
+  const typed = await owner.req("PATCH", `/api/screens/${hwId}`, { serial: " SN-778 ", mac: "aa-bb-cc-dd-ee-0f" });
+  check("hw: typed in, and the MAC written the usual way", typed.status === 200 && typed.data.serial === "SN-778" && typed.data.mac === "AA:BB:CC:DD:EE:0F", JSON.stringify(typed.data));
+  // a TV that already runs Boardly: its app reports its address; a scan finding that address notes the box's details
+  await new Client().req("POST", "/api/device/diag", { events: [], vitals: { ip: "192.168.77.20", app: "0.8.1" } }, tvAuth);
+  fs.writeFileSync(adbLog + ".hasapp", "");
+  const rescan = await jobDone((await owner.req("POST", `/api/helpers/${link.data.helperId}/jobs`, { kind: "scan", locationId: locA.id })).data.id);
+  const matched = (await owner.req("GET", `/api/screens/${hwId}/diag`)).data;
+  check("hw: Find TVs notes them on a TV that already runs Boardly", rescan?.status === "done" && rescan.result.tvs[0]?.hasApp && matched?.serial === "R9ONN4K0012345" && matched?.mac === "1C:3B:F3:12:AB:90", JSON.stringify({ s: matched?.serial, m: matched?.mac }));
+  await owner.req("PATCH", `/api/screens/${hwId}`, { serial: "SN-778" });
+  const html = async (p) => (await fetch(BASE + p, { headers: { cookie: owner.cookie } })).text();
+  const tvsPage = await html("/admin/tvs");
+  check("hw: the TVs page lists the TV with its serial", tvsPage.includes("SN-778") && tvsPage.includes("Helper TV"));
+  const home = await html("/admin");
+  check("hw: home has a TVs offline tile that opens the list", home.includes("TVs offline") && home.includes('href="/admin/tvs"'));
+  check("hw: another franchise can't set them", (await other.req("PATCH", `/api/screens/${hwId}`, { serial: "X123" })).status === 404);
+  await owner.req("POST", `/api/screens/${hwId}/disconnect`);
+  const gone = (await owner.req("GET", `/api/screens/${hwId}/diag`)).data;
+  check("hw: disconnecting the TV clears them", gone?.serial === null && gone?.mac === null);
+
   check("helper: removed by the owner", (await owner.req("DELETE", `/api/helpers/${link.data.helperId}`)).status === 200);
   await waitFor(() => out.includes("removed from Boardly"), 10_000);
   check("helper: notices it was removed and asks for a new code", out.includes("removed from Boardly"));

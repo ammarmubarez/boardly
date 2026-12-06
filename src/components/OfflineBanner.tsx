@@ -29,6 +29,7 @@ export async function OfflineBanner({ scope, links = true }: { scope: Parameters
             </li>
           ))}
         </ul>
+        {links && <Link className="link small" href="/admin/tvs">See every offline TV, with its address and diagnostic log</Link>}
       </div>
     </div>
   );

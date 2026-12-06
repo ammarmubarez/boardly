@@ -159,6 +159,10 @@ object Diag {
                 v.put("wifiDbm", caps.signalStrength)
             }
             if (caps != null) v.put("downMbps", caps.linkDownstreamBandwidthKbps / 1000)
+            // the TV's address on the store's network: Boardly Helper finds the same TV there and reads its serial and MAC
+            cm.getLinkProperties(cm.activeNetwork)?.linkAddresses
+                ?.firstOrNull { it.address is java.net.Inet4Address && !it.address.isLoopbackAddress }
+                ?.let { v.put("ip", it.address.hostAddress) }
         } catch (_: Exception) { }
         try { v.put("screenOn", ctx.getSystemService(PowerManager::class.java).isInteractive) } catch (_: Exception) { }
         v.put("uptimeMin", SystemClock.elapsedRealtime() / 60_000)

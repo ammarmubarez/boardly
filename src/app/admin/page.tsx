@@ -7,6 +7,7 @@ import { CreateLocationButton, CreateOrgButton } from "@/components/forms";
 import { LocationsTable } from "@/components/LocationsTable";
 import { Empty, PageHead, Section, Tile, Tiles } from "@/components/page";
 import { OfflineBanner } from "@/components/OfflineBanner";
+import { listTvs } from "@/lib/tvs";
 
 export default async function Overview() {
   const u = await requireUser();
@@ -18,6 +19,9 @@ export default async function Overview() {
   const online = locations.reduce((a, l) => a + l.online, 0);
   const admin = u.role === "platform_admin";
   const formOrgs = await storeFormOrgs(u);
+  const tvs = await listTvs(u);
+  const down = tvs.filter((t) => !t.online);
+  const downStores = new Set(down.map((t) => t.location_id)).size;
 
   const orgs = admin
     ? await q<{ id: string; name: string; stores: number; screens: number; online: number; owners: string | null }>(
@@ -47,6 +51,8 @@ export default async function Overview() {
         <Tile label="Stores" value={locations.length} />
         <Tile label="TVs connected" value={screens} />
         <Tile label="Online now" value={online} tone={screens === 0 ? undefined : online < screens ? "bad" : "ok"} />
+        <Tile label="TVs offline" value={down.length} tone={tvs.length === 0 ? undefined : down.length ? "bad" : "ok"} href="/admin/tvs"
+          note={down.length ? `${downStores} store${downStores === 1 ? "" : "s"} · see which` : tvs.length ? "See every TV" : undefined} />
         <Tile label="Menus" value={menus.length} />
       </Tiles>
 

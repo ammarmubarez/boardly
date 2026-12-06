@@ -1,4 +1,5 @@
 /** Server-safe layout bits: page header with one primary action, section headers, stat tiles, empty states. */
+import Link from "next/link";
 import type { ReactNode } from "react";
 
 export function PageHead({ title, sub, actions, crumb }: { title: ReactNode; sub?: ReactNode; actions?: ReactNode; crumb?: ReactNode }) {
@@ -26,8 +27,9 @@ export function Section({ title, sub, aside, children, className = "" }: { title
 }
 
 export function Tiles({ children }: { children: ReactNode }) { return <div className="tiles">{children}</div>; }
-export function Tile({ label, value, tone }: { label: string; value: ReactNode; tone?: "ok" | "bad" }) {
-  return <div className="tile"><span>{label}</span><b className={tone}>{value}</b></div>;
+export function Tile({ label, value, tone, href, note }: { label: string; value: ReactNode; tone?: "ok" | "bad"; href?: string; note?: string }) {
+  const inner = <><span>{label}</span><b className={tone}>{value}</b>{note && <small>{note}</small>}</>;
+  return href ? <Link className="tile tile-link" href={href}>{inner}</Link> : <div className="tile">{inner}</div>;
 }
 
 export function Empty({ title, text, action, icon = "screen" }: { title: string; text?: string; action?: ReactNode; icon?: "screen" | "store" | "menu" | "org" }) {

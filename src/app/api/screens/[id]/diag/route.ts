@@ -6,8 +6,8 @@ import { explain, tvLog } from "@/lib/diagnostics";
 /** GET ?days=7 — a TV's diagnostic log, its latest readings and the likely reason for its latest outage. */
 export const GET = route<{ params: Promise<{ id: string }> }>(async (req, { params }) => {
   const u = await apiUser();
-  const s = await q1<{ id: string; name: string; location_id: string; app_version: string | null; device_info: any }>(
-    "select id, name, location_id, app_version, device_info from screens where id = $1", [(await params).id]);
+  const s = await q1<{ id: string; name: string; location_id: string; app_version: string | null; device_info: any; serial: string | null; mac: string | null }>(
+    "select id, name, location_id, app_version, device_info, serial, mac from screens where id = $1", [(await params).id]);
   if (!s) throw new HttpError(404, "Screen not found");
   const loc = await getLocationFor(u, s.location_id);
   const days = Math.min(30, Math.max(1, Number(new URL(req.url).searchParams.get("days")) || 7));
@@ -20,6 +20,6 @@ export const GET = route<{ params: Promise<{ id: string }> }>(async (req, { para
        from screens where location_id = $1 and id <> $3 and token_hash is not null and last_seen_at is not null
         and coalesce(device_info->>'ua', '') not like '%BoardlySim%'`, [s.location_id, log.lastSeen ?? new Date().toISOString(), s.id]);
   const store = { others: others.length, othersOnline: others.filter((o) => o.online).length, wentTogether: others.filter((o) => !o.online && o.together).length };
-  return json({ name: s.name, timezone: loc.timezone, appVersion: s.app_version, model: s.device_info?.model ?? null, online,
+  return json({ name: s.name, timezone: loc.timezone, appVersion: s.app_version, model: s.device_info?.model ?? null, serial: s.serial ?? null, mac: s.mac ?? null, online,
     ...log, why: explain(log.events, log.lastSeen, online, store) });
 });

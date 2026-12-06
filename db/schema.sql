@@ -372,6 +372,11 @@ create index if not exists tv_events_screen_at on tv_events(screen_id, at desc);
 -- the TV's latest health readings (Wi-Fi signal, memory, uptime, …), from its last diagnostics report
 alter table screens add column if not exists vitals jsonb;
 alter table screens add column if not exists vitals_at timestamptz;
+-- the physical box: its serial number (on its label) and its network MAC address, read by Boardly Helper over adb or
+-- typed in; cleared when another TV takes the screen's place
+alter table screens add column if not exists serial text;
+alter table screens add column if not exists mac text;
+alter table screens add column if not exists hw_source text;   -- 'helper' or 'typed'
 
 -- Point of sale: a franchise's Square account(s). Prices on the boards follow Square's (src/lib/pos.ts).
 -- Tokens are encrypted with APP_SECRET. `catalog` and `pos_locations` are Square's items and locations as of the

@@ -14,6 +14,6 @@ export const POST = route<{ params: Promise<{ id: string }> }>(async (_req, { pa
   const loc = await getLocationFor(u, s.location_id);
   await logActivity(u, { orgId: loc.org_id, locationId: loc.id, action: "screen.disconnect", targetId: s.id, targetName: s.name,
     summary: `disconnected the TV from “${s.name}”` });
-  await q("update screens set token_hash = null, device_info = '{}'::jsonb, last_seen_at = null, identify_until = null where id = $1", [s.id]);
+  await q("update screens set token_hash = null, device_info = '{}'::jsonb, last_seen_at = null, identify_until = null, serial = null, mac = null, hw_source = null, vitals = null, vitals_at = null where id = $1", [s.id]);
   return json({ ok: true });
 });

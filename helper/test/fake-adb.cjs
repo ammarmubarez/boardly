@@ -13,8 +13,13 @@ if (cmd[0] === "shell") {
   const s = cmd.slice(1).join(" ");
   if (s === "getprop ro.product.model") out("onn. 4K Streaming Box");
   if (s === "getprop ro.product.manufacturer") out("onn");
+  if (s === "getprop ro.serialno") out("R9ONN4K0012345");
+  if (s === "cat /sys/class/net/wlan0/operstate") out("up");
+  if (s === "cat /sys/class/net/eth0/operstate") out("down");
+  if (s === "cat /sys/class/net/wlan0/address") out("1c:3b:f3:12:ab:90");
   if (s.startsWith("settings get global device_name")) out("Lobby TV");
-  if (s.startsWith("pm list packages")) out("");
+  // once the test says the app is on, the TV lists it
+  if (s.startsWith("pm list packages")) out(process.env.FAKE_ADB_LOG && fs.existsSync(process.env.FAKE_ADB_LOG + ".hasapp") ? "package:com.boardly.player" : "");
   if (s.startsWith("appops")) out("");
   if (s.startsWith("am start")) out("Starting: Intent { cmp=com.boardly.player/.MainActivity (has extras) }");
 }

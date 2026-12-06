@@ -19,7 +19,7 @@ const os = require("node:os");
 const path = require("node:path");
 const readline = require("node:readline");
 
-const VERSION = "1.0.0";
+const VERSION = "1.1.0";
 // replaced when the .exe is built for a particular Boardly
 const BUILT_FOR = "__BOARDLY_SERVER__";
 const PKG = "com.boardly.player";
@@ -191,11 +191,30 @@ async function scan(job, report) {
       const n = await prop(a, serial, ["settings", "get", "global", "device_name"]);
       tv.name = n && n !== "null" ? n : null;
       tv.hasApp = (await run(a, ["-s", serial, "shell", "pm", "list", "packages", PKG], 10_000)).out.includes(PKG);
+      Object.assign(tv, await hardware(a, serial));
     }
     tvs.push(tv);
   }
   say(`Found ${tvs.length} TV${tvs.length === 1 ? "" : "s"}: ${tvs.map((t) => `${t.address} (${t.model || t.state})`).join(", ")}`);
   return { tvs };
+}
+
+/**
+ * The box's serial number (as on its label) and MAC address, which Android hides from apps but shows over adb.
+ * The Wi-Fi MAC may be a private (random) one for this network; a cable's (eth0) is the box's own.
+ */
+async function hardware(a, serial) {
+  let sn = await prop(a, serial, ["getprop", "ro.serialno"]);
+  if (!sn || sn === "unknown") sn = await prop(a, serial, ["getprop", "ro.boot.serialno"]);
+  let mac = null;
+  for (const dev of ["eth0", "wlan0"]) {
+    const m = await prop(a, serial, ["cat", `/sys/class/net/${dev}/operstate`]);
+    if (m !== "up") continue;
+    mac = await prop(a, serial, ["cat", `/sys/class/net/${dev}/address`]);
+    if (mac) break;
+  }
+  if (!mac) mac = await prop(a, serial, ["cat", "/sys/class/net/wlan0/address"]);
+  return { serial: sn || null, mac: mac || null };
 }
 
 // ------------------------------------------------------------------ installing
@@ -232,7 +251,9 @@ async function install(job, report, token) {
   await run(a, ["-s", serial, "shell", "appops", "set", PKG, "SYSTEM_ALERT_WINDOW", "allow"], 20_000);
   await report("Allowed it to come back after a power cut");
 
-  const ready = await api("POST", `/api/helper/jobs/${job.id}`, { ready: true, model }, token);
+  const hw = await hardware(a, serial);
+  if (hw.serial || hw.mac) await report(`Noted its serial number${hw.mac ? " and MAC address" : ""}`);
+  const ready = await api("POST", `/api/helper/jobs/${job.id}`, { ready: true, model, ...hw }, token);
   const start = await run(a, ["-s", serial, "shell", "am", "start", "-S", "-n", `${PKG}/.MainActivity`,
     "--es", "url", `${SERVER}/player`, "--es", "token", job.token], 30_000);
   if (/Error/i.test(start.out)) throw new Error(`Installed, but couldn't open the app: ${start.out.slice(-200)}`);

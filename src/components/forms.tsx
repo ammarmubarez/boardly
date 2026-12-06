@@ -11,6 +11,7 @@ import { ActionsMenu, Field, Kebab, Modal } from "./ui";
 import { HelperConnect } from "./HelperConnect";
 import { MenuPicker, type PickerMenu } from "./MenuPicker";
 import { ScreenPeek } from "./ScreenPeek";
+import { TvHardware, hardwareText } from "./TvHardware";
 import { TvLog } from "./TvLog";
 import type { StoreFormOrg } from "@/lib/queries";
 import { TIMEZONES } from "@/lib/stores";
@@ -460,7 +461,7 @@ function deviceName(info: any): string {
 
 export function ScreenRow({ screen, menus, online, others }: {
   screen: { id: string; name: string; menu_id: string | null; last_seen_at: string | null; claimed: boolean; menu_name: string | null; device_info?: any; app_code?: number; app_version?: string;
-    rotation?: number; span_part?: number | null; menu_screen?: ScreenFormat | null };
+    rotation?: number; span_part?: number | null; menu_screen?: ScreenFormat | null; serial?: string | null; mac?: string | null; hw_source?: string | null };
   menus: { id: string; name: string }[];
   online: boolean;
   /** the store's other screens, for "Make this TV a different screen" */
@@ -474,6 +475,7 @@ export function ScreenRow({ screen, menus, online, others }: {
   const [swapWith, setSwapWith] = useState("");
   const [peek, setPeek] = useState(false);
   const [diag, setDiag] = useState(false);
+  const [hw, setHw] = useState(false);
   const [setup, setSetup] = useState(false);
   const [restarted, setRestarted] = useState(false);
   const nameRef = useRef<HTMLInputElement>(null);
@@ -487,6 +489,7 @@ export function ScreenRow({ screen, menus, online, others }: {
     ...(screen.claimed ? [
       { label: "See the screen", onClick: () => setPeek(true) },
       { label: "Diagnostic log", onClick: () => setDiag(true) },
+      { label: "Serial number and MAC…", onClick: () => setHw(true) },
       { label: restarted ? "Restarting the TV ✓" : "Restart the TV", onClick: () => {
         if (!confirm(`Restart "${screen.name}"? Its menu goes off for a few seconds and comes back on its own, within 10 seconds of now. Use it if the TV looks stuck.`)) return;
         run(() => api("POST", `/api/screens/${screen.id}/restart`), () => { setRestarted(true); setTimeout(() => setRestarted(false), 20000); });
@@ -516,6 +519,7 @@ export function ScreenRow({ screen, menus, online, others }: {
         {screen.claimed && /BoardlySim/.test(screen.device_info?.ua ?? "") && <span className="pill none" style={{ marginLeft: 6 }} title="A TV in the TV simulator, not a real one. Left out of Analytics.">Simulated</span>}
         {(device || (screen.claimed && screen.app_code !== undefined)) && <div className="muted small device">{[device, screen.claimed ? `app ${screen.app_version || "0.3"}` : ""].filter(Boolean).join(" · ")}</div>}
         {mountText(screen) && <div className="muted small">{mountText(screen)}</div>}
+        {screen.claimed && hardwareText(screen) && <div className="muted small">{hardwareText(screen)}</div>}
       </td>
       <td>
         <select className="ghost" value={screen.menu_id ?? ""} disabled={busy} aria-label="Menu shown on this screen"
@@ -529,6 +533,7 @@ export function ScreenRow({ screen, menus, online, others }: {
         <Kebab items={items} />
         {setup && <ScreenSetup screen={screen} onClose={() => setSetup(false)} />}
         {diag && <TvLog screenId={screen.id} name={screen.name} onClose={() => setDiag(false)} />}
+        {hw && <TvHardware screen={screen} onClose={() => setHw(false)} />}
         {peek && <ScreenPeek screenId={screen.id} name={screen.name} open={peek} onClose={() => setPeek(false)} />}
         <Modal open={swapOpen} onClose={() => setSwapOpen(false)} title="Swap with another TV">
           <form onSubmit={(e) => { e.preventDefault(); if (swapWith) run(() => api("POST", `/api/screens/${screen.id}/swap`, { with: swapWith }), () => setSwapOpen(false)); }}>

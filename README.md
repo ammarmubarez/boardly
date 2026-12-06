@@ -306,6 +306,25 @@ they all went quiet together it was the store's internet or power. Older apps (0
 Boardly's entries but can't tell a power cut from standby; app 0.8 reaches them in the quiet hours, or now with
 *Update the TV app*.
 
+**Which TVs are down, and each box's serial number and MAC.** The home page's **TVs offline** tile counts the TVs
+that aren't checking in (simulated ones left out) and opens **TVs** (`/admin/tvs`, `src/lib/tvs.ts`): every TV in the
+stores you can see, offline ones first, with its store and address, since when it's been offline (in the store's time,
+and whether that was during opening hours), its model and app, its serial number and MAC address, and its diagnostic
+log. Search finds a store, TV, serial or MAC. The red offline banner links there too.
+Android doesn't let apps read a box's serial number or real MAC (Android 10+), so Boardly gets them three ways
+(`screens.serial`, `screens.mac`, `screens.hw_source`; `src/lib/hardware.ts`):
+
+- **Boardly Helper (1.1+) installing a TV** reads them over adb (`getprop ro.serialno`, and the MAC of the network in
+  use, `/sys/class/net/eth0|wlan0/address`) and saves them with the screen;
+- **Find TVs** at a store whose TVs already run Boardly: the TV app (0.8.1+) reports its address on the store's network,
+  so each TV the helper finds there gets its details noted on its screen;
+- **typed in**: a screen's ··· menu → *Serial number and MAC…* (the serial is on the label under the box; the MAC is in
+  the TV's network settings or the router's device list). MACs are stored as `AA:BB:CC:DD:EE:FF`.
+
+They're cleared when the TV is disconnected or another TV takes the screen. A Wi-Fi MAC marked *(private)* is the
+random one Android makes up per network by default: stable on that Wi-Fi, but it changes if the TV joins another
+network or is reset; a cable's MAC is the box's own.
+
 **Portrait TVs and menus across several TVs.** Each menu is made for one shape (*Made for* when creating it, and in
 the editor's slide panel): one landscape TV (1920×1080), one portrait TV (1080×1920), or 2–3 TVs side by side, landscape
 or portrait (`design.screen = { orientation, across }`; `canvasOf()` in `src/lib/design.ts` gives the canvas, e.g.
