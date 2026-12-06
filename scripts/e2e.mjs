@@ -473,7 +473,9 @@ const noConn = "00000000-0000-0000-0000-000000000000";
 check("pos: unknown account", (await owner.req("POST", `/api/pos/${noConn}/sync`)).status === 404
   && (await owner.req("PUT", `/api/pos/${noConn}/links`, { key: "x", variation: null })).status === 404
   && (await owner.req("PUT", `/api/pos/${noConn}/stores`, { storeId: locA.id, locationId: null })).status === 404
+  && (await owner.req("PATCH", `/api/pos/${noConn}`, { cardFee: 4 })).status === 404
   && (await owner.req("DELETE", `/api/pos/${noConn}`)).status === 404);
+check("pos: a store manager can't change cash prices", (await mgr.req("PATCH", `/api/pos/${noConn}`, { cardFee: 4 })).status !== 200);
 {
   const full = async (c, path) => { const r = await fetch(BASE + path, { headers: { cookie: c.cookie }, redirect: "manual" }); return { status: r.status, text: await r.text() }; };
   const own = await full(owner, `/admin/locations/${locB.id}/pos`), man = await full(mgr, `/admin/locations/${locB.id}/pos`);

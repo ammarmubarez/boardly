@@ -2,6 +2,7 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { api } from "@/lib/client";
+import { cashCents, MAX_CARD_FEE } from "@/lib/prices";
 import { Field, Kebab, Modal } from "./ui";
 
 /** Connect a Square account: sign in with Square, or paste an access token from the seller's own Square app. */
@@ -137,6 +138,78 @@ export function PosAccountActions({ id, name, provider = "Square", store }: { id
       {note && <span className={note.ok ? "muted small" : "bad-text small"}>{note.text}</span>}
       <button type="button" className="secondary sm" onClick={syncNow} disabled={busy}>{busy ? "Syncing…" : "Sync now"}</button>
       <Kebab items={[{ label: "Disconnect", danger: true, onClick: disconnect }]} />
+    </div>
+  );
+}
+
+const dollars = (c: number) => `$${(c / 100).toFixed(2)}`;
+
+/**
+ * Cash or card prices on the boards. With a cash discount program, the point of sale keeps the card price (Clover:
+ * Fresh Mozz $8.84 for $8.50 cash at 4%), so Boardly takes the surcharge off before it writes prices to the boards.
+ * `items` are the point-of-sale prices this store's boards follow, for the example and the check for odd results.
+ */
+export function CashPrices({ id, fee, provider, items, canManage }: { id: string; fee: number; provider: string; items: { label: string; cents: number }[]; canManage: boolean }) {
+  const router = useRouter();
+  const [on, setOn] = useState(fee > 0);
+  const [pct, setPct] = useState(fee > 0 ? String(fee) : "4");
+  const [busy, setBusy] = useState(false);
+  const [note, setNote] = useState<{ ok: boolean; text: string } | null>(null);
+  const n = Number(pct);
+  const valid = !on || (pct.trim() !== "" && Number.isFinite(n) && n > 0 && n <= MAX_CARD_FEE);
+  const want = on && valid ? n : 0;
+  const cash = (c: number) => cashCents(c, want);
+  // an example that comes out round, as most should; the ones that don't may not include the surcharge
+  const example = items.find((i) => cash(i.cents) % 5 === 0 && i.cents >= 100) ?? items[0];
+  const odd = want > 0 ? items.filter((i) => cash(i.cents) % 5 !== 0) : [];
+
+  if (!canManage) {
+    return <p className="muted small">{fee > 0 ? `The TVs show cash prices: Boardly takes the ${fee}% card surcharge off ${provider}'s prices.` : `The TVs show ${provider}'s prices as they are.`} The franchise owner can change this.</p>;
+  }
+  async function save() {
+    setBusy(true); setNote(null);
+    try {
+      const r = await api<{ changed: number }>("PATCH", `/api/pos/${id}`, { cardFee: want });
+      setNote({ ok: true, text: r.changed ? `Saved: ${r.changed} price${r.changed === 1 ? "" : "s"} changed on the TVs` : "Saved: the TVs already show these prices" });
+      router.refresh();
+    } catch (e: any) { setNote({ ok: false, text: e.message }); } finally { setBusy(false); }
+  }
+  return (
+    <div className="cash">
+      <div className="cash-row">
+        <div className="seg" role="group" aria-label="Prices on the TVs">
+          <button type="button" className={on ? "" : "on"} onClick={() => { setOn(false); setNote(null); }}>{provider}&apos;s prices</button>
+          <button type="button" className={on ? "on" : ""} onClick={() => { setOn(true); setNote(null); }}>Cash prices</button>
+        </div>
+        {on && (
+          <label className="cash-fee">
+            <span>Card surcharge in {provider}&apos;s prices</span>
+            <span className="cash-pct">
+              <input type="number" inputMode="decimal" step="0.01" min="0" max={MAX_CARD_FEE} value={pct} onChange={(e) => { setPct(e.target.value); setNote(null); }} aria-label="Card surcharge, percent" />
+              <i>%</i>
+            </span>
+          </label>
+        )}
+      </div>
+      {!valid && <div className="bad-text small">Type a percent from 0.01 to {MAX_CARD_FEE}, like 4.</div>}
+      {example && valid && (
+        <p className="cash-eg">
+          <span className="muted">For example,</span> <b>{example.label}</b>: {dollars(example.cents)} in {provider}
+          <span className="cash-arrow" aria-hidden> → </span><b>{dollars(cash(example.cents))}</b> on the TVs
+        </p>
+      )}
+      {odd.length > 0 && valid && (
+        <details className="cash-odd">
+          <summary>{odd.length} price{odd.length === 1 ? " doesn't" : "s don't"} come out to a round cash price</summary>
+          <p className="muted small">Their price in {provider} may not include the {want}% surcharge. Check them in {provider}, or choose
+            &ldquo;Don&apos;t sync this price&rdquo; for one under Items and type its price in Boardly.</p>
+          <ul>{odd.map((i) => <li key={i.label}>{i.label}: {dollars(i.cents)} → <b>{dollars(cash(i.cents))}</b></li>)}</ul>
+        </details>
+      )}
+      <div className="cash-foot">
+        {note && <span className={note.ok ? "muted small" : "bad-text small"} role="status">{note.text}</span>}
+        <button type="button" className="primary sm" disabled={busy || !valid || want === fee} onClick={save}>{busy ? "Saving…" : "Save"}</button>
+      </div>
     </div>
   );
 }

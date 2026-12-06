@@ -2,13 +2,14 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { requireUser, getLocationFor, HttpError } from "@/lib/auth";
 import { q, q1 } from "@/lib/db";
-import { connectionsOf, linksFor, providerName, type PriceChange } from "@/lib/pos";
+import { cashCents, connectionsOf, linksFor, providerName, type PriceChange } from "@/lib/pos";
+import { priceAt } from "@/lib/square";
 import { extractPrices, type PriceEntry } from "@/lib/prices";
 import type { Design } from "@/lib/design";
 import { oauthReady } from "@/lib/square";
 import { PageHead, Section, StatusPill } from "@/components/page";
 import { StoreTabs } from "@/components/StoreTabs";
-import { ConnectClover, ConnectSquare, PosAccountActions, PosItems, StoreLocationSelect, type ItemRow, type LocOption } from "@/components/Pos";
+import { CashPrices, ConnectClover, ConnectSquare, PosAccountActions, PosItems, StoreLocationSelect, type ItemRow, type LocOption } from "@/components/Pos";
 
 const money = (c: number | null) => (c == null ? "price set at the register" : `$${(c / 100).toFixed(2)}`);
 const ago = (iso: string | null) => {
@@ -47,7 +48,8 @@ export default async function StorePosPage({ params, searchParams }: { params: P
   const oauth = oauthReady();
 
   // the prices on this store's boards: franchise-wide menus and its own
-  let rows: ItemRow[] = [], options: { id: string; label: string }[] = [];
+  let rows: ItemRow[] = [], options: { id: string; label: string }[] = [], followed: { label: string; cents: number }[] = [];
+  const fee = Number(mine?.card_fee) || 0;
   let syncs: { id: string; created_at: string; error: string | null; who: string | null; details: PriceChange[] }[] = [];
   if (mine) {
     const menus = await q<{ id: string; design: Design }>("select id, design from menus where org_id = $1 and (location_id is null or location_id = $2) order by location_id nulls first, name", [loc.org_id, loc.id]);
@@ -59,8 +61,18 @@ export default async function StorePosPage({ params, searchParams }: { params: P
     const links = await linksFor(mine, entries, mine.catalog);
     rows = entries.map((e) => ({ key: e.key, category: e.category, name: e.name, size: e.size, price: e.price, how: links.get(e.key)!.how, variation: links.get(e.key)!.variation }));
     options = mine.catalog.flatMap((i) => i.variations.map((v) => ({ id: v.id,
-      label: `${i.name}${i.variations.length > 1 || (v.name && v.name !== "Regular") ? ` · ${v.name}` : ""} — ${money(v.cents)}` })))
+      label: `${i.name}${i.variations.length > 1 || (v.name && v.name !== "Regular") ? ` · ${v.name}` : ""} — ${fee && v.cents != null ? `${money(cashCents(v.cents, fee))} cash (${money(v.cents)} card)` : money(v.cents)}` })))
       .sort((a, b) => a.label.localeCompare(b.label));
+    // the point-of-sale prices this store's boards follow, once each
+    const byId = new Map(mine.catalog.flatMap((i) => i.variations.map((v) => [v.id, { item: i, v }] as const)));
+    const once = new Set<string>();
+    for (const r of rows) {
+      const hit = r.variation ? byId.get(r.variation) : undefined;
+      const cents = hit && loc.pos_location_id ? priceAt(hit.item, hit.v, loc.pos_location_id) : null;
+      if (!hit || cents == null || cents <= 0 || once.has(hit.v.id)) continue;
+      once.add(hit.v.id);
+      followed.push({ label: [hit.item.name, hit.v.name].filter(Boolean).join(" · "), cents });
+    }
     const all = await q<{ id: string; created_at: string; error: string | null; who: string | null; details: PriceChange[] }>(
       `select s.id, s.created_at, s.error, coalesce(nullif(us.name, ''), us.email) as who, s.details
          from pos_syncs s left join users us on us.id = s.by_user where s.connection_id = $1 order by s.created_at desc limit 30`, [mine.id]);
@@ -101,6 +113,10 @@ export default async function StorePosPage({ params, searchParams }: { params: P
                   options={mine.pos_locations.map((l) => ({ conn: mine.id, connName: mine.merchant_name || "Square", ...l }))} />
               </div>
             )}
+          </Section>
+
+          <Section title="Cash or card prices" sub={`With a cash discount, ${name} keeps the card price (the cash price plus the card surcharge). Boardly can take the surcharge off so the TVs show cash prices.`}>
+            <CashPrices id={mine.id} fee={fee} provider={name} items={followed} canManage={canManage} />
           </Section>
 
           <Section title="Items" sub={`Each price on ${loc.name}'s boards and the ${name} item it follows.${sharing.length ? ` These choices count for every store on this ${name} account.` : ""}`}>

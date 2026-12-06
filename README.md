@@ -363,6 +363,13 @@ the same name matching, picks, syncs every 10 minutes (Clover sends no webhook h
 (`pos_connections.provider = 'clover'`, its region in `environment`). `CLOVER_BASE_URL` replaces Clover's address,
 for tests only. Toast isn't supported yet: it only opens its API to approved partners.
 
+**Cash prices.** With a cash discount program, Clover keeps the *card* price in its inventory (Mokafé's Fresh Mozz is
+$8.50 cash, stored as 884 cents at a 4% surcharge); the cash price isn't anywhere in Clover's API. The Point of sale
+tab → *Cash or card prices* → *Cash prices* with the surcharge percent (`pos_connections.card_fee`, 0 to 10) makes
+every sync write `round(cents × 100 / (100 + fee))` instead (`cashCents()` in `src/lib/prices.ts`), so 884 → 850.
+Saving applies it at once (`PATCH /api/pos/{id}` `{ cardFee }`). The tab shows an example and lists prices that
+don't come out to a round cash price, which usually means that item's Clover price doesn't include the surcharge.
+
 **Video menus.** *Create menu* → Start from *Your photos and videos (a slideshow)*, at any store or for the whole
 franchise: pick the files (PNG, JPG, WebP, GIF, MP4, MOV or WebM) and each becomes a full-screen slide in that order
 (`mediaSlide()` in `src/lib/design.ts`). A video's slide lasts exactly as long as the video, which plays once and

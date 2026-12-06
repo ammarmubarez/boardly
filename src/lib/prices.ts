@@ -104,3 +104,14 @@ export function bumpPrice(price: string, amount: number, mode: "add" | "percent"
   const rounded = Math.max(0, Math.round(next * 10 ** places) / 10 ** places);
   return `${pre}${rounded.toFixed(Math.max(places, Number.isInteger(rounded) ? decimals : Math.min(2, Math.max(places, 1))))}${post}`;
 }
+
+/**
+ * A point-of-sale price with the card surcharge taken off: the cash price. Clover's cash discount raises the prices
+ * kept in its inventory (Fresh Mozz $8.50 cash is $8.84 there at 4%), so the cash price isn't stored anywhere and
+ * is worked out: 884 × 100 / 104 = 850, to the nearest cent.
+ */
+export function cashCents(cents: number, fee: number | string | null | undefined): number {
+  const f = Number(fee) || 0;
+  return f > 0 ? Math.round((cents * 100) / (100 + f)) : cents;
+}
+export const MAX_CARD_FEE = 10;

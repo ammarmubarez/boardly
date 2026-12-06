@@ -1,6 +1,7 @@
 import { q, q1 } from "./db";
 import { decrypt, encrypt } from "./secrets";
-import { applyPrices, extractPrices, type PriceEntry } from "./prices";
+import { applyPrices, cashCents, extractPrices, type PriceEntry } from "./prices";
+export { cashCents, MAX_CARD_FEE } from "./prices";
 import type { Design } from "./design";
 import * as sq from "./square";
 import * as clover from "./clover";
@@ -23,8 +24,11 @@ export interface Connection {
   id: string; org_id: string; provider: Provider; environment: string; merchant_id: string; merchant_name: string;
   access_enc: string; refresh_enc: string | null; expires_at: string | null;
   catalog: sq.SqItem[]; pos_locations: sq.SqLocation[]; last_sync_at: string | null; last_sync_error: string | null;
+  /** the card surcharge (percent) its prices include, taken off for the boards; 0: none (Postgres numeric, so a string) */
+  card_fee: string | number;
 }
 export interface PriceChange { store: string; menu: string; item: string; from: string; to: string; key?: string }
+
 
 /** Letters and digits only, without accents: "Café Latte (12 oz)" → "cafelatte12oz". */
 export const compact = (s: string) => s.normalize("NFKD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/[^a-z0-9]/g, "");
@@ -167,6 +171,12 @@ async function accessToken(c: Connection): Promise<string> {
   return access;
 }
 
+/** Show cash prices (the card surcharge taken off) or the point of sale's own; the boards change at once. */
+export async function setCardFee(c: Connection, fee: number, byUser: string | null): Promise<PriceChange[]> {
+  await q("update pos_connections set card_fee = $2 where id = $1", [c.id, fee]);
+  return applyNow(c.id, byUser);
+}
+
 export async function disconnect(c: Connection) {
   const access = decrypt(c.access_enc);
   if (access && c.refresh_enc && c.provider !== "clover") await sq.revoke(c.environment as sq.SquareEnv, access);
@@ -264,7 +274,7 @@ async function applySquarePrices(c: Connection, items: sq.SqItem[]): Promise<Pri
       const vid = links.get(e.key)?.variation;
       const hit = vid ? byId.get(vid) : undefined;
       const cents = hit ? sq.priceAt(hit.item, hit.v, store.pos_location_id) : null;
-      return cents == null ? null : priceLike(e.price, cents);
+      return cents == null ? null : priceLike(e.price, cashCents(cents, c.card_fee));
     };
     for (const m of menus.filter((m) => !m.location_id || m.location_id === store.id)) {
       const entries = extractPrices(m.design);

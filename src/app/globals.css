@@ -1470,3 +1470,24 @@ label.check { display: flex; align-items: center; gap: 8px; font-size: 13.5px; m
 .bar-cell { width: 180px; }
 .bar-cell .store-meter { margin: 0; height: 8px; }
 .storage-head b.bad { color: var(--bad); }
+
+/* Point of sale: cash or card prices */
+.cash { display: flex; flex-direction: column; gap: 12px; }
+.cash-row { display: flex; align-items: center; gap: 18px; flex-wrap: wrap; }
+.cash-row .seg { flex: 0 0 auto; }
+.cash-row .seg button { padding: 0 16px; }
+.cash-fee { display: flex; align-items: center; gap: 10px; font-size: 13px; color: var(--muted); margin: 0; }
+.cash-pct { display: inline-flex; align-items: center; border: 1px solid var(--line); border-radius: 8px; background: var(--card); overflow: hidden; }
+.cash-pct input { width: 64px; border: 0; height: 32px; padding: 0 4px 0 10px; text-align: right; background: transparent; box-shadow: none; }
+.cash-pct input:focus { outline: none; box-shadow: none; }
+.cash-pct:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 18%, transparent); }
+.cash-pct i { font-style: normal; padding: 0 10px 0 2px; color: var(--muted); }
+.cash-eg { margin: 0; padding: 10px 14px; background: var(--soft); border-radius: 10px; font-size: 13.5px; }
+.cash-arrow { color: var(--muted); }
+.cash-odd summary { cursor: pointer; font-size: 13px; color: var(--muted); }
+.cash-odd summary:hover { color: var(--ink); }
+.cash-odd > p { margin: 8px 0; }
+.cash-odd ul { margin: 0; padding-left: 18px; columns: 2; column-gap: 28px; font-size: 13px; }
+.cash-odd li { break-inside: avoid; padding: 2px 0; }
+@media (max-width: 700px) { .cash-odd ul { columns: 1; } }
+.cash-foot { display: flex; align-items: center; justify-content: flex-end; gap: 12px; }
