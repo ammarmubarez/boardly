@@ -390,7 +390,14 @@ check("pos: unknown account", (await owner.req("POST", `/api/pos/${noConn}/sync`
   && (await owner.req("PUT", `/api/pos/${noConn}/links`, { key: "x", variation: null })).status === 404
   && (await owner.req("PUT", `/api/pos/${noConn}/stores`, { storeId: locA.id, locationId: null })).status === 404
   && (await owner.req("DELETE", `/api/pos/${noConn}`)).status === 404);
-check("pos: the tab is the owner's, not a store manager's", (await page(owner, `/admin/orgs/${org.id}/pos`)).status === 200 && (await page(mgr, `/admin/orgs/${org.id}/pos`)).status === 404);
+{
+  const full = async (c, path) => { const r = await fetch(BASE + path, { headers: { cookie: c.cookie }, redirect: "manual" }); return { status: r.status, text: await r.text() }; };
+  const own = await full(owner, `/admin/locations/${locB.id}/pos`), man = await full(mgr, `/admin/locations/${locB.id}/pos`);
+  check("pos: each store has a Point of sale tab the owner connects from", own.status === 200 && own.text.includes("Connect Clover") && own.text.includes("Connect Square"), String(own.status));
+  check("pos: the store's manager sees it but can't connect", man.status === 200 && !man.text.includes("Connect Clover"));
+  check("pos: not another store's manager", (await page(mgr, `/admin/locations/${locA.id}/pos`)).status === 404);
+  check("pos: the franchise-level tab is gone", (await page(owner, `/admin/orgs/${org.id}/pos`)).status === 307);
+}
 
 // --- offline alerts: opening hours, the franchise's setting, people's own emails ---
 const week = [null, [420, 1260], [420, 1260], [420, 1260], [420, 1260], [420, 1320], [480, 1080]];

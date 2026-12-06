@@ -5,7 +5,7 @@ import { api } from "@/lib/client";
 import { Field, Kebab, Modal } from "./ui";
 
 /** Connect a Square account: sign in with Square, or paste an access token from the seller's own Square app. */
-export function ConnectSquare({ orgId, oauth, another }: { orgId: string; oauth: boolean; another?: boolean }) {
+export function ConnectSquare({ orgId, oauth, another, storeId }: { orgId: string; oauth: boolean; another?: boolean; storeId?: string }) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [token, setToken] = useState("");
@@ -15,12 +15,12 @@ export function ConnectSquare({ orgId, oauth, another }: { orgId: string; oauth:
   async function save(e: React.FormEvent) {
     e.preventDefault();
     setBusy(true); setErr("");
-    try { await api("POST", `/api/orgs/${orgId}/pos`, { accessToken: token, sandbox }); setOpen(false); setToken(""); router.refresh(); }
+    try { await api("POST", `/api/orgs/${orgId}/pos`, { accessToken: token, sandbox, ...(storeId ? { storeId } : {}) }); setOpen(false); setToken(""); router.refresh(); }
     catch (e: any) { setErr(e.message); } finally { setBusy(false); }
   }
   return (
     <div className="pos-connect">
-      {oauth && <a className={`btn ${another ? "secondary" : "primary"}`} href={`/api/pos/square/connect?org=${orgId}`}>{another ? "Connect another Square account" : "Connect Square"}</a>}
+      {oauth && <a className={`btn ${another ? "secondary" : "primary"}`} href={`/api/pos/square/connect?org=${orgId}${storeId ? `&store=${storeId}` : ""}`}>{another ? "Connect another Square account" : "Connect Square"}</a>}
       <button type="button" className={oauth ? "link" : another ? "secondary" : "primary"} onClick={() => { setErr(""); setOpen(true); }}>
         {oauth ? "Use an access token instead" : another ? "Connect another Square account" : "Connect Square with an access token"}
       </button>
@@ -48,7 +48,9 @@ const REGION_OPTIONS: [string, string][] = [["na", "United States and Canada"], 
  * Connect a store's Clover account: its merchant ID and an API token made in the Clover web dashboard. One Clover
  * merchant is one store, so it asks which store it is.
  */
-export function ConnectClover({ orgId, stores, another }: { orgId: string; stores: { id: string; name: string; linked: boolean }[]; another?: boolean }) {
+export function ConnectClover({ orgId, stores, another, storeId }: { orgId: string; stores: { id: string; name: string; linked: boolean }[]; another?: boolean;
+  /** connecting from a store's page: it's that store's account */
+  storeId?: string }) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [merchant, setMerchant] = useState("");
@@ -60,7 +62,7 @@ export function ConnectClover({ orgId, stores, another }: { orgId: string; store
   const [err, setErr] = useState("");
   function start() {
     setErr(""); setMerchant(""); setToken("");
-    setStore(free.length === 1 ? free[0].id : stores.length === 1 ? stores[0].id : "");
+    setStore(storeId ?? (free.length === 1 ? free[0].id : stores.length === 1 ? stores[0].id : ""));
     setOpen(true);
   }
   async function save(e: React.FormEvent) {
@@ -85,16 +87,16 @@ export function ConnectClover({ orgId, stores, another }: { orgId: string; store
           </ol>
           <Field label="Merchant ID"><input value={merchant} onChange={(e) => setMerchant(e.target.value)} autoComplete="off" spellCheck={false} placeholder="e.g. 9ABCDEF1GHJK2" autoFocus /></Field>
           <Field label="API token"><input value={token} onChange={(e) => setToken(e.target.value)} autoComplete="off" spellCheck={false} placeholder="a long code from Clover" /></Field>
-          <div className="fld-row even">
+          <div className={storeId ? "" : "fld-row even"}>
             <Field label="Where your Clover account is">
               <select value={region} onChange={(e) => setRegion(e.target.value)}>{REGION_OPTIONS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>
             </Field>
-            <Field label="Which store it is">
+            {!storeId && <Field label="Which store it is">
               <select value={store} onChange={(e) => setStore(e.target.value)}>
                 <option value="">{stores.length ? "Match by name" : "No stores yet"}</option>
                 {stores.map((s) => <option key={s.id} value={s.id}>{s.name}{s.linked ? " (linked to another account)" : ""}</option>)}
               </select>
-            </Field>
+            </Field>}
           </div>
           <p className="muted small">Boardly only reads your items and prices, and keeps the token encrypted. It never changes anything in Clover.</p>
           {err && <div className="err">{err}</div>}
@@ -110,7 +112,9 @@ export function ConnectClover({ orgId, stores, another }: { orgId: string; store
 }
 
 /** Sync now, and Disconnect, for one Square or Clover account. */
-export function PosAccountActions({ id, name, provider = "Square" }: { id: string; name: string; provider?: string }) {
+export function PosAccountActions({ id, name, provider = "Square", store }: { id: string; name: string; provider?: string;
+  /** on a store's page: Disconnect is for that store only */
+  store?: { id: string; name: string } }) {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState<{ ok: boolean; text: string } | null>(null);
@@ -123,8 +127,10 @@ export function PosAccountActions({ id, name, provider = "Square" }: { id: strin
     } catch (e: any) { setNote({ ok: false, text: e.message }); } finally { setBusy(false); }
   }
   async function disconnect() {
-    if (!confirm(`Disconnect ${name}? Prices on the boards stay as they are, but stop following ${provider}.`)) return;
-    try { await api("DELETE", `/api/pos/${id}`); router.refresh(); } catch (e: any) { setNote({ ok: false, text: e.message }); }
+    if (!confirm(store
+      ? `Disconnect ${store.name} from ${provider} (${name})? Its prices on the boards stay as they are, but stop following ${provider}.`
+      : `Disconnect ${name}? Prices on the boards stay as they are, but stop following ${provider}.`)) return;
+    try { await api("DELETE", `/api/pos/${id}${store ? `?store=${store.id}` : ""}`); router.refresh(); } catch (e: any) { setNote({ ok: false, text: e.message }); }
   }
   return (
     <div className="pos-actions">

@@ -131,6 +131,27 @@ export async function saveConnection(orgId: string, env: sq.SquareEnv, t: { acce
   return (await getConnection(c.id))!;
 }
 
+/**
+ * After connecting a Square account from a store's page: link that store to its Square location (the only one, or
+ * the one matching its name) unless it's already linked.
+ */
+export async function linkStore(c: Connection, storeId: string) {
+  const s = await q1<{ id: string; name: string; pos_connection_id: string | null }>("select id, name, pos_connection_id from locations where id = $1 and org_id = $2", [storeId, c.org_id]);
+  if (!s) return;
+  const loc = c.pos_locations.length === 1 ? c.pos_locations[0].id : guessLocation(s.name, c.pos_locations);
+  if (loc) await q("update locations set pos_connection_id = $2, pos_location_id = $3 where id = $1", [s.id, c.id, loc]);
+}
+
+/**
+ * A store stops following this account. The account itself goes (with its access) once no store follows it.
+ * Prices stay as they are.
+ */
+export async function disconnectStore(c: Connection, storeId: string) {
+  await q("update locations set pos_connection_id = null, pos_location_id = null where id = $1 and pos_connection_id = $2", [storeId, c.id]);
+  const left = await q1<{ n: number }>("select count(*)::int as n from locations where pos_connection_id = $1", [c.id]);
+  if (!left?.n) await disconnect(c);
+}
+
 /** The access token, renewed first when it runs out within a week (sign-in tokens last 30 days). */
 async function accessToken(c: Connection): Promise<string> {
   const access = decrypt(c.access_enc);

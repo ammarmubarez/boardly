@@ -1,14 +1,14 @@
 import { route, json, body, str } from "@/lib/api";
 import { apiUser, HttpError } from "@/lib/auth";
 import { q1 } from "@/lib/db";
-import { assertPosAccess, saveCloverConnection, saveConnection, sync } from "@/lib/pos";
+import { assertPosAccess, linkStore, saveCloverConnection, saveConnection, sync } from "@/lib/pos";
 import { SquareError } from "@/lib/square";
 import { isRegion, merchantIdFrom } from "@/lib/clover";
 
 /**
  * Connect a point of sale with a token, instead of signing in:
- *  - Square: { accessToken, sandbox? } from the seller's own Square developer app (for a franchise whose server has
- *    no Square app, and for testing);
+ *  - Square: { accessToken, sandbox?, storeId? } from the seller's own Square developer app (for a franchise whose
+ *    server has no Square app, and for testing); with storeId, that store is linked to its Square location;
  *  - Clover: { provider: "clover", merchantId, accessToken, region?, storeId? }: an API token the merchant made in
  *    their Clover dashboard, and the Boardly store that Clover account is (one Clover merchant is one store).
  */
@@ -34,6 +34,7 @@ export const POST = route<{ params: Promise<{ id: string }> }>(async (req, { par
       c = await saveCloverConnection(id, region, merchantId, token, storeId);
     } else {
       c = await saveConnection(id, b.sandbox === true ? "sandbox" : "production", { access: token, refresh: null, expiresAt: null });
+      if (typeof b.storeId === "string") await linkStore(c, b.storeId);
     }
     const r = await sync(c.id, u.id);
     return json({ id: c.id, merchant: c.merchant_name, changed: r.changed.length, error: r.error });

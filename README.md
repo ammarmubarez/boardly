@@ -335,11 +335,15 @@ menu it shows (`screens.span_part`, 0 = leftmost as customers see them). Every T
 clock (`slideAt()` in `Slideshow.tsx`), so the TVs of a wall, and any TVs showing the same menu, change together.
 Only the menu turns on a sideways TV; the TV's Home and setup screens stay landscape.
 
-**Prices from Square or Clover (point of sale).** Franchise → **Point of sale** (owners and platform admins). *Connect Square*
+**Prices from Square or Clover (point of sale).** Each store → **Point of sale** (a store is a location, e.g. "Mokafé - Steinway";
+the franchise is only the name above them). Owners and platform admins connect; the store's managers see the status
+and the item counts. *Connect Square*
 signs in to Square (OAuth, read-only scopes `MERCHANT_PROFILE_READ ITEMS_READ`; the app's redirect URL in Square
 must be `<site>/api/pos/square/callback`), or *Use an access token* pastes one. Tokens are kept encrypted
-(`pos_connections`) and renewed before they run out. Each store is linked to a Square location (matched by name when
-connecting; change it in the Stores table), and each price on the boards (`category|item|size`) follows a Square item
+(`pos_connections`) and renewed before they run out. A Square account with several locations can serve several
+stores: another store's tab offers *Use {franchise}'s Square account* and a location select. Each store is linked to
+a Square location (`locations.pos_connection_id`, `pos_location_id`; matched by name when connecting, changed on the
+store's tab). *Disconnect* on a store unlinks only that store; the account is removed once no store uses it, and each price on the boards (`category|item|size`) follows a Square item
 variation: matched by name (and size, e.g. "HOT 12 oz" ↔ "12 oz"), or picked by hand, or *Don't sync*
 (`pos_links`). A sync (every 10 minutes, *Sync now*, or a Square webhook) reads Square's catalog and writes each
 store's price where it differs, in the board's own style ("$4.50" stays "$X.XX"): a store's own price on a
@@ -347,11 +351,11 @@ franchise-wide menu, or the price in the store's own menu. Square's location pri
 at their next check-in. The changes are listed under *Recent price changes* (`pos_syncs`), and a store's Prices
 page marks the prices that come from Square. Boardly never changes anything in Square.
 
-**Prices from Clover.** Same tab → *Connect Clover*. A Clover account (merchant) is one store, so each store connects
-its own: in the Clover web dashboard, *Account & Setup → API Tokens → Create new token* with **Read** for *Merchant*
+**Prices from Clover.** The store's Point of sale tab → *Connect Clover*. A Clover account (merchant) is one store, so
+each store connects its own: in the Clover web dashboard, *Account & Setup → API Tokens → Create new token* with **Read** for *Merchant*
 and *Inventory*, then paste the token and the merchant ID (13 letters and digits, from *Account & Setup → Merchants*
 or the dashboard address after `/m/`; the whole address can be pasted), choose the region (US and Canada, Europe,
-Latin America, or Sandbox) and the store (or let Boardly match it by name). `src/lib/clover.ts` reads
+Latin America, or Sandbox). `src/lib/clover.ts` reads
 `/v3/merchants/{id}` and `/v3/merchants/{id}/items?expand=categories,itemGroup,options` (and `item_groups`): an item
 group ("Latte") with its variants becomes one item with a variation per variant, named by its options ("12 oz");
 a single item has one; a price set at the register (`VARIABLE`) is never synced. From there it's the same as Square:
