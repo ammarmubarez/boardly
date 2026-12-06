@@ -18,7 +18,12 @@ const cellId = (menuId: string, storeId: string | null, key: string) => `${menuI
  *  - Franchise prices (book.store null): the price every store shows unless it has its own, and which stores do.
  * Either way the width doesn't grow with the number of stores.
  */
-export function PriceBoard({ book, ai, franchiseHref }: { book: PriceBook; ai: boolean; franchiseHref?: string }) {
+export function PriceBoard({ book, ai, franchiseHref, square }: {
+  book: PriceBook; ai: boolean; franchiseHref?: string;
+  /** at a store linked to Square: the prices that follow Square (changed there, not here) */
+  square?: { merchant: string; keys: string[] };
+}) {
+  const fromSquare = new Set(square?.keys ?? []);
   const router = useRouter();
   const store = book.store;
   const [edits, setEdits] = useState<Edits>({});
@@ -149,7 +154,7 @@ export function PriceBoard({ book, ai, franchiseHref }: { book: PriceBook; ai: b
                 <Fragment key={e.key}>
                   {head !== null && <tr className="cat"><td colSpan={4}>{head || "Other"}</td></tr>}
                   <tr className={firstSize ? "first" : "more"}>
-                    <td>{firstSize ? e.name : ""}</td>
+                    <td>{firstSize ? e.name : ""}{fromSquare.has(e.key) && <span className="price-src" title={`This price follows ${square!.merchant} in Square: change it there`}>Square</span>}</td>
                     <td className="muted">{e.size || "—"}</td>
                     {store && franchiseMenu ? (
                       <>

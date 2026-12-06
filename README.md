@@ -103,7 +103,10 @@ Any Node host (Fly, Render, Railway, a VPS) plus a Postgres database.
 | `RESEND_API_KEY`, `EMAIL_FROM` | Emails for offline alerts, through [Resend](https://resend.com). `EMAIL_FROM` is the sender, e.g. `Boardly <alerts@yourdomain.com>`, on a domain verified in Resend. Without a key, alerts show on the dashboard only. |
 | `BOARDLY_PUBLIC_URL` | The dashboard's address, for links in emails. On Render it isn't needed (Render's own `RENDER_EXTERNAL_URL` is used). |
 | `CRON_SECRET` | Optional: lets an outside scheduler run the offline check with `POST /api/alerts/check` and header `x-cron-secret`. The server already runs it every minute by itself. |
-| `BOARDLY_NO_JOBS` | `1` turns off the server's once-a-minute offline check. |
+| `BOARDLY_NO_JOBS` | `1` turns off the server's background work (the once-a-minute offline check and the 10-minute Square sync). |
+| `SQUARE_APPLICATION_ID`, `SQUARE_APPLICATION_SECRET` | Boardly's Square app (Square Developer dashboard → your app → OAuth), so franchises can *Connect Square* by signing in. Without them, a franchise can still connect with an access token from its own Square app. |
+| `SQUARE_ENVIRONMENT` | `sandbox` while testing with Square's test accounts; `production` (default) for real sellers. |
+| `SQUARE_WEBHOOK_SIGNATURE_KEY` | Optional: the signature key of a Square webhook subscription to `catalog.version.updated` at `<site>/api/pos/square/webhook`, so a price changed in Square syncs at once instead of within 10 minutes. `SQUARE_WEBHOOK_URL` if the subscription's URL differs. |
 
 `npm run build && npm start`. Serve it over **HTTPS** (session cookies are `Secure` in production, so the dashboard
 needs it; the TV app also accepts plain `http://` so it can reach a computer on the store's own network).
@@ -286,6 +289,19 @@ page, a screen's ··· menu → *Portrait or several TVs…* sets how that TV i
 menu it shows (`screens.span_part`, 0 = leftmost as customers see them). Every TV now changes slides by the server's
 clock (`slideAt()` in `Slideshow.tsx`), so the TVs of a wall, and any TVs showing the same menu, change together.
 Only the menu turns on a sideways TV; the TV's Home and setup screens stay landscape.
+
+**Prices from Square (point of sale).** Franchise → **Point of sale** (owners and platform admins). *Connect Square*
+signs in to Square (OAuth, read-only scopes `MERCHANT_PROFILE_READ ITEMS_READ`; the app's redirect URL in Square
+must be `<site>/api/pos/square/callback`), or *Use an access token* pastes one. Tokens are kept encrypted
+(`pos_connections`) and renewed before they run out. Each store is linked to a Square location (matched by name when
+connecting; change it in the Stores table), and each price on the boards (`category|item|size`) follows a Square item
+variation: matched by name (and size, e.g. "HOT 12 oz" ↔ "12 oz"), or picked by hand, or *Don't sync*
+(`pos_links`). A sync (every 10 minutes, *Sync now*, or a Square webhook) reads Square's catalog and writes each
+store's price where it differs, in the board's own style ("$4.50" stays "$X.XX"): a store's own price on a
+franchise-wide menu, or the price in the store's own menu. Square's location price wins over its default. TVs get it
+at their next check-in. The changes are listed under *Recent price changes* (`pos_syncs`), and a store's Prices
+page marks the prices that come from Square. Boardly never changes anything in Square. Toast and Clover are not
+supported yet: both only open their APIs to approved partners.
 
 **Boardly Helper: set up TVs from the dashboard (best for several TVs).** A website can't reach the TVs on a
 store's Wi-Fi, so a small Windows program does it: *Boardly Helper* (`helper/boardly-helper.cjs`, built into

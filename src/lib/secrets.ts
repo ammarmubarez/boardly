@@ -42,3 +42,8 @@ export function decrypt(stored: string): string | null {
     return null;
   }
 }
+
+/** A signature for `value` that only this server can make (e.g. the state of a sign-in with Square). */
+export function sign(value: string): string {
+  return crypto.createHmac("sha256", masterKey()).update(value).digest("base64url");
+}

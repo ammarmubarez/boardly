@@ -1,0 +1,269 @@
+import { q, q1 } from "./db";
+import { decrypt, encrypt } from "./secrets";
+import { applyPrices, extractPrices, type PriceEntry } from "./prices";
+import type { Design } from "./design";
+import * as sq from "./square";
+
+/**
+ * Prices from the point of sale. A franchise connects its Square account; each store is linked to a Square location,
+ * and each price on the boards ("category|item|size") follows one Square item variation — matched by name unless
+ * someone picked another one (or "don't sync") in `pos_links`. A sync reads Square's catalog and writes the
+ * prices that differ: a store's own price on a franchise-wide menu (`price_overrides`), or the price in a store's own
+ * menu. TVs pick both up at their next check-in.
+ */
+
+export interface Connection {
+  id: string; org_id: string; environment: sq.SquareEnv; merchant_id: string; merchant_name: string;
+  access_enc: string; refresh_enc: string | null; expires_at: string | null;
+  catalog: sq.SqItem[]; pos_locations: sq.SqLocation[]; last_sync_at: string | null; last_sync_error: string | null;
+}
+export interface PriceChange { store: string; menu: string; item: string; from: string; to: string }
+
+/** Letters and digits only, without accents: "Café Latte (12 oz)" → "cafelatte12oz". */
+export const compact = (s: string) => s.normalize("NFKD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/[^a-z0-9]/g, "");
+
+/**
+ * Square's price written the way the board writes it: "$4.50" → "$4.75", "4.5" → "4.8" only when it ends in 0,
+ * "7" → "7" or "7.25". A board price without a number becomes a plain "4.75".
+ */
+export function priceLike(board: string, cents: number): string {
+  const value = cents / 100;
+  const m = /^(\D*?)(\d+(?:[.,]\d+)?)(.*)$/.exec(board.trim());
+  if (!m) return value.toFixed(2);
+  const [, pre, n, post] = m;
+  const comma = n.includes(",");
+  const dec = (n.split(/[.,]/)[1] ?? "").length;
+  const places = dec === 0 ? (cents % 100 === 0 ? 0 : 2) : dec === 1 && cents % 10 === 0 ? 1 : 2;
+  const num = value.toFixed(places);
+  return `${pre}${comma ? num.replace(".", ",") : num}${post}`;
+}
+
+/** The Square variation a board price matches by name, if exactly one does. */
+export function autoMatch(e: Pick<PriceEntry, "category" | "name" | "size">, items: sq.SqItem[]): string | null {
+  const name = compact(e.name);
+  if (!name) return null;
+  let found = items.filter((i) => compact(i.name) === name);
+  if (found.length > 1) {
+    const sameCategory = found.filter((i) => compact(i.category) === compact(e.category));
+    if (sameCategory.length) found = sameCategory;
+  }
+  if (found.length !== 1) return null;
+  const vs = found[0].variations;
+  const size = compact(e.size);
+  if (!size) {
+    if (vs.length === 1) return vs[0].id;
+    const regular = vs.filter((v) => ["", "regular"].includes(compact(v.name)));
+    return regular.length === 1 ? regular[0].id : null;
+  }
+  const exact = vs.filter((v) => compact(v.name) === size);
+  if (exact.length === 1) return exact[0].id;
+  // "Hot 12 oz" on the board (a column group and label) and "12 oz" in Square, or the other way round
+  const near = vs.filter((v) => { const n = compact(v.name); return n.length >= 2 && (size.endsWith(n) || size.startsWith(n) || n.endsWith(size) || n.startsWith(size)); });
+  return near.length === 1 ? near[0].id : null;
+}
+
+/** The Square location a store probably is ("Steinway" ↔ "Mokafé – Steinway St"), if exactly one fits. */
+export function guessLocation(storeName: string, locs: sq.SqLocation[]): string | null {
+  const s = compact(storeName);
+  if (!s) return null;
+  const exact = locs.filter((l) => compact(l.name) === s);
+  if (exact.length === 1) return exact[0].id;
+  const near = locs.filter((l) => { const n = compact(l.name); return n.includes(s) || (n.length >= 4 && s.includes(n)); });
+  return near.length === 1 ? near[0].id : null;
+}
+
+// ------------------------------------------------------------------ connections
+
+export const getConnection = (id: string) => q1<Connection>("select * from pos_connections where id = $1", [id]);
+export const connectionsOf = (orgId: string) => q<Connection>("select * from pos_connections where org_id = $1 order by created_at", [orgId]);
+
+/**
+ * Save a Square account for the franchise (a new sign-in for the same account replaces its tokens), read its
+ * locations and catalog, and link stores to the Square locations they match by name.
+ */
+export async function saveConnection(orgId: string, env: sq.SquareEnv, t: { access: string; refresh: string | null; expiresAt: string | null }): Promise<Connection> {
+  const me = await sq.merchant(env, t.access);
+  if (!me.id) throw new sq.SquareError(400, "Square didn't say which business this is");
+  const c = (await q1<Connection>(
+    `insert into pos_connections (org_id, environment, merchant_id, merchant_name, access_enc, refresh_enc, expires_at)
+     values ($1, $2, $3, $4, $5, $6, $7)
+     on conflict (org_id, merchant_id) do update set environment = excluded.environment, merchant_name = excluded.merchant_name,
+       access_enc = excluded.access_enc, refresh_enc = excluded.refresh_enc, expires_at = excluded.expires_at, last_sync_error = null
+     returning *`,
+    [orgId, env, me.id, me.name, encrypt(t.access), t.refresh ? encrypt(t.refresh) : null, t.expiresAt]))!;
+  const locs = await sq.locations(env, t.access);
+  await q("update pos_connections set pos_locations = $2 where id = $1", [c.id, JSON.stringify(locs)]);
+  const stores = await q<{ id: string; name: string }>("select id, name from locations where org_id = $1 and pos_connection_id is null", [orgId]);
+  for (const s of stores) {
+    const loc = guessLocation(s.name, locs);
+    if (loc) await q("update locations set pos_connection_id = $2, pos_location_id = $3 where id = $1", [s.id, c.id, loc]);
+  }
+  return (await getConnection(c.id))!;
+}
+
+/** The access token, renewed first when it runs out within a week (sign-in tokens last 30 days). */
+async function accessToken(c: Connection): Promise<string> {
+  const access = decrypt(c.access_enc);
+  if (!access) throw new sq.SquareError(401, "Boardly can't read its Square access any more (the server's APP_SECRET changed). Connect Square again.");
+  const refresh = c.refresh_enc ? decrypt(c.refresh_enc) : null;
+  if (refresh && c.expires_at && new Date(c.expires_at).getTime() < Date.now() + 7 * 86_400_000 && sq.oauthReady()) {
+    const t = await sq.refreshTokens(c.environment, refresh);
+    await q("update pos_connections set access_enc = $2, refresh_enc = $3, expires_at = $4 where id = $1",
+      [c.id, encrypt(t.access), encrypt(t.refresh ?? refresh), t.expiresAt]);
+    return t.access;
+  }
+  return access;
+}
+
+export async function disconnect(c: Connection) {
+  const access = decrypt(c.access_enc);
+  if (access && c.refresh_enc) await sq.revoke(c.environment, access);
+  await q("delete from pos_connections where id = $1", [c.id]);
+}
+
+// ------------------------------------------------------------------ sync
+
+const running = new Map<string, Promise<SyncResult>>();
+export interface SyncResult { changed: PriceChange[]; error: string | null }
+
+/** Bring the boards' prices in line with Square for every store linked to this account. One at a time per account. */
+export function sync(connectionId: string, byUser: string | null = null): Promise<SyncResult> {
+  const now = running.get(connectionId);
+  if (now) return now;
+  const p = doSync(connectionId, byUser).finally(() => running.delete(connectionId));
+  running.set(connectionId, p);
+  return p;
+}
+
+async function doSync(connectionId: string, byUser: string | null): Promise<SyncResult> {
+  const c = await getConnection(connectionId);
+  if (!c) return { changed: [], error: "Not connected" };
+  try {
+    const token = await accessToken(c);
+    const [items, locs] = await Promise.all([sq.catalog(c.environment, token), sq.locations(c.environment, token)]);
+    await q("update pos_connections set catalog = $2, pos_locations = $3 where id = $1", [c.id, JSON.stringify(items), JSON.stringify(locs)]);
+    const changed = await applySquarePrices(c, items);
+    await q("update pos_connections set last_sync_at = now(), last_sync_error = null where id = $1", [c.id]);
+    if (changed.length) {
+      await q("insert into pos_syncs (connection_id, by_user, changed, details) values ($1, $2, $3, $4)",
+        [c.id, byUser, changed.length, JSON.stringify(changed.slice(0, 300))]);
+    }
+    return { changed, error: null };
+  } catch (e: any) {
+    const error = e instanceof sq.SquareError ? e.message : "Something went wrong while reading Square";
+    if (!(e instanceof sq.SquareError)) console.error("[pos]", e);
+    // the same error over and over is written down once
+    if (c.last_sync_error !== error) await q("insert into pos_syncs (connection_id, by_user, error) values ($1, $2, $3)", [c.id, byUser, error]);
+    await q("update pos_connections set last_sync_at = now(), last_sync_error = $2 where id = $1", [c.id, error]);
+    return { changed: [], error };
+  }
+}
+
+/** Every price on the franchise's boards, once each (for the dashboard's list of items to link). */
+export async function boardPrices(orgId: string): Promise<PriceEntry[]> {
+  const menus = await q<{ design: Design }>("select design from menus where org_id = $1 order by location_id nulls first, name", [orgId]);
+  const seen = new Map<string, PriceEntry>();
+  for (const m of menus) for (const e of extractPrices(m.design)) if (!seen.has(e.key)) seen.set(e.key, e);
+  return [...seen.values()];
+}
+
+/** The variation each board price follows: the one picked, the one matched by name, or none. */
+export async function linksFor(c: Pick<Connection, "id">, entries: PriceEntry[], items: sq.SqItem[]) {
+  const picked = new Map((await q<{ key: string; variation_id: string | null }>("select key, variation_id from pos_links where connection_id = $1", [c.id])).map((r) => [r.key, r.variation_id]));
+  return new Map(entries.map((e) => [e.key, picked.has(e.key)
+    ? { variation: picked.get(e.key) ?? null, how: picked.get(e.key) ? "picked" as const : "off" as const }
+    : (() => { const v = autoMatch(e, items); return { variation: v, how: v ? "auto" as const : "none" as const }; })()]));
+}
+
+async function applySquarePrices(c: Connection, items: sq.SqItem[]): Promise<PriceChange[]> {
+  const stores = await q<{ id: string; name: string; pos_location_id: string }>(
+    "select id, name, pos_location_id from locations where org_id = $1 and pos_connection_id = $2 and pos_location_id is not null", [c.org_id, c.id]);
+  if (!stores.length) return [];
+  const byId = new Map(items.flatMap((i) => i.variations.map((v) => [v.id, { item: i, v }] as const)));
+  const menus = await q<{ id: string; name: string; location_id: string | null; version: number; design: Design }>(
+    "select id, name, location_id, version, design from menus where org_id = $1", [c.org_id]);
+  const links = await linksFor(c, await boardPrices(c.org_id), items);
+  const label = (e: PriceEntry) => [e.name, e.size].filter(Boolean).join(" · ");
+  const changed: PriceChange[] = [];
+
+  for (const store of stores) {
+    const squarePrice = (e: PriceEntry): string | null => {
+      const vid = links.get(e.key)?.variation;
+      const hit = vid ? byId.get(vid) : undefined;
+      const cents = hit ? sq.priceAt(hit.item, hit.v, store.pos_location_id) : null;
+      return cents == null ? null : priceLike(e.price, cents);
+    };
+    for (const m of menus.filter((m) => !m.location_id || m.location_id === store.id)) {
+      const entries = extractPrices(m.design);
+      if (m.location_id) {
+        // the store's own menu: its prices are in the design
+        const want: Record<string, string> = {};
+        for (const e of entries) {
+          const p = squarePrice(e);
+          if (p !== null && p !== e.price) { want[e.key] = p; changed.push({ store: store.name, menu: m.name, item: label(e), from: e.price, to: p }); }
+        }
+        if (Object.keys(want).length) {
+          const { design } = applyPrices(m.design, want);
+          await q("update menus set design = $2, version = version + 1, updated_at = now() where id = $1 and version = $3", [m.id, JSON.stringify(design), m.version]);
+        }
+        continue;
+      }
+      // a franchise-wide menu: the store's own price, kept only where it differs from the menu's
+      const own = new Map((await q<{ key: string; price: string }>("select key, price from price_overrides where location_id = $1 and menu_id = $2", [store.id, m.id])).map((r) => [r.key, r.price]));
+      for (const e of entries) {
+        const p = squarePrice(e);
+        if (p === null) continue;
+        const shown = own.get(e.key) ?? e.price;
+        if (p === shown) continue;
+        if (p === e.price) await q("delete from price_overrides where location_id = $1 and menu_id = $2 and key = $3", [store.id, m.id, e.key]);
+        else {
+          await q(`insert into price_overrides (location_id, menu_id, key, price) values ($1, $2, $3, $4)
+                   on conflict (location_id, menu_id, key) do update set price = excluded.price, updated_at = now()`, [store.id, m.id, e.key, p]);
+        }
+        changed.push({ store: store.name, menu: m.name, item: label(e), from: shown, to: p });
+      }
+    }
+  }
+  return changed;
+}
+
+/** Every Square account, one after another (the server's job every 10 minutes). */
+export async function syncAll() {
+  const all = await q<{ id: string }>("select id from pos_connections order by last_sync_at nulls first");
+  for (const c of all) await sync(c.id);
+}
+
+/** Which board prices at a store come from Square (for its Prices page). */
+export async function squareKeys(storeId: string): Promise<{ merchant: string; keys: Set<string> } | null> {
+  const s = await q1<{ org_id: string; pos_connection_id: string | null; pos_location_id: string | null }>(
+    "select org_id, pos_connection_id, pos_location_id from locations where id = $1", [storeId]);
+  if (!s?.pos_connection_id || !s.pos_location_id) return null;
+  const c = await getConnection(s.pos_connection_id);
+  if (!c) return null;
+  const byId = new Map(c.catalog.flatMap((i) => i.variations.map((v) => [v.id, { item: i, v }] as const)));
+  const links = await linksFor(c, await boardPrices(s.org_id), c.catalog);
+  const keys = new Set<string>();
+  for (const [key, l] of links) {
+    const hit = l.variation ? byId.get(l.variation) : undefined;
+    if (hit && sq.priceAt(hit.item, hit.v, s.pos_location_id) != null) keys.add(key);
+  }
+  return { merchant: c.merchant_name || "Square", keys };
+}
+
+// ------------------------------------------------------------------ who may
+
+/** The franchise's owner or a platform admin; store managers don't manage the point of sale. */
+export async function assertPosAccess(u: import("./auth").User, orgId: string) {
+  const { assertOrgAccess, HttpError } = await import("./auth");
+  if (u.role === "location_manager") throw new HttpError(403, "Only the franchise owner can change this");
+  await assertOrgAccess(u, orgId);
+}
+
+/** A connection the person may manage (404 otherwise). */
+export async function connectionFor(u: import("./auth").User, id: string): Promise<Connection> {
+  const { HttpError } = await import("./auth");
+  const c = await getConnection(id);
+  if (!c) throw new HttpError(404, "Not found");
+  await assertPosAccess(u, c.org_id).catch(() => { throw new HttpError(404, "Not found"); });
+  return c;
+}

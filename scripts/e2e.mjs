@@ -363,6 +363,17 @@ check("mount: back to normal", (await owner.req("PATCH", `/api/screens/${tv1.id}
 const unmounted = (await devA.req("GET", "/api/device/config", null, authA)).data;
 check("mount: the TV goes back to its whole menu", unmounted.rotation === 0 && unmounted.part === null);
 
+// --- point of sale (Square): who may connect and change it (no Square account needed) ---
+check("pos: a store manager can't connect Square", (await mgr.req("POST", `/api/orgs/${org.id}/pos`, { accessToken: "x" })).status === 403);
+check("pos: another franchise can't", (await other.req("POST", `/api/orgs/${org.id}/pos`, { accessToken: "x" })).status === 404);
+check("pos: an access token is required", (await owner.req("POST", `/api/orgs/${org.id}/pos`, { accessToken: "" })).status === 400);
+const noConn = "00000000-0000-0000-0000-000000000000";
+check("pos: unknown account", (await owner.req("POST", `/api/pos/${noConn}/sync`)).status === 404
+  && (await owner.req("PUT", `/api/pos/${noConn}/links`, { key: "x", variation: null })).status === 404
+  && (await owner.req("PUT", `/api/pos/${noConn}/stores`, { storeId: locA.id, locationId: null })).status === 404
+  && (await owner.req("DELETE", `/api/pos/${noConn}`)).status === 404);
+check("pos: the tab is the owner's, not a store manager's", (await page(owner, `/admin/orgs/${org.id}/pos`)).status === 200 && (await page(mgr, `/admin/orgs/${org.id}/pos`)).status === 404);
+
 // --- offline alerts: opening hours, the franchise's setting, people's own emails ---
 const week = [null, [420, 1260], [420, 1260], [420, 1260], [420, 1260], [420, 1320], [480, 1080]];
 check("hours: a store's manager sets its opening hours", (await mgr.req("PUT", `/api/locations/${locB.id}/hours`, { hours: week })).status === 200);

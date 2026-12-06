@@ -4,6 +4,7 @@ import { requireUser, getLocationFor, HttpError } from "@/lib/auth";
 import { q1 } from "@/lib/db";
 import { priceBook } from "@/lib/queries";
 import { aiFor } from "@/lib/ai-config";
+import { squareKeys } from "@/lib/pos";
 import { Empty, PageHead } from "@/components/page";
 import { PriceBoard } from "@/components/PriceBoard";
 import { StoreTabs } from "@/components/StoreTabs";
@@ -17,6 +18,7 @@ export default async function StorePricesPage({ params }: { params: Promise<{ id
   const org = (await q1<{ name: string }>("select name from organizations where id = $1", [loc.org_id]))!;
   const book = await priceBook(u, loc.org_id, loc.id);
   if (!book) notFound();
+  const sq = await squareKeys(loc.id);
   const franchiseHref = u.role === "location_manager" ? undefined : `/admin/prices?org=${loc.org_id}`;
 
   return (
@@ -34,7 +36,11 @@ export default async function StorePricesPage({ params }: { params: Promise<{ id
       {!book.menus.some((m) => m.entries.length) ? (
         <Empty icon="menu" title="No prices yet" text="Add a price table or price list to a menu and its prices show up here." />
       ) : (
-        <PriceBoard book={book} ai={!!(await aiFor(book.org.id, loc.id))} franchiseHref={franchiseHref} />
+        <>
+          {sq && sq.keys.size > 0 && <div className="notice">{sq.keys.size} price{sq.keys.size === 1 ? "" : "s"} here follow {sq.merchant} in Square (marked Square):
+            change them in Square and the TVs show the new price within 10 minutes. A price typed here is replaced at the next sync.</div>}
+          <PriceBoard book={book} ai={!!(await aiFor(book.org.id, loc.id))} franchiseHref={franchiseHref} square={sq ? { merchant: sq.merchant, keys: [...sq.keys] } : undefined} />
+        </>
       )}
     </>
   );

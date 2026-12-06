@@ -353,6 +353,49 @@ create table if not exists email_log (
 );
 create index if not exists email_log_at_idx on email_log(created_at desc);
 
+-- Point of sale: a franchise's Square account(s). Prices on the boards follow Square's (src/lib/pos.ts).
+-- Tokens are encrypted with APP_SECRET. `catalog` and `pos_locations` are Square's items and locations as of the
+-- last sync, for the dashboard to show without asking Square on every page view.
+create table if not exists pos_connections (
+  id               uuid primary key default gen_random_uuid(),
+  org_id           uuid not null references organizations(id) on delete cascade,
+  provider         text not null default 'square' check (provider in ('square')),
+  environment      text not null default 'production' check (environment in ('production', 'sandbox')),
+  merchant_id      text not null,
+  merchant_name    text not null default '',
+  access_enc       text not null,
+  refresh_enc      text,
+  expires_at       timestamptz,
+  catalog          jsonb not null default '[]',
+  pos_locations    jsonb not null default '[]',
+  last_sync_at     timestamptz,
+  last_sync_error  text,
+  created_at       timestamptz not null default now(),
+  unique (org_id, merchant_id)
+);
+-- the Square location whose prices a store shows
+alter table locations add column if not exists pos_connection_id uuid references pos_connections(id) on delete set null;
+alter table locations add column if not exists pos_location_id text;
+-- a price on the boards ("category|item|size", see src/lib/prices.ts) and the Square item variation it follows.
+-- No row: matched by name. A row with no variation: never synced.
+create table if not exists pos_links (
+  connection_id uuid not null references pos_connections(id) on delete cascade,
+  key           text not null,
+  variation_id  text,
+  primary key (connection_id, key)
+);
+-- each sync that changed prices (or failed), for the dashboard
+create table if not exists pos_syncs (
+  id            uuid primary key default gen_random_uuid(),
+  connection_id uuid not null references pos_connections(id) on delete cascade,
+  created_at    timestamptz not null default now(),
+  by_user       uuid references users(id) on delete set null,
+  changed       int not null default 0,
+  details       jsonb not null default '[]',
+  error         text
+);
+create index if not exists pos_syncs_conn_idx on pos_syncs(connection_id, created_at desc);
+
 -- Hosted databases such as Supabase publish every table in the public schema through a web API for their
 -- browser roles (anon, authenticated). Boardly never uses that API: row level security with no policies shuts it,
 -- and those roles lose their grants. Boardly itself connects as the tables' owner, which RLS doesn't apply to.
@@ -361,7 +404,8 @@ declare t text;
 begin
   foreach t in array array['organizations','locations','menus','screens','users','sessions','assets','price_overrides',
                            'ai_settings','store_ai_settings','ai_usage','pairing_requests','asset_blobs',
-                           'helpers','helper_jobs','activity','screen_outages','ai_prices','ai_keys','screen_snapshots','offline_alerts','email_log'] loop
+                           'helpers','helper_jobs','activity','screen_outages','ai_prices','ai_keys','screen_snapshots','offline_alerts','email_log',
+                           'pos_connections','pos_links','pos_syncs'] loop
     execute format('alter table %I enable row level security', t);
   end loop;
   if exists (select 1 from pg_roles where rolname = 'anon') then
