@@ -14,6 +14,8 @@ import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.provider.Settings
+import android.util.Base64
+import android.view.PixelCopy
 import android.speech.RecognizerIntent
 import android.text.InputType
 import android.util.TypedValue
@@ -34,6 +36,7 @@ import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.TextView
 import org.json.JSONObject
+import java.io.ByteArrayOutputStream
 
 /**
  * Kiosk shell for the Boardly web player.
@@ -240,6 +243,8 @@ class MainActivity : Activity() {
                 override fun installUpdateQuietly(url: String) { handler.post { updater.start(url, quiet = true) } }
                 override fun listen() { handler.post { listenForSpeech() } }
                 override fun canListen() = speechAvailable()
+                override fun restartApp() { handler.post { restartPlayer() } }
+                override fun captureScreen() { handler.post { capture() } }
             }), "BoardlyNative")
             webViewClient = object : WebViewClient() {
                 override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
@@ -428,6 +433,49 @@ class MainActivity : Activity() {
         handler.post { web?.evaluateJavascript("window.$fn && window.$fn($json)", null) }
     }
 
+    /**
+     * 0.7, "Restart the TV" on the dashboard: a fresh page and a fresh WebView (its drawing process too), as if the
+     * app had just been opened. The app itself stays open, so the TV never ends up on Android's home screen.
+     */
+    private fun restartPlayer() {
+        web?.clearCache(false)
+        recreateWebView()
+    }
+
+    /**
+     * 0.7, "See the screen" on the dashboard: a small JPEG of what this window shows (at most 960 pixels wide),
+     * handed to the page as window.boardlySnapshot("data:image/jpeg;base64,…"), or null if Android wouldn't copy it.
+     * A playing video may come out black; the rest of the menu is in the picture.
+     */
+    private fun capture() {
+        val w = window.decorView.width
+        val h = window.decorView.height
+        if (w <= 0 || h <= 0) return snapshot(null)
+        val bmp = try { Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888) } catch (e: Throwable) { return snapshot(null) }
+        try {
+            PixelCopy.request(window, bmp, { result ->
+                if (result != PixelCopy.SUCCESS) { bmp.recycle(); snapshot(null); return@request }
+                Thread {
+                    val data = try {
+                        val tw = minOf(SNAPSHOT_WIDTH, w)
+                        val th = (h.toLong() * tw / w).toInt().coerceAtLeast(1)
+                        val small = if (tw == w) bmp else Bitmap.createScaledBitmap(bmp, tw, th, true)
+                        val out = ByteArrayOutputStream()
+                        small.compress(Bitmap.CompressFormat.JPEG, 70, out)
+                        if (small !== bmp) small.recycle()
+                        "data:image/jpeg;base64," + Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP)
+                    } catch (e: Throwable) { null } finally { bmp.recycle() }
+                    snapshot(data)
+                }.start()
+            }, handler)
+        } catch (e: Throwable) { bmp.recycle(); snapshot(null) }
+    }
+
+    private fun snapshot(data: String?) {
+        val arg = if (data == null) "null" else JSONObject.quote(data)
+        handler.post { web?.evaluateJavascript("window.boardlySnapshot && window.boardlySnapshot($arg)", null) }
+    }
+
     /** The Boardly this TV used has moved (e.g. from a laptop to the online Boardly): remember and load the new one. */
     private fun moveTo(raw: String) {
         val url = normalize(raw) ?: return
@@ -453,6 +501,8 @@ class MainActivity : Activity() {
             fun installUpdateQuietly(url: String)
             fun listen()
             fun canListen(): Boolean
+            fun restartApp()
+            fun captureScreen()
         }
         private val p = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         @JavascriptInterface fun get(key: String): String? = p.getString(key, null)
@@ -476,6 +526,9 @@ class MainActivity : Activity() {
         // 0.5: speech for the Editor's AI assistant
         @JavascriptInterface fun listen() = host.listen()
         @JavascriptInterface fun canListen(): Boolean = host.canListen()
+        // 0.7: "Restart the TV" and "See the screen" on the dashboard
+        @JavascriptInterface fun restartApp() = host.restartApp()
+        @JavascriptInterface fun captureScreen() = host.captureScreen()
 
         companion object { const val PREFS = "boardly_page" }
     }
@@ -486,6 +539,7 @@ class MainActivity : Activity() {
         private const val KEY_AUTOSTART_ASKED = "autostart_asked"
         private const val RETRY_MS = 10_000L
         private const val SIX_HOURS_MS = 6 * 60 * 60 * 1000L
+        private const val SNAPSHOT_WIDTH = 960
 
         /** "192.168.1.23" -> "http://192.168.1.23:3000/player"; "menus.example.com" -> "https://menus.example.com/player". */
         fun normalize(raw: String): String? {

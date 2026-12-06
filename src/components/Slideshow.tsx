@@ -8,7 +8,7 @@ import { SlideView } from "./SlideView";
  * `paused`: something covers the whole board (the TV's Home screen), so it draws nothing and its effects and
  * videos stop, leaving the TV's small processor to the screen on top; it carries on from the same slide after.
  */
-export function Slideshow({ design, paused = false }: { design: Design; paused?: boolean }) {
+export function Slideshow({ design, paused = false, onIndex }: { design: Design; paused?: boolean; onIndex?: (i: number, of: number) => void }) {
   const [index, setIndex] = useState(0);
   const [scale, setScale] = useState(1);
   const slides = design.slides;
@@ -24,6 +24,8 @@ export function Slideshow({ design, paused = false }: { design: Design; paused?:
   useEffect(() => setIndex(0), [design]);
 
   const slide = slides[Math.min(index, slides.length - 1)];
+  const at = Math.min(index, slides.length - 1);
+  useEffect(() => { onIndex?.(at, slides.length); }, [at, slides.length, onIndex]);
   useEffect(() => {
     if (paused || slides.length < 2 || !slide) return;
     const t = setTimeout(() => setIndex((i) => (i + 1) % slides.length), slide.duration * 1000);

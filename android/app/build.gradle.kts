@@ -17,8 +17,8 @@ android {
         // Fire TV Stick 4K / 4K Max / Lite (2020+), Fire TV Cube 2nd gen+, onn 4K / onn 4K Pro all qualify.
         minSdk = 28
         targetSdk = 34
-        versionCode = 6
-        versionName = "0.6.0"
+        versionCode = 7
+        versionName = "0.7.0"
         buildConfigField("String", "PLAYER_URL", "\"$playerUrl\"")
     }
 

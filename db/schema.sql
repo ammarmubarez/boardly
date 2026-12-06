@@ -266,6 +266,22 @@ alter table organizations add column if not exists tv_update_from smallint not n
 alter table organizations add column if not exists tv_update_to smallint not null default 300;    -- 5:00 AM
 alter table locations add column if not exists tv_update_from smallint;   -- null: the franchise's hours
 alter table locations add column if not exists tv_update_to smallint;
+-- Remote restart and "See the screen": the TV acts on these at its next check-in (within 10 seconds). The picture it
+-- sends back (app 0.7+: a real capture of the screen; older apps: which slide of which menu it is showing) is kept,
+-- one per screen, replaced each time.
+alter table screens add column if not exists restart_requested_at timestamptz;
+alter table screens add column if not exists snapshot_requested_at timestamptz;
+create table if not exists screen_snapshots (
+  screen_id   uuid primary key references screens(id) on delete cascade,
+  taken_at    timestamptz not null default now(),
+  image       bytea,             -- JPEG, null when the app can't capture the screen
+  menu_id     uuid,
+  etag        text not null default '',
+  slide       int not null default 0,
+  slides      int not null default 0,
+  state       text not null default 'menu'  -- menu | home | no-menu
+);
+
 -- AI credits (ai-credits.ts): extra AI the platform admin adds on top of the $5 a screen a month, for a store or
 -- for the franchise's pool: every month, and/or for one month only (ai_extra_month is the 1st of that month).
 alter table locations add column if not exists ai_extra_monthly numeric(10,2) not null default 0;
@@ -310,7 +326,7 @@ declare t text;
 begin
   foreach t in array array['organizations','locations','menus','screens','users','sessions','assets','price_overrides',
                            'ai_settings','store_ai_settings','ai_usage','pairing_requests','asset_blobs',
-                           'helpers','helper_jobs','activity','screen_outages','ai_prices','ai_keys'] loop
+                           'helpers','helper_jobs','activity','screen_outages','ai_prices','ai_keys','screen_snapshots'] loop
     execute format('alter table %I enable row level security', t);
   end loop;
   if exists (select 1 from pg_roles where rolname = 'anon') then

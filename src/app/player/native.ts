@@ -18,6 +18,9 @@ export type NativeStore = {
   // app 0.6+
   installUpdateQuietly?(url: string): void; // the overnight update: nothing on screen, and no Install screen left waiting;
                                             // progress → window.boardlyQuietUpdate({state, message})
+  // app 0.7+
+  restartApp?(): void;            // start the app afresh (the dashboard's "Restart the TV")
+  captureScreen?(): void;         // a small JPEG of the screen → window.boardlySnapshot("data:image/jpeg;base64,…" | null)
   /** the TV simulator's stand-in: its storage is the only storage (no localStorage shared with other tabs) */
   isolated?: boolean;
 };

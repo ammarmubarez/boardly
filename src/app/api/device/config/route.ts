@@ -24,7 +24,9 @@ export const GET = route(async (req) => {
             coalesce(s.device_info->>'ua', '') like '%BoardlySim%' as simulated, l.name as location_name, l.id as location_id,
             m.id as menu_id, m.version, m.design,
             case when s.identify_until > now() then (extract(epoch from s.identify_until) * 1000)::bigint::text end as identify_id,
-            case when s.update_requested_at > now() - interval '10 minutes' then (extract(epoch from s.update_requested_at) * 1000)::bigint::text end as update_id
+            case when s.update_requested_at > now() - interval '10 minutes' then (extract(epoch from s.update_requested_at) * 1000)::bigint::text end as update_id,
+            case when s.restart_requested_at > now() - interval '2 minutes' then (extract(epoch from s.restart_requested_at) * 1000)::bigint::text end as restart_id,
+            case when s.snapshot_requested_at > now() - interval '1 minute' then (extract(epoch from s.snapshot_requested_at) * 1000)::bigint::text end as snapshot_id
        from screens s
        join locations l on l.id = s.location_id
        join organizations o on o.id = l.org_id
@@ -64,7 +66,7 @@ export const GET = route(async (req) => {
     : [];
   const priceTag = overrides.length ? ":" + sha256(JSON.stringify(overrides)).slice(0, 12) : "";
   const etag = row.menu_id ? `${row.menu_id}:${row.version}${priceTag}` : "none";
-  const base = { screenName: row.screen_name, locationName: row.location_name, etag, identifyId: row.identify_id ?? null, updateId: row.update_id && behind(app?.code ?? row.app_code) ? row.update_id : null, autoUpdate, moveTo: moveTo(req),
+  const base = { screenName: row.screen_name, locationName: row.location_name, etag, identifyId: row.identify_id ?? null, updateId: row.update_id && behind(app?.code ?? row.app_code) ? row.update_id : null, autoUpdate, restartId: row.restart_id ?? null, snapshotId: row.snapshot_id ?? null, moveTo: moveTo(req),
     // the TV keeps its shines on this clock, and reloads when its player page is older than this server
     now: Date.now(), player: PLAYER_VERSION };
   if (sp.get("etag") === etag) return json({ ...base, unchanged: true });

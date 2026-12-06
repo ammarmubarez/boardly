@@ -18,6 +18,11 @@ const POLL_MS = 10_000;
 /** the last "Identify" request this TV showed, so each click shows the banner once */
 const IDENTIFIED_KEY = "boardly.identified";
 const UPDATE_KEY = "boardly.updateRequest";
+/** the last "Restart the TV" and "See the screen" requests this TV answered, so each click is answered once */
+const RESTART_KEY = "boardly.restartRequest";
+const SNAPSHOT_KEY = "boardly.snapshotRequest";
+/** how long to wait for the TV app's picture before sending what's shown without one */
+const CAPTURE_WAIT_MS = 8_000;
 const IDENTIFY_MS = 5_000;
 const RELOADED_KEY = "boardly.reloadedAt";
 /** a check-in that hangs (Wi-Fi up, internet down) counts as offline after this */
@@ -73,6 +78,9 @@ export default function Player() {
   const [autoUpdate, setAutoUpdate] = useState(0); // set when the website asks this TV to update its app
   const quietUpdating = useRef(false); // an overnight update is under way
   const homeBack = useRef<() => boolean>(() => false);
+  // what's on the screen now, for "See the screen" on the dashboard
+  const shown = useRef({ slide: 0, slides: 0, home: false, menu: false });
+  const onIndex = useCallback((slide: number, slides: number) => { shown.current.slide = slide; shown.current.slides = slides; }, []);
 
   const poll = useCallback(async () => {
     const token = ls.get(TOKEN_KEY);
@@ -119,6 +127,18 @@ export default function Player() {
       if (data.updateId && data.updateId !== ls.get(UPDATE_KEY)) {
         ls.set(UPDATE_KEY, data.updateId);
         if (native()?.installUpdate) { setAutoUpdate(Number(data.updateId)); setHome(true); }
+      }
+      // "Restart the TV" on the dashboard: the app starts afresh (0.7+), or the page reloads; once per click
+      if (data.restartId && data.restartId !== ls.get(RESTART_KEY)) {
+        ls.set(RESTART_KEY, data.restartId);
+        const n = native();
+        if (n?.restartApp) n.restartApp(); else window.location.reload();
+        return;
+      }
+      // "See the screen" on the dashboard: a picture of the screen (app 0.7+) and which slide is showing, once per click
+      if (data.snapshotId && data.snapshotId !== ls.get(SNAPSHOT_KEY)) {
+        ls.set(SNAPSHOT_KEY, data.snapshotId);
+        sendSnapshot(ls.get(TOKEN_KEY)!, data.etag, shown.current);
       }
       // the store's quiet hours and a newer app (0.6+, Android 12+): it installs itself, nothing shows on the TV
       // and it restarts on its menu; if Android wants an OK after all, nothing waits on screen till morning
@@ -196,9 +216,10 @@ export default function Player() {
 
   const { config, offline } = state;
   const hasMenu = config.design && config.design.slides.length > 0;
+  shown.current.home = home; shown.current.menu = !!hasMenu;
   return (
     <>
-      {hasMenu ? <Slideshow key={clockEpoch} design={config.design!} paused={home} /> : (
+      {hasMenu ? <Slideshow key={clockEpoch} design={config.design!} paused={home} onIndex={onIndex} /> : (
         <TvStage>
           <div className="kicker">{config.locationName.toUpperCase()}</div>
           <p className="lead">“{config.screenName}” is connected.<br />Choose a menu for it in the Boardly dashboard.</p>
@@ -209,6 +230,31 @@ export default function Player() {
         onClose={() => { setHome(false); setAutoUpdate(0); }} onChosen={() => { setHome(false); poll(); }} />}
     </>
   );
+}
+
+/**
+ * Answer "See the screen": the TV app (0.7+) takes a small picture of the screen; without one (a browser, an older
+ * app, or no picture in time) the TV still says which slide of which menu it shows, and the dashboard draws that.
+ */
+function sendSnapshot(token: string, etag: string, now: { slide: number; slides: number; home: boolean; menu: boolean }) {
+  const info = {
+    menuId: etag.split(":")[0] || null, etag, slide: now.slide, slides: now.slides,
+    state: now.home ? "home" : now.menu ? "menu" : "no-menu",
+  };
+  let sent = false;
+  const send = (image: string | null) => {
+    if (sent) return;
+    sent = true;
+    fetch("/api/device/snapshot", {
+      method: "POST", headers: { "content-type": "application/json", authorization: `Bearer ${token}` },
+      body: JSON.stringify({ ...info, image: image && image.startsWith("data:image/jpeg;base64,") ? image : null }),
+    }).catch(() => {});
+  };
+  const n = native();
+  if (!n?.captureScreen) return send(null);
+  (window as unknown as { boardlySnapshot?: (d: string | null) => void }).boardlySnapshot = (d) => send(d);
+  setTimeout(() => send(null), CAPTURE_WAIT_MS);
+  try { n.captureScreen(); } catch { send(null); }
 }
 
 interface Choice { id: string; name: string }

@@ -1212,3 +1212,11 @@ td.nowrap, .nowrap { white-space: nowrap; }
 
 .credit-cell { display: flex; flex-direction: column; gap: 4px; min-width: 150px; font-size: 12.5px; }
 .bad-text { color: var(--bad); font-weight: 600; }
+
+/* "See the screen" */
+.peek { background: #000; border-radius: 8px; overflow: hidden; aspect-ratio: 16 / 9; display: grid; place-items: center; transition: opacity .2s; }
+.peek.stale { opacity: .45; }
+.peek img { width: 100%; height: 100%; object-fit: contain; display: block; }
+.peek-slide { width: 100%; height: 100%; display: grid; place-items: center; overflow: hidden; }
+.peek-empty { color: #d6d6d6; font-size: 14px; padding: 24px; text-align: center; max-width: 420px; line-height: 1.5; }
+.peek-note { margin: 10px 0 0; min-height: 18px; }

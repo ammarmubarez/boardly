@@ -254,6 +254,15 @@ TV / Android 9–11 ask for an OK every time; those TVs are never updated at nig
 menu board. If Android asks for an OK during a quiet update anyway, the app calls it off and the tab says *Needs one OK*.
 TVs must be switched on during the hours.
 
+**See the screen and Restart the TV (app 0.7 for the picture).** In a screen's ··· menu on the store page.
+*See the screen* asks the TV what it shows (`snapshot_requested_at`, sent as `snapshotId` at its next check-in, so
+within 10 seconds): app 0.7 copies its window (Android `PixelCopy`, at most 960 pixels wide, JPEG) and the player posts
+it to `/api/device/snapshot`; a browser or an older app posts which slide of which menu it shows, and the dashboard
+draws that slide from the menu (with the store's prices). Only the latest one is kept per screen (`screen_snapshots`).
+A playing video can come out black in the picture. *Restart the TV* (`restartId`, asked within the last 2 minutes)
+makes app 0.7 throw away its WebView and start the page afresh, without leaving the app; a browser or an older app
+reloads the page. Each request is answered once (`boardly.restartRequest` / `boardly.snapshotRequest`).
+
 **Boardly Helper: set up TVs from the dashboard (best for several TVs).** A website can't reach the TVs on a
 store's Wi-Fi, so a small Windows program does it: *Boardly Helper* (`helper/boardly-helper.cjs`, built into
 `Boardly Helper.exe` by `helper/build.mjs` after `next build`, downloadable at `/helper`).

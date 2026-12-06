@@ -321,6 +321,30 @@ check("identify a screen", (await owner.req("POST", `/api/screens/${tv1.id}/iden
 const idA = (await devA.req("GET", "/api/device/config", null, authA)).data, idB = (await devB.req("GET", "/api/device/config", null, authB)).data;
 check("only the identified TV is told to show its name", typeof idA.identifyId === "string" && idA.identifyId.length > 0 && idB.identifyId === null);
 
+// --- "Restart the TV" and "See the screen" ---
+check("restart: another franchise can't", (await other.req("POST", `/api/screens/${tv1.id}/restart`)).status === 404);
+check("restart: the owner asks the TV to restart", (await owner.req("POST", `/api/screens/${tv1.id}/restart`)).status === 200);
+const rA = (await devA.req("GET", "/api/device/config", null, authA)).data, rB = (await devB.req("GET", "/api/device/config", null, authB)).data;
+check("restart: only that TV is told to", typeof rA.restartId === "string" && rA.restartId.length > 0 && rB.restartId === null);
+check("see the screen: another franchise can't", (await other.req("POST", `/api/screens/${tv1.id}/snapshot`)).status === 404
+  && (await other.req("GET", `/api/screens/${tv1.id}/snapshot`)).status === 404);
+const asked = await owner.req("POST", `/api/screens/${tv1.id}/snapshot`);
+check("see the screen: the owner asks the TV", asked.status === 200 && !!asked.data.requestedAt);
+const sA = (await devA.req("GET", "/api/device/config", null, authA)).data;
+check("see the screen: the TV is told at its check-in", typeof sA.snapshotId === "string" && sA.snapshotId.length > 0);
+check("see the screen: only a JPEG picture is taken", (await devA.req("POST", "/api/device/snapshot", { image: "data:image/png;base64,iVBORw0KGgo=" }, authA)).status === 400
+  && (await devA.req("POST", "/api/device/snapshot", { image: "data:image/jpeg;base64," + Buffer.from("not a jpeg").toString("base64") }, authA)).status === 400);
+const menuIdA = sA.etag.split(":")[0];
+check("see the screen: an older TV says which slide it shows", (await devA.req("POST", "/api/device/snapshot", { menuId: menuIdA, etag: sA.etag, slide: 0, slides: 1, state: "menu" }, authA)).status === 200);
+const drawn = (await owner.req("GET", `/api/screens/${tv1.id}/snapshot`)).data.snapshot;
+check("see the screen: the dashboard gets that slide's design to draw", drawn?.image === null && drawn.state === "menu" && drawn.design?.slides?.length >= 1 && !!drawn.menuName);
+const jpeg = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0, 16, 0x4a, 0x46, 0x49, 0x46, 0, 1, 1, 0, 0, 1, 0, 1, 0, 0, 0xff, 0xd9]);
+check("see the screen: a TV app 0.7 sends a picture", (await devA.req("POST", "/api/device/snapshot", { image: "data:image/jpeg;base64," + jpeg.toString("base64"), menuId: menuIdA, etag: sA.etag, slide: 0, slides: 1, state: "menu" }, authA)).status === 200);
+const pic = (await owner.req("GET", `/api/screens/${tv1.id}/snapshot`)).data.snapshot;
+const img = pic?.image ? await fetch(BASE + pic.image, { headers: { cookie: owner.cookie } }) : null;
+check("see the screen: the picture is shown on the dashboard", !!img && img.status === 200 && img.headers.get("content-type") === "image/jpeg" && Buffer.from(await img.arrayBuffer()).equals(jpeg));
+check("see the screen: another franchise can't see the picture", (await other.req("GET", `/api/screens/${tv1.id}/snapshot/image`)).status === 404);
+
 check("disconnect keeps the screen", (await owner.req("POST", `/api/screens/${tv1.id}/disconnect`)).status === 200);
 check("disconnected TV is signed out", (await devA.req("GET", "/api/device/config", null, authA)).status === 401);
 const again = await new Client().req("POST", "/api/device/enroll", { code: multi.enroll_code });

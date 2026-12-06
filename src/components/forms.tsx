@@ -10,6 +10,7 @@ import { TEMPLATES } from "@/lib/design";
 import { ActionsMenu, Field, Kebab, Modal } from "./ui";
 import { HelperConnect } from "./HelperConnect";
 import { MenuPicker, type PickerMenu } from "./MenuPicker";
+import { ScreenPeek } from "./ScreenPeek";
 import type { StoreFormOrg } from "@/lib/queries";
 import { TIMEZONES } from "@/lib/stores";
 import { MIN_PASSWORD, temporaryPassword } from "@/lib/passwords";
@@ -469,6 +470,8 @@ export function ScreenRow({ screen, menus, online, others }: {
   const [updateSent, setUpdateSent] = useState(false);
   const [swapOpen, setSwapOpen] = useState(false);
   const [swapWith, setSwapWith] = useState("");
+  const [peek, setPeek] = useState(false);
+  const [restarted, setRestarted] = useState(false);
   const nameRef = useRef<HTMLInputElement>(null);
   useEffect(() => setName(screen.name), [screen.name]);
   const device = screen.claimed ? deviceName(screen.device_info) : "";
@@ -477,6 +480,11 @@ export function ScreenRow({ screen, menus, online, others }: {
     { label: "Rename", onClick: () => { nameRef.current?.focus(); nameRef.current?.select(); } },
     ...(screen.claimed && others.length > 0 ? [{ label: "Swap with another TV…", onClick: () => { setSwapWith(""); setSwapOpen(true); } }] : []),
     ...(screen.claimed ? [
+      { label: "See the screen", onClick: () => setPeek(true) },
+      { label: restarted ? "Restarting the TV ✓" : "Restart the TV", onClick: () => {
+        if (!confirm(`Restart "${screen.name}"? Its menu goes off for a few seconds and comes back on its own, within 10 seconds of now. Use it if the TV looks stuck.`)) return;
+        run(() => api("POST", `/api/screens/${screen.id}/restart`), () => { setRestarted(true); setTimeout(() => setRestarted(false), 20000); });
+      } },
       { label: identified ? "Name shown on the TV ✓" : "Identify on TV", onClick: () => run(() => api("POST", `/api/screens/${screen.id}/identify`), () => { setIdentified(true); setTimeout(() => setIdentified(false), 12000); }) },
       { label: updateSent ? "Update sent to the TV ✓" : "Update the TV app", onClick: () => run(() => api("POST", `/api/screens/${screen.id}/update-app`), () => {
         setUpdateSent(true); setTimeout(() => setUpdateSent(false), 15000);
@@ -512,6 +520,7 @@ export function ScreenRow({ screen, menus, online, others }: {
       <td className="muted small">{screen.last_seen_at ? new Date(screen.last_seen_at).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) : "—"}</td>
       <td className="right">
         <Kebab items={items} />
+        {peek && <ScreenPeek screenId={screen.id} name={screen.name} open={peek} onClose={() => setPeek(false)} />}
         <Modal open={swapOpen} onClose={() => setSwapOpen(false)} title="Swap with another TV">
           <form onSubmit={(e) => { e.preventDefault(); if (swapWith) run(() => api("POST", `/api/screens/${screen.id}/swap`, { with: swapWith }), () => setSwapOpen(false)); }}>
             <p className="dialog-lead">“{screen.name}” and the one you pick trade names and menus, so each physical TV shows what the other did.
