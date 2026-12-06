@@ -7,6 +7,7 @@ import { FORMATS, canvasOf, mediaSlide, type Design, type Slide } from "@/lib/de
 import { MEDIA_ACCEPT, MEDIA_NAMES, MAX_UPLOAD, cantPlay, fileSize, mediaKind, uploadFile, videoInfo } from "@/lib/media";
 import type { FileRow } from "@/lib/files";
 import { Field, Kebab, Modal } from "./ui";
+import { MediaThumb } from "./MediaThumb";
 import { Footer, useAction } from "./forms";
 
 type Store = { id: string; name: string };
@@ -15,10 +16,9 @@ type MenuOpt = { id: string; name: string; location_name: string | null };
 const isVideo = (f: { mime: string }) => f.mime.startsWith("video/");
 const src = (id: string) => `/api/assets/${id}`;
 
-function Thumb({ f, big = false }: { f: FileRow; big?: boolean }) {
-  if (isVideo(f)) return big
-    ? <video src={src(f.id)} controls autoPlay muted playsInline loop />
-    : <video src={src(f.id) + "#t=0.5"} muted playsInline preload="metadata" />;
+/** The file at full size (the preview dialog). */
+function Thumb({ f }: { f: FileRow; big?: boolean }) {
+  if (isVideo(f)) return <video src={src(f.id)} controls autoPlay muted playsInline loop />;
   // eslint-disable-next-line @next/next/no-img-element
   return <img src={src(f.id)} alt="" loading="lazy" />;
 }
@@ -121,7 +121,7 @@ export function FilesManager({ orgId, files, stores, menus, canDelete }: {
                   <td className="chk"><input type="checkbox" aria-label={`Select ${f.filename}`} checked={picked.has(f.id)} onChange={() => toggle(f.id)} /></td>
                   <td>
                     <button type="button" className="file-cell" onClick={() => setDialog({ kind: "preview", files: [f] })} title="Preview">
-                      <span className="file-thumb"><Thumb f={f} />{isVideo(f) && <i className="lib-play" aria-hidden>▶</i>}</span>
+                      <span className="file-thumb"><MediaThumb id={f.id} mime={f.mime} /></span>
                       <span className="file-name"><b>{f.filename}</b><small>{isVideo(f) ? "Video" : "Picture"}</small></span>
                     </button>
                   </td>

@@ -4,6 +4,7 @@ import Link from "next/link";
 import { fitDesign } from "@/lib/fit";
 import { FORMATS, TRANSITIONS, DEFAULT_TRANSITION, type TransitionStyle, mediaSlide, canvasOf, formatKey, type Canvas, DEFAULT_SHINE, EFFECTS, EFFECT_NAMES, type EffectType, shineTiming, FONTS, blankSlide, tableHeight, uid, type Design, type El, type HtmlEl, type ImageEl, type MenuEl, type Slide, type TableEl, type TextEl } from "@/lib/design";
 import { SlideView, assetUrl } from "@/components/SlideView";
+import { MediaThumb } from "@/components/MediaThumb";
 import { MAX_UPLOAD, MEDIA_ACCEPT, MEDIA_NAMES, cantPlay, mediaKind, videoInfo, uploadFile } from "@/lib/media";
 import { Slideshow } from "@/components/Slideshow";
 import { EditableMenu, EditableTable, EditableText } from "@/components/InlineEdit";
@@ -126,6 +127,7 @@ export default function MenuEditor({ menu, scopeLabel, back, ai, aiSetup, startT
   const [progress, setProgress] = useState("");
   // the franchise's pictures and videos (Uploads tab); null until first opened
   const [library, setLibrary] = useState<Upload[] | null>(null);
+  const [libKind, setLibKind] = useState<"all" | "image" | "video">("all");
   const [scale, setScale] = useState(0.5);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [tab, setTab] = useState<"assistant" | "looks" | "elements" | "uploads" | "canva">(startTab ?? (ai ? "assistant" : "elements"));
@@ -554,25 +556,36 @@ export default function MenuEditor({ menu, scopeLabel, back, ai, aiSetup, startT
             <h3>Uploads</h3>
             <button className="tile accent" onClick={() => fileRef.current?.click()} disabled={!!progress}>
               <b>{progress ? progress : "⬆ Upload image or video"}</b><span>{MEDIA_NAMES} · up to {MAX_UPLOAD / 1048576} MB</span></button>
-            <p className="hint">Or drag files onto the slide. Everything you upload is kept here for all the franchise&apos;s menus: click one to put it on this slide.</p>
-            <h3 className="lib-head"><span>Your files</span>{filesHref && <a className="link" href={filesHref} target="_blank" rel="noreferrer">Manage or delete</a>}</h3>
-            {library === null ? <p className="hint">Loading…</p> : library.length === 0 ? <p className="hint">Nothing uploaded yet.</p> : (
+            <p className="hint">Or drag files onto the slide. Uploads are kept below for every menu.</p>
+            <div className="lib-head">
+              <h3>Your files</h3>
+              {filesHref && <a className="lib-manage" href={filesHref} target="_blank" rel="noreferrer">Manage</a>}
+            </div>
+            {library && library.length > 0 && (
+              <div className="seg lib-seg" role="group" aria-label="Show">
+                {([["all", "All"], ["image", "Pictures"], ["video", "Videos"]] as const).map(([k, l]) => (
+                  <button key={k} type="button" className={libKind === k ? "on" : ""} onClick={() => setLibKind(k)}>{l}</button>
+                ))}
+              </div>
+            )}
+            {library === null ? <div className="lib">{[0, 1, 2, 3].map((i) => <div key={i} className="lib-card"><span className="mthumb"><span className="mthumb-wait" /></span></div>)}</div>
+              : library.length === 0 ? <p className="hint">Nothing uploaded yet. Upload a picture or video and it stays here for every menu.</p> : (
               <div className="lib">
-                {library.map((u) => (
-                  <div key={u.id} className="lib-item">
-                    <button type="button" className="lib-pic" title={`Add “${u.filename}” to this slide`} onClick={() => placeUpload(u, false)}>
-                      {u.mime.startsWith("video/")
-                        ? <video src={assetUrl(u.id) + "#t=0.5"} muted playsInline preload="metadata" />
-                        // eslint-disable-next-line @next/next/no-img-element
-                        : <img src={assetUrl(u.id)} alt="" loading="lazy" />}
-                      {u.mime.startsWith("video/") && <i className="lib-play" aria-hidden>▶</i>}
+                {library.filter((u) => libKind === "all" || u.mime.startsWith(libKind)).map((u) => (
+                  <div key={u.id} className="lib-card">
+                    <button type="button" className="lib-pic" onClick={() => placeUpload(u, false)} title={`Add “${u.filename}” to this slide`}>
+                      <MediaThumb id={u.id} mime={u.mime} />
+                      <span className="lib-hover" aria-hidden>Add to slide</span>
                     </button>
-                    <span className="lib-name" title={u.filename}>{u.filename}</span>
-                    <button type="button" className="linkbtn" onClick={() => placeUpload(u, true)}>+ New slide</button>
+                    <button type="button" className="lib-newslide" onClick={() => placeUpload(u, true)} title="Add as a new slide" aria-label={`Add “${u.filename}” as a new slide`}>
+                      <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden><rect x="3" y="5" width="18" height="14" rx="2" /><path d="M12 9v6M9 12h6" /></svg>
+                    </button>
+                    <span className="lib-name" title={u.filename}>{u.filename.replace(/\.[^.]+$/, "")}</span>
                   </div>
                 ))}
               </div>
             )}
+            {library && library.length > 0 && <p className="hint">Click to add to this slide; <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" strokeWidth="2" style={{ verticalAlign: "-2px" }} aria-hidden><rect x="3" y="5" width="18" height="14" rx="2" /><path d="M12 9v6M9 12h6" /></svg> makes it a slide of its own.</p>}
           </>
         )}
         {tab === "canva" && (
