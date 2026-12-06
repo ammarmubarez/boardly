@@ -1337,3 +1337,54 @@ label.check { display: flex; align-items: center; gap: 8px; font-size: 13.5px; m
 .pic.on { border-color: var(--ink); box-shadow: 0 0 0 2px var(--surface) inset; }
 .pic.none { background: var(--soft); color: var(--ink-2); font-size: 13px; }
 @media (max-width: 760px) { .logo-card { flex-direction: column; align-items: stretch; } .logo-card-thumb { width: 100%; } }
+
+/* Slide transitions (Slideshow.tsx, TRANSITIONS in design.ts). The new slide is drawn over the one leaving; both
+   only change opacity, position, scale or blur, which the TV's graphics chip does on its own. */
+.tr-stage { display: grid; place-items: center; overflow: hidden; }
+.tr-layer { grid-area: 1 / 1; will-change: opacity, transform; }
+.tr-in { z-index: 1; animation-duration: var(--tr, .8s); animation-timing-function: cubic-bezier(.4, 0, .2, 1); animation-fill-mode: both; }
+.tr-out { z-index: 0; animation-duration: var(--tr, .8s); animation-timing-function: cubic-bezier(.4, 0, .2, 1); animation-fill-mode: both; }
+.tr-in.tr-fade { animation-name: tr-fade-in; }
+.tr-in.tr-fade-black { animation-name: tr-black-in; }
+.tr-out.tr-fade-black { animation-name: tr-black-out; }
+.tr-in.tr-slide { animation-name: tr-slide-in; }
+.tr-out.tr-slide { animation-name: tr-slide-out; }
+.tr-in.tr-push-up { animation-name: tr-up-in; }
+.tr-out.tr-push-up { animation-name: tr-up-out; }
+.tr-in.tr-zoom { animation-name: tr-zoom-in; }
+.tr-out.tr-zoom { animation-name: tr-zoom-out; }
+.tr-in.tr-blur { animation-name: tr-blur-in; }
+.tr-out.tr-blur { animation-name: tr-blur-out; }
+.tr-in.tr-wipe { animation-name: tr-wipe-in; animation-timing-function: cubic-bezier(.65, 0, .35, 1); }
+@keyframes tr-fade-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes tr-black-out { 0% { opacity: 1; } 50%, 100% { opacity: 0; } }
+@keyframes tr-black-in { 0%, 50% { opacity: 0; } 100% { opacity: 1; } }
+@keyframes tr-slide-in { from { transform: translateX(100%); } to { transform: none; } }
+@keyframes tr-slide-out { from { transform: none; } to { transform: translateX(-30%); opacity: .4; } }
+@keyframes tr-up-in { from { transform: translateY(100%); } to { transform: none; } }
+@keyframes tr-up-out { from { transform: none; } to { transform: translateY(-100%); } }
+@keyframes tr-zoom-in { from { opacity: 0; transform: scale(1.12); } to { opacity: 1; transform: none; } }
+@keyframes tr-zoom-out { from { opacity: 1; transform: none; } to { opacity: 0; transform: scale(.94); } }
+@keyframes tr-blur-in { from { opacity: 0; filter: blur(24px); } to { opacity: 1; filter: none; } }
+@keyframes tr-blur-out { from { opacity: 1; filter: none; } to { opacity: 0; filter: blur(24px); } }
+@keyframes tr-wipe-in { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0 0 0 0); } }
+/* "Slow zoom" (Ken Burns): pictures drift a little closer while they're on */
+.tr-drift { animation: tr-drift var(--dur, 15s) linear both; transform-origin: 50% 45%; }
+@keyframes tr-drift { from { transform: scale(1); } to { transform: scale(1.07); } }
+
+/* Point-of-sale item picker: type to shorten the list (Pos.tsx ItemPicker) */
+.pos-tools { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin: 0 0 12px; }
+.pos-tools input { flex: 1 1 220px; max-width: 320px; }
+.pick { position: relative; min-width: 260px; }
+.pick-btn { width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 8px; text-align: left; font-weight: 400;
+  background: var(--surface); border: 1px solid var(--line-2); border-radius: 8px; padding: 8px 12px; line-height: 1.3; color: var(--ink); }
+.pick-btn span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pick-pop { position: absolute; z-index: 30; top: calc(100% + 4px); left: 0; right: 0; min-width: 320px; background: var(--surface);
+  border: 1px solid var(--line-2); border-radius: 10px; box-shadow: 0 12px 32px rgba(0,0,0,.18); padding: 8px; }
+.pick-pop input { width: 100%; margin-bottom: 6px; }
+.pick-pop ul { list-style: none; margin: 0; padding: 0; max-height: 320px; overflow-y: auto; }
+.pick-pop li { padding: 7px 10px; border-radius: 6px; font-size: 14px; cursor: pointer; }
+.pick-pop li.at { background: var(--soft); }
+.pick-pop li.on { font-weight: 600; }
+.pick-pop li.pick-group { cursor: default; font-size: 11.5px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; color: var(--ink-3, #888); padding: 10px 10px 4px; }
+.pick-pop li.pick-none { cursor: default; color: var(--ink-2); }

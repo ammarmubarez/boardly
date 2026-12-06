@@ -1,5 +1,5 @@
 "use client";
-import { useMemo, useState } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { api } from "@/lib/client";
 import { Field, Kebab, Modal } from "./ui";
@@ -175,25 +175,38 @@ export interface VariationOption { id: string; label: string }
 /** Every price on the boards and the point-of-sale item it follows, with a filter for the ones not linked yet. */
 export function PosItems({ conn, rows, options, provider = "Square" }: { conn: string; rows: ItemRow[]; options: VariationOption[]; provider?: string }) {
   const router = useRouter();
-  const [only, setOnly] = useState<"all" | "unlinked">(rows.some((r) => r.how === "none") ? "unlinked" : "all");
+  const [only, setOnly] = useState<"all" | "linked" | "unlinked" | "off">(rows.some((r) => r.how === "none") ? "unlinked" : "all");
+  const [cat, setCat] = useState("");
   const [busy, setBusy] = useState("");
   const [err, setErr] = useState("");
   const labels = useMemo(() => new Map(options.map((o) => [o.id, o.label])), [options]);
-  const shown = only === "all" ? rows : rows.filter((r) => r.how === "none");
+  const [find, setFind] = useState("");
+  const linkedNow = (r: ItemRow) => (r.how === "auto" && !!r.variation) || r.how === "picked";
+  const inView = (r: ItemRow) => only === "all" || (only === "linked" ? linkedNow(r) : only === "off" ? r.how === "off" : !linkedNow(r) && r.how !== "off");
+  const categories = useMemo(() => [...new Set(rows.map((r) => r.category).filter(Boolean))].sort((a, b) => a.localeCompare(b)), [rows]);
+  const shown = rows.filter((r) => inView(r) && matches(r.category, cat) && matches(`${r.name} ${r.size} ${r.category}`, find));
   async function change(key: string, v: string) {
     setBusy(key); setErr("");
     try { await api("PUT", `/api/pos/${conn}/links`, { key, variation: v === "auto" ? "auto" : v === "off" ? null : v }); router.refresh(); }
     catch (e: any) { setErr(e.message); } finally { setBusy(""); }
   }
-  const unlinked = rows.filter((r) => r.how === "none").length;
+  const linked = rows.filter(linkedNow).length, off = rows.filter((r) => r.how === "off").length, unlinked = rows.length - linked - off;
   return (
     <>
       <div className="seg pos-filter" role="group" aria-label="Show">
         <button type="button" className={only === "all" ? "on" : ""} onClick={() => setOnly("all")}>All {rows.length}</button>
+        <button type="button" className={only === "linked" ? "on" : ""} onClick={() => setOnly("linked")}>Linked {linked}</button>
         <button type="button" className={only === "unlinked" ? "on" : ""} onClick={() => setOnly("unlinked")}>Not linked {unlinked}</button>
+        {off > 0 && <button type="button" className={only === "off" ? "on" : ""} onClick={() => setOnly("off")}>Not synced {off}</button>}
+      </div>
+      <div className="pos-tools">
+        <input type="search" list="pos-categories" value={cat} onChange={(e) => setCat(e.target.value)} placeholder="Category: type or pick" aria-label="Category" />
+        <datalist id="pos-categories">{categories.map((c) => <option key={c} value={c} />)}</datalist>
+        <input type="search" value={find} onChange={(e) => setFind(e.target.value)} placeholder="Find an item on the boards" aria-label="Find an item on the boards" />
+        {(cat || find) && <span className="muted small">{shown.length} shown</span>}
       </div>
       {err && <div className="err">{err}</div>}
-      {shown.length === 0 ? <p className="muted small">{only === "unlinked" ? `Every price on the boards is linked to a ${provider} item.` : "No prices on the boards yet."}</p> : (
+      {shown.length === 0 ? <p className="muted small">{find || cat ? "Nothing on the boards matches that." : only === "linked" ? `No price is linked to a ${provider} item yet.` : only === "off" ? "Every price is synced." : only === "unlinked" ? `Every price on the boards is linked to a ${provider} item.` : "No prices on the boards yet."}</p> : (
         <table className="tbl pos-items">
           <thead><tr><th>On the boards</th><th>Price</th><th>{provider} item</th></tr></thead>
           <tbody>
@@ -202,14 +215,11 @@ export function PosItems({ conn, rows, options, provider = "Square" }: { conn: s
                 <td><b>{r.name}</b>{r.size && <span className="muted"> · {r.size}</span>}<div className="muted small">{r.category}</div></td>
                 <td>{r.price}</td>
                 <td>
-                  <select aria-label={`${provider} item for ${r.name}${r.size ? ` ${r.size}` : ""}`} disabled={busy === r.key}
-                    value={r.how === "picked" ? r.variation! : r.how === "off" ? "off" : "auto"} onChange={(e) => change(r.key, e.target.value)}>
-                    <option value="auto">{r.how === "auto" && r.variation ? `Matched by name: ${labels.get(r.variation) ?? "?"}` : `Not linked (no ${provider} item has this name)`}</option>
-                    <option value="off">Don&apos;t sync this price</option>
-                    <optgroup label={`${provider} items`}>
-                      {options.map((o) => <option key={o.id} value={o.id}>{o.label}</option>)}
-                    </optgroup>
-                  </select>
+                  <ItemPicker label={`${provider} item for ${r.name}${r.size ? ` ${r.size}` : ""}`} disabled={busy === r.key} provider={provider}
+                    want={`${r.name} ${r.size}`} options={options}
+                    value={r.how === "picked" ? r.variation! : r.how === "off" ? "off" : "auto"}
+                    autoLabel={r.how === "auto" && r.variation ? `Matched by name: ${labels.get(r.variation) ?? "?"}` : `Not linked (no ${provider} item has this name)`}
+                    onPick={(v) => change(r.key, v)} />
                 </td>
               </tr>
             ))}
@@ -217,5 +227,87 @@ export function PosItems({ conn, rows, options, provider = "Square" }: { conn: s
         </table>
       )}
     </>
+  );
+}
+
+/** Lower case, accents dropped ("Café" finds "cafe"), punctuation as spaces. */
+const norm = (t: string) => t.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9.]+/g, " ").trim();
+/** Every word typed appears somewhere in the text, in any order ("pist crois" finds "Pistachio Croissant"). */
+function matches(text: string, typed: string) {
+  const t = norm(text);
+  return norm(typed).split(" ").every((w) => !w || t.includes(w));
+}
+/** How alike two names are, by the words they share (for "Closest names"). */
+function likeness(a: string, b: string) {
+  const wa = new Set(norm(a).split(" ").filter((w) => w.length > 2)), wb = norm(b).split(" ").filter((w) => w.length > 2);
+  let n = 0;
+  for (const w of wb) if (wa.has(w) || [...wa].some((x) => x.startsWith(w.slice(0, 4)) || w.startsWith(x.slice(0, 4)))) n++;
+  return n / Math.max(1, Math.max(wa.size, wb.length));
+}
+
+/**
+ * The point-of-sale item a price follows: a box to type in that shortens the list as you type, with the items whose
+ * names are closest to the board's name first. Arrow keys move, Enter picks, Esc closes.
+ */
+function ItemPicker({ label, value, autoLabel, options, want, provider, disabled, onPick }: {
+  label: string; value: string; autoLabel: string; options: VariationOption[]; want: string; provider: string; disabled?: boolean; onPick: (v: string) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const [typed, setTyped] = useState("");
+  const [at, setAt] = useState(0);
+  const box = useRef<HTMLDivElement>(null);
+  const list = useRef<HTMLUListElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const away = (e: MouseEvent) => { if (!box.current?.contains(e.target as Node)) setOpen(false); };
+    document.addEventListener("mousedown", away);
+    return () => document.removeEventListener("mousedown", away);
+  }, [open]);
+
+  const current = value === "auto" ? autoLabel : value === "off" ? "Don't sync this price" : options.find((o) => o.id === value)?.label ?? autoLabel;
+  const choices = useMemo(() => {
+    if (!open) return [];
+    const fixed = [{ id: "auto", label: `Link by name (${autoLabel.startsWith("Matched") ? autoLabel.replace("Matched by name: ", "") : "none found"})`, group: "" },
+      { id: "off", label: "Don't sync this price", group: "" }];
+    if (typed.trim()) return [...fixed.filter((f) => matches(f.label, typed)), ...options.filter((o) => matches(o.label, typed)).slice(0, 200).map((o) => ({ ...o, group: `${provider} items` }))];
+    const close = options.map((o) => ({ o, s: likeness(o.label.replace(/ — .*$/, ""), want) })).filter((x) => x.s >= 0.34)
+      .sort((a, b) => b.s - a.s).slice(0, 6).map(({ o }) => ({ ...o, group: "Closest names" }));
+    const ids = new Set(close.map((c) => c.id));
+    return [...fixed, ...close, ...options.filter((o) => !ids.has(o.id)).map((o) => ({ ...o, group: `All ${provider} items` }))];
+  }, [open, typed, options, want, provider, autoLabel]);
+
+  const pick = (id: string) => { setOpen(false); setTyped(""); if (id !== value) onPick(id); };
+  useEffect(() => { list.current?.querySelector<HTMLElement>(`[data-i="${at}"]`)?.scrollIntoView({ block: "nearest" }); }, [at]);
+  return (
+    <div className="pick" ref={box}>
+      <button type="button" className="pick-btn" aria-label={label} aria-haspopup="listbox" aria-expanded={open} disabled={disabled}
+        onClick={() => { setOpen((o) => !o); setAt(0); }}>
+        <span>{current}</span>
+        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" aria-hidden><path d="M6 9l6 6 6-6" /></svg>
+      </button>
+      {open && (
+        <div className="pick-pop">
+          <input autoFocus type="search" value={typed} placeholder={`Type to find a ${provider} item`} aria-label={`Find a ${provider} item`}
+            onChange={(e) => { setTyped(e.target.value); setAt(0); }}
+            onKeyDown={(e) => {
+              if (e.key === "ArrowDown") { e.preventDefault(); setAt((i) => Math.min(i + 1, choices.length - 1)); }
+              else if (e.key === "ArrowUp") { e.preventDefault(); setAt((i) => Math.max(i - 1, 0)); }
+              else if (e.key === "Enter") { e.preventDefault(); if (choices[at]) pick(choices[at].id); }
+              else if (e.key === "Escape") setOpen(false);
+            }} />
+          <ul ref={list} role="listbox" aria-label={label}>
+            {choices.length === 0 && <li className="pick-none">No {provider} item matches “{typed}”</li>}
+            {choices.map((c, i) => (
+              <Fragment key={c.id + i}>
+                {c.group && c.group !== choices[i - 1]?.group && <li className="pick-group" role="presentation">{c.group}</li>}
+                <li role="option" aria-selected={c.id === value} data-i={i}
+                  className={`${i === at ? "at" : ""}${c.id === value ? " on" : ""}`}
+                  onMouseEnter={() => setAt(i)} onMouseDown={(e) => { e.preventDefault(); pick(c.id); }}>{c.label}</li>
+              </Fragment>
+            ))}
+          </ul>
+        </div>
+      )}
+    </div>
   );
 }
