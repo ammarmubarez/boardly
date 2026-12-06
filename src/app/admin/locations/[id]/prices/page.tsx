@@ -37,9 +37,9 @@ export default async function StorePricesPage({ params }: { params: Promise<{ id
         <Empty icon="menu" title="No prices yet" text="Add a price table or price list to a menu and its prices show up here." />
       ) : (
         <>
-          {sq && sq.keys.size > 0 && <div className="notice">{sq.keys.size} price{sq.keys.size === 1 ? "" : "s"} here follow {sq.merchant} in Square (marked Square):
-            change them in Square and the TVs show the new price within 10 minutes. A price typed here is replaced at the next sync.</div>}
-          <PriceBoard book={book} ai={!!(await aiFor(book.org.id, loc.id))} franchiseHref={franchiseHref} square={sq ? { merchant: sq.merchant, keys: [...sq.keys] } : undefined} />
+          {sq && sq.keys.size > 0 && <div className="notice">{sq.keys.size} price{sq.keys.size === 1 ? "" : "s"} here follow {sq.merchant} in {sq.provider} (marked {sq.provider}):
+            change them in {sq.provider} and the TVs show the new price within 10 minutes. A price typed here is replaced at the next sync.</div>}
+          <PriceBoard book={book} ai={!!(await aiFor(book.org.id, loc.id))} franchiseHref={franchiseHref} square={sq ? { merchant: sq.merchant, provider: sq.provider, keys: [...sq.keys] } : undefined} />
         </>
       )}
     </>

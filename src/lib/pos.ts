@@ -3,17 +3,24 @@ import { decrypt, encrypt } from "./secrets";
 import { applyPrices, extractPrices, type PriceEntry } from "./prices";
 import type { Design } from "./design";
 import * as sq from "./square";
+import * as clover from "./clover";
 
 /**
- * Prices from the point of sale. A franchise connects its Square account; each store is linked to a Square location,
+ * Prices from the point of sale. A franchise connects its Square account (or a store's Clover account); each store is linked to a Square location,
  * and each price on the boards ("category|item|size") follows one Square item variation — matched by name unless
  * someone picked another one (or "don't sync") in `pos_links`. A sync reads Square's catalog and writes the
  * prices that differ: a store's own price on a franchise-wide menu (`price_overrides`), or the price in a store's own
  * menu. TVs pick both up at their next check-in.
  */
 
+export type Provider = "square" | "clover";
+export const PROVIDER_NAME: Record<Provider, string> = { square: "Square", clover: "Clover" };
+/** "Square" or "Clover", for the dashboard's words. */
+export const providerName = (c: { provider?: string }) => PROVIDER_NAME[(c.provider as Provider) ?? "square"] ?? "Square";
+
 export interface Connection {
-  id: string; org_id: string; environment: sq.SquareEnv; merchant_id: string; merchant_name: string;
+  /** Square: "production" or "sandbox"; Clover: its region ("na", "eu", "la") or "sandbox" */
+  id: string; org_id: string; provider: Provider; environment: string; merchant_id: string; merchant_name: string;
   access_enc: string; refresh_enc: string | null; expires_at: string | null;
   catalog: sq.SqItem[]; pos_locations: sq.SqLocation[]; last_sync_at: string | null; last_sync_error: string | null;
 }
@@ -81,6 +88,29 @@ export const connectionsOf = (orgId: string) => q<Connection>("select * from pos
  * Save a Square account for the franchise (a new sign-in for the same account replaces its tokens), read its
  * locations and catalog, and link stores to the Square locations they match by name.
  */
+/**
+ * Save a Clover account (one Clover merchant is one store) and link it to the store it's for: the one picked, or the
+ * one whose name matches. Its catalog is read by the first sync.
+ */
+export async function saveCloverConnection(orgId: string, region: clover.CloverRegion, merchantId: string, token: string, storeId: string | null): Promise<Connection> {
+  const me = await clover.merchant(region, merchantId, token);
+  const c = (await q1<Connection>(
+    `insert into pos_connections (org_id, provider, environment, merchant_id, merchant_name, access_enc, refresh_enc, expires_at, pos_locations)
+     values ($1, 'clover', $2, $3, $4, $5, null, null, $6)
+     on conflict (org_id, merchant_id) do update set provider = 'clover', environment = excluded.environment, merchant_name = excluded.merchant_name,
+       access_enc = excluded.access_enc, pos_locations = excluded.pos_locations, last_sync_error = null
+     returning *`,
+    [orgId, region, me.id, me.name, encrypt(token), JSON.stringify([me])]))!;
+  const store = storeId ?? (await (async () => {
+    const free = await q<{ id: string; name: string }>("select id, name from locations where org_id = $1 and pos_connection_id is null", [orgId]);
+    if (free.length === 1) return free[0].id;
+    const hit = guessLocation(me.name, free.map((f) => ({ id: f.id, name: f.name, address: "" })));
+    return hit;
+  })());
+  if (store) await q("update locations set pos_connection_id = $2, pos_location_id = $3 where id = $1 and org_id = $4", [store, c.id, me.id, orgId]);
+  return (await getConnection(c.id))!;
+}
+
 export async function saveConnection(orgId: string, env: sq.SquareEnv, t: { access: string; refresh: string | null; expiresAt: string | null }): Promise<Connection> {
   const me = await sq.merchant(env, t.access);
   if (!me.id) throw new sq.SquareError(400, "Square didn't say which business this is");
@@ -104,10 +134,11 @@ export async function saveConnection(orgId: string, env: sq.SquareEnv, t: { acce
 /** The access token, renewed first when it runs out within a week (sign-in tokens last 30 days). */
 async function accessToken(c: Connection): Promise<string> {
   const access = decrypt(c.access_enc);
-  if (!access) throw new sq.SquareError(401, "Boardly can't read its Square access any more (the server's APP_SECRET changed). Connect Square again.");
+  if (!access) throw new sq.SquareError(401, `Boardly can't read its ${providerName(c)} access any more (the server's APP_SECRET changed). Connect ${providerName(c)} again.`);
+  if (c.provider === "clover") return access;
   const refresh = c.refresh_enc ? decrypt(c.refresh_enc) : null;
   if (refresh && c.expires_at && new Date(c.expires_at).getTime() < Date.now() + 7 * 86_400_000 && sq.oauthReady()) {
-    const t = await sq.refreshTokens(c.environment, refresh);
+    const t = await sq.refreshTokens(c.environment as sq.SquareEnv, refresh);
     await q("update pos_connections set access_enc = $2, refresh_enc = $3, expires_at = $4 where id = $1",
       [c.id, encrypt(t.access), encrypt(t.refresh ?? refresh), t.expiresAt]);
     return t.access;
@@ -117,7 +148,7 @@ async function accessToken(c: Connection): Promise<string> {
 
 export async function disconnect(c: Connection) {
   const access = decrypt(c.access_enc);
-  if (access && c.refresh_enc) await sq.revoke(c.environment, access);
+  if (access && c.refresh_enc && c.provider !== "clover") await sq.revoke(c.environment as sq.SquareEnv, access);
   await q("delete from pos_connections where id = $1", [c.id]);
 }
 
@@ -126,7 +157,7 @@ export async function disconnect(c: Connection) {
 const running = new Map<string, Promise<SyncResult>>();
 export interface SyncResult { changed: PriceChange[]; error: string | null }
 
-/** Bring the boards' prices in line with Square for every store linked to this account. One at a time per account. */
+/** Bring the boards' prices in line with the point of sale for every store linked to this account. One at a time per account. */
 export function sync(connectionId: string, byUser: string | null = null): Promise<SyncResult> {
   const now = running.get(connectionId);
   if (now) return now;
@@ -140,7 +171,12 @@ async function doSync(connectionId: string, byUser: string | null): Promise<Sync
   if (!c) return { changed: [], error: "Not connected" };
   try {
     const token = await accessToken(c);
-    const [items, locs] = await Promise.all([sq.catalog(c.environment, token), sq.locations(c.environment, token)]);
+    const [items, locs] = c.provider === "clover"
+      ? await (async () => {
+        const region = clover.isRegion(c.environment) ? c.environment : "na";
+        return Promise.all([clover.catalog(region, c.merchant_id, token), clover.merchant(region, c.merchant_id, token).then((m) => [m])]);
+      })()
+      : await Promise.all([sq.catalog(c.environment as sq.SquareEnv, token), sq.locations(c.environment as sq.SquareEnv, token)]);
     await q("update pos_connections set catalog = $2, pos_locations = $3 where id = $1", [c.id, JSON.stringify(items), JSON.stringify(locs)]);
     const changed = await applySquarePrices(c, items);
     await q("update pos_connections set last_sync_at = now(), last_sync_error = null where id = $1", [c.id]);
@@ -150,7 +186,7 @@ async function doSync(connectionId: string, byUser: string | null): Promise<Sync
     }
     return { changed, error: null };
   } catch (e: any) {
-    const error = e instanceof sq.SquareError ? e.message : "Something went wrong while reading Square";
+    const error = e instanceof sq.SquareError ? e.message : `Something went wrong while reading ${providerName(c)}`;
     if (!(e instanceof sq.SquareError)) console.error("[pos]", e);
     // the same error over and over is written down once
     if (c.last_sync_error !== error) await q("insert into pos_syncs (connection_id, by_user, error) values ($1, $2, $3)", [c.id, byUser, error]);
@@ -227,14 +263,14 @@ async function applySquarePrices(c: Connection, items: sq.SqItem[]): Promise<Pri
   return changed;
 }
 
-/** Every Square account, one after another (the server's job every 10 minutes). */
+/** Every Square and Clover account, one after another (the server's job every 10 minutes). */
 export async function syncAll() {
   const all = await q<{ id: string }>("select id from pos_connections order by last_sync_at nulls first");
   for (const c of all) await sync(c.id);
 }
 
 /** Which board prices at a store come from Square (for its Prices page). */
-export async function squareKeys(storeId: string): Promise<{ merchant: string; keys: Set<string> } | null> {
+export async function squareKeys(storeId: string): Promise<{ merchant: string; provider: string; keys: Set<string> } | null> {
   const s = await q1<{ org_id: string; pos_connection_id: string | null; pos_location_id: string | null }>(
     "select org_id, pos_connection_id, pos_location_id from locations where id = $1", [storeId]);
   if (!s?.pos_connection_id || !s.pos_location_id) return null;
@@ -247,7 +283,7 @@ export async function squareKeys(storeId: string): Promise<{ merchant: string; k
     const hit = l.variation ? byId.get(l.variation) : undefined;
     if (hit && sq.priceAt(hit.item, hit.v, s.pos_location_id) != null) keys.add(key);
   }
-  return { merchant: c.merchant_name || "Square", keys };
+  return { merchant: c.merchant_name || providerName(c), provider: providerName(c), keys };
 }
 
 // ------------------------------------------------------------------ who may

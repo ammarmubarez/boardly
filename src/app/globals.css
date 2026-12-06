@@ -1269,6 +1269,15 @@ td.nowrap, .nowrap { white-space: nowrap; }
 .pos-steps { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 6px; color: var(--ink-2); }
 .pos-connect { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; margin-top: 12px; }
 .pos-empty .pos-connect { margin-top: 0; }
+.pos-choices { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+.pos-choice { border: 1px solid var(--line); border-radius: 12px; padding: 18px; display: flex; flex-direction: column; gap: 12px; }
+.pos-choice h3 { margin: 0; font-size: 16px; }
+.pos-choice p { margin: 0; color: var(--ink-2); font-size: 13.5px; }
+.pos-choice .pos-steps { font-size: 13.5px; }
+@media (max-width: 760px) { .pos-choices { grid-template-columns: 1fr; } }
+.pos-how { padding-left: 20px; display: flex; flex-direction: column; gap: 6px; margin-top: 0; }
+.pos-how code { background: var(--soft); padding: 1px 5px; border-radius: 4px; }
+.pos-accounts-actions { display: flex; gap: 12px; flex-wrap: wrap; align-items: center; }
 .pos-actions { display: flex; align-items: center; gap: 10px; justify-content: flex-end; }
 .pos-filter { display: inline-flex; margin-bottom: 12px; }
 .pos-filter button { flex: none; padding: 0 14px; }
@@ -1303,3 +1312,4 @@ label.check { display: flex; align-items: center; gap: 8px; font-size: 13.5px; m
 .tvlog-ev span { color: var(--ink-2); }
 .tvlog-src { font-size: 11px; color: var(--muted) !important; white-space: nowrap; }
 @media (max-width: 600px) { .tvlog-ev { grid-template-columns: 70px 10px 1fr; } .tvlog-src { display: none; } }
+.pos-choices + p { margin-top: 12px; }

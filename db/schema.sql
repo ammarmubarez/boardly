@@ -420,6 +420,11 @@ create table if not exists pos_syncs (
   error         text
 );
 create index if not exists pos_syncs_conn_idx on pos_syncs(connection_id, created_at desc);
+-- Clover too (one Clover merchant is one store); for Clover, environment is its region (na, eu, la) or sandbox
+alter table pos_connections drop constraint if exists pos_connections_provider_check;
+alter table pos_connections add constraint pos_connections_provider_check check (provider in ('square', 'clover'));
+alter table pos_connections drop constraint if exists pos_connections_environment_check;
+alter table pos_connections add constraint pos_connections_environment_check check (environment in ('production', 'sandbox', 'na', 'eu', 'la'));
 
 -- Hosted databases such as Supabase publish every table in the public schema through a web API for their
 -- browser roles (anon, authenticated). Boardly never uses that API: row level security with no policies shuts it,

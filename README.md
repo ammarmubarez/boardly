@@ -103,7 +103,7 @@ Any Node host (Fly, Render, Railway, a VPS) plus a Postgres database.
 | `RESEND_API_KEY`, `EMAIL_FROM` | Emails for offline alerts, through [Resend](https://resend.com). `EMAIL_FROM` is the sender, e.g. `Boardly <alerts@yourdomain.com>`, on a domain verified in Resend. Without a key, alerts show on the dashboard only. |
 | `BOARDLY_PUBLIC_URL` | The dashboard's address, for links in emails. On Render it isn't needed (Render's own `RENDER_EXTERNAL_URL` is used). |
 | `CRON_SECRET` | Optional: lets an outside scheduler run the offline check with `POST /api/alerts/check` and header `x-cron-secret`. The server already runs it every minute by itself. |
-| `BOARDLY_NO_JOBS` | `1` turns off the server's background work (the once-a-minute offline check and the 10-minute Square sync). |
+| `BOARDLY_NO_JOBS` | `1` turns off the server's background work (the once-a-minute offline check and the 10-minute Square and Clover sync). |
 | `SQUARE_APPLICATION_ID`, `SQUARE_APPLICATION_SECRET` | Boardly's Square app (Square Developer dashboard → your app → OAuth), so franchises can *Connect Square* by signing in. Without them, a franchise can still connect with an access token from its own Square app. |
 | `SQUARE_ENVIRONMENT` | `sandbox` while testing with Square's test accounts; `production` (default) for real sellers. |
 | `SQUARE_WEBHOOK_SIGNATURE_KEY` | Optional: the signature key of a Square webhook subscription to `catalog.version.updated` at `<site>/api/pos/square/webhook`, so a price changed in Square syncs at once instead of within 10 minutes. `SQUARE_WEBHOOK_URL` if the subscription's URL differs. |
@@ -335,7 +335,7 @@ menu it shows (`screens.span_part`, 0 = leftmost as customers see them). Every T
 clock (`slideAt()` in `Slideshow.tsx`), so the TVs of a wall, and any TVs showing the same menu, change together.
 Only the menu turns on a sideways TV; the TV's Home and setup screens stay landscape.
 
-**Prices from Square (point of sale).** Franchise → **Point of sale** (owners and platform admins). *Connect Square*
+**Prices from Square or Clover (point of sale).** Franchise → **Point of sale** (owners and platform admins). *Connect Square*
 signs in to Square (OAuth, read-only scopes `MERCHANT_PROFILE_READ ITEMS_READ`; the app's redirect URL in Square
 must be `<site>/api/pos/square/callback`), or *Use an access token* pastes one. Tokens are kept encrypted
 (`pos_connections`) and renewed before they run out. Each store is linked to a Square location (matched by name when
@@ -345,8 +345,19 @@ variation: matched by name (and size, e.g. "HOT 12 oz" ↔ "12 oz"), or picked b
 store's price where it differs, in the board's own style ("$4.50" stays "$X.XX"): a store's own price on a
 franchise-wide menu, or the price in the store's own menu. Square's location price wins over its default. TVs get it
 at their next check-in. The changes are listed under *Recent price changes* (`pos_syncs`), and a store's Prices
-page marks the prices that come from Square. Boardly never changes anything in Square. Toast and Clover are not
-supported yet: both only open their APIs to approved partners.
+page marks the prices that come from Square. Boardly never changes anything in Square.
+
+**Prices from Clover.** Same tab → *Connect Clover*. A Clover account (merchant) is one store, so each store connects
+its own: in the Clover web dashboard, *Account & Setup → API Tokens → Create new token* with **Read** for *Merchant*
+and *Inventory*, then paste the token and the merchant ID (13 letters and digits, from *Account & Setup → Merchants*
+or the dashboard address after `/m/`; the whole address can be pasted), choose the region (US and Canada, Europe,
+Latin America, or Sandbox) and the store (or let Boardly match it by name). `src/lib/clover.ts` reads
+`/v3/merchants/{id}` and `/v3/merchants/{id}/items?expand=categories,itemGroup,options` (and `item_groups`): an item
+group ("Latte") with its variants becomes one item with a variation per variant, named by its options ("12 oz");
+a single item has one; a price set at the register (`VARIABLE`) is never synced. From there it's the same as Square:
+the same name matching, picks, syncs every 10 minutes (Clover sends no webhook here) and price marks
+(`pos_connections.provider = 'clover'`, its region in `environment`). `CLOVER_BASE_URL` replaces Clover's address,
+for tests only. Toast isn't supported yet: it only opens its API to approved partners.
 
 **Boardly Helper: set up TVs from the dashboard (best for several TVs).** A website can't reach the TVs on a
 store's Wi-Fi, so a small Windows program does it: *Boardly Helper* (`helper/boardly-helper.cjs`, built into

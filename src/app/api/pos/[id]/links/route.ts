@@ -4,7 +4,7 @@ import { q } from "@/lib/db";
 import { boardPrices, connectionFor } from "@/lib/pos";
 
 /**
- * PUT { key, variation } — the Square item a price on the boards follows: a variation id, null for "don't sync",
+ * PUT { key, variation } — the point-of-sale item a price on the boards follows: a variation id, null for "don't sync",
  * or "auto" to match by name again. Takes effect at the next sync.
  */
 export const PUT = route<{ params: Promise<{ id: string }> }>(async (req, { params }) => {
@@ -17,7 +17,7 @@ export const PUT = route<{ params: Promise<{ id: string }> }>(async (req, { para
     return json({ ok: true });
   }
   if (b.variation !== null && (typeof b.variation !== "string" || !c.catalog.some((i) => i.variations.some((v) => v.id === b.variation)))) {
-    throw new HttpError(400, "That isn't one of this Square account's items");
+    throw new HttpError(400, "That isn't one of this account's items");
   }
   await q(`insert into pos_links (connection_id, key, variation_id) values ($1, $2, $3)
            on conflict (connection_id, key) do update set variation_id = excluded.variation_id`, [c.id, b.key, b.variation]);

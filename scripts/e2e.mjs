@@ -380,6 +380,11 @@ check("mount: the TV goes back to its whole menu", unmounted.rotation === 0 && u
 check("pos: a store manager can't connect Square", (await mgr.req("POST", `/api/orgs/${org.id}/pos`, { accessToken: "x" })).status === 403);
 check("pos: another franchise can't", (await other.req("POST", `/api/orgs/${org.id}/pos`, { accessToken: "x" })).status === 404);
 check("pos: an access token is required", (await owner.req("POST", `/api/orgs/${org.id}/pos`, { accessToken: "" })).status === 400);
+const cl = (b) => owner.req("POST", `/api/orgs/${org.id}/pos`, { provider: "clover", accessToken: "tok", merchantId: "9ABCDEF1GHJK2", ...b });
+check("clover: a merchant ID is needed", (await cl({ merchantId: "nope" })).status === 400);
+check("clover: a known region", (await cl({ region: "mars" })).status === 400);
+check("clover: only this franchise's stores", /this franchise's stores/.test((await cl({ storeId: "00000000-0000-0000-0000-000000000000" })).data?.error ?? ""));
+check("clover: a store manager can't connect it", (await mgr.req("POST", `/api/orgs/${org.id}/pos`, { provider: "clover", accessToken: "t", merchantId: "9ABCDEF1GHJK2" })).status === 403);
 const noConn = "00000000-0000-0000-0000-000000000000";
 check("pos: unknown account", (await owner.req("POST", `/api/pos/${noConn}/sync`)).status === 404
   && (await owner.req("PUT", `/api/pos/${noConn}/links`, { key: "x", variation: null })).status === 404
