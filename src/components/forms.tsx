@@ -6,7 +6,8 @@
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { api } from "@/lib/client";
-import { FORMATS, TEMPLATES, canvasOf, type ScreenFormat } from "@/lib/design";
+import { FORMATS, TEMPLATES, canvasOf, mediaSlide, type ScreenFormat, type Slide } from "@/lib/design";
+import { MEDIA_ACCEPT, MEDIA_NAMES, cantPlay, mediaKind, videoInfo } from "@/lib/media";
 import { ActionsMenu, Field, Kebab, Modal, type MenuItem } from "./ui";
 import { HelperConnect } from "./HelperConnect";
 import { MenuPicker, type PickerMenu } from "./MenuPicker";
@@ -886,7 +887,31 @@ export function CreateMenuButton({ orgId, orgName, locations, defaultLocationId 
   const [template, setTemplate] = useState("cafe");
   const [format, setFormat] = useState("landscape");
   const [locationId, setLocationId] = useState(lockedLocationId ?? defaultLocationId);
-  const close = () => { setOpen(false); setError(""); };
+  const [files, setFiles] = useState<File[]>([]);
+  const [step, setStep] = useState("");
+  const close = () => { setOpen(false); setError(""); setFiles([]); setStep(""); };
+  const media = template === "media";
+
+  /** A slideshow of the chosen photos and videos: one full-screen slide each, a video's slide as long as the video. */
+  async function createFromMedia() {
+    const screen = FORMATS.find((f) => f.key === format)?.screen ?? {};
+    const c = canvasOf({ screen });
+    const slides: Slide[] = [];
+    for (const [i, f] of files.entries()) {
+      setStep(`Adding ${i + 1} of ${files.length}: ${f.name}`);
+      const video = mediaKind(f) === "video" ? await videoInfo(f) : null;
+      if (mediaKind(f) === "video" && !video) throw new Error(cantPlay(f.name));
+      const fd = new FormData(); fd.append("file", f); fd.append("orgId", orgId);
+      const res = await fetch("/api/assets", { method: "POST", body: fd });
+      const j = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(j.error || `Couldn't upload ${f.name}`);
+      slides.push(mediaSlide(j.id, video, c));
+    }
+    setStep("Opening the editor…");
+    const m = await api("POST", "/api/menus", { name, template: "blank", format, orgId, locationId: locationId || undefined });
+    await api("PUT", `/api/menus/${m.id}`, { version: m.version ?? 1, design: { slides, screen, transition: { style: "fade", seconds: 0.8 } } });
+    return m;
+  }
   return (
     <>
       {card ? (
@@ -896,21 +921,42 @@ export function CreateMenuButton({ orgId, orgName, locations, defaultLocationId 
       ) : <button type="button" className={secondary ? "secondary" : "primary"} onClick={() => setOpen(true)}>Create menu</button>}
       <Modal open={open} onClose={close} title="Create menu">
         <form onSubmit={(e) => { e.preventDefault(); run(async () => {
+          if (media) {
+            if (!files.length) throw new Error("Choose the photos and videos to show");
+            const m = await createFromMedia();
+            router.push(`/editor/${m.id}?tab=looks&from=${encodeURIComponent(from)}`);
+            return;
+          }
           const m = await api("POST", "/api/menus", { name, template: format === "landscape" ? template : "blank", format, orgId, locationId: locationId || undefined });
           router.push(`/editor/${m.id}?from=${encodeURIComponent(from)}`);
         }); }}>
           <Field label="Menu name"><input value={name} onChange={(e) => setName(e.target.value)} required autoFocus placeholder="Summer menu" /></Field>
-          <Field label="Made for" hint={format === "landscape" ? undefined : "It starts blank: the templates are made for one landscape TV. Fill it in the editor, or ask the AI assistant."}>
+          <Field label="Made for" hint={format === "landscape" || media ? undefined : "It starts blank: the templates are made for one landscape TV. Fill it in the editor, or ask the AI assistant."}>
             <select value={format} onChange={(e) => setFormat(e.target.value)}>
               {FORMATS.map((f) => <option key={f.key} value={f.key}>{f.label} — {f.hint}</option>)}
             </select>
           </Field>
-          {format === "landscape" && (
-            <Field label="Start from">
-              <select value={template} onChange={(e) => setTemplate(e.target.value)}>
-                {Object.entries(TEMPLATES).map(([k, t]) => <option key={k} value={k}>{t.label} template</option>)}
-              </select>
-            </Field>
+          <Field label="Start from">
+            <select value={template} onChange={(e) => setTemplate(e.target.value)}>
+              <option value="media">Your photos and videos (a slideshow)</option>
+              {format === "landscape" && Object.entries(TEMPLATES).map(([k, t]) => <option key={k} value={k}>{t.label} template</option>)}
+              {format !== "landscape" && <option value="blank">Blank</option>}
+            </select>
+          </Field>
+          {media && (
+            <div className="media-pick">
+              <label className="btn secondary">Choose photos and videos
+                <input type="file" multiple hidden accept={MEDIA_ACCEPT}
+                  onChange={(e) => { const add = Array.from(e.target.files ?? []).filter((f) => mediaKind(f)); setFiles((x) => [...x, ...add]); e.target.value = ""; }} />
+              </label>
+              {files.length > 0 ? (
+                <ol>{files.map((f, i) => (
+                  <li key={i}><span>{f.name}</span><small className="muted">{(f.size / 1048576).toFixed(1)} MB</small>
+                    <button type="button" className="linkbtn" onClick={() => setFiles((x) => x.filter((_, j) => j !== i))}>Remove</button></li>
+                ))}</ol>
+              ) : <p className="hint">{MEDIA_NAMES}. Each becomes its own slide, in this order; a video&apos;s slide lasts as long as the video. Fades between them; change the style in the editor.</p>}
+              {step && busy && <p className="hint">{step}</p>}
+            </div>
           )}
           {!lockedLocationId && (
             <Field label="Available at" hint="Franchise-wide menus can be shown on any store's screens.">

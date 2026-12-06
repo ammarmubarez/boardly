@@ -1388,3 +1388,8 @@ label.check { display: flex; align-items: center; gap: 8px; font-size: 13.5px; m
 .pick-pop li.on { font-weight: 600; }
 .pick-pop li.pick-group { cursor: default; font-size: 11.5px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; color: var(--ink-3, #888); padding: 10px 10px 4px; }
 .pick-pop li.pick-none { cursor: default; color: var(--ink-2); }
+.media-pick { margin: 4px 0 12px; }
+.media-pick ol { margin: 10px 0 0; padding-left: 20px; max-height: 200px; overflow-y: auto; }
+.media-pick li { display: flex; gap: 10px; align-items: baseline; padding: 3px 0; font-size: 13.5px; }
+.media-pick li span { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.linkbtn { background: none; border: 0; padding: 0; color: var(--link, #0b62d6); font: inherit; font-size: inherit; text-decoration: underline; cursor: pointer; line-height: inherit; }

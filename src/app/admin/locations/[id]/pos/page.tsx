@@ -50,9 +50,11 @@ export default async function StorePosPage({ params, searchParams }: { params: P
   let rows: ItemRow[] = [], options: { id: string; label: string }[] = [];
   let syncs: { id: string; created_at: string; error: string | null; who: string | null; details: PriceChange[] }[] = [];
   if (mine) {
-    const menus = await q<{ design: Design }>("select design from menus where org_id = $1 and (location_id is null or location_id = $2) order by location_id nulls first, name", [loc.org_id, loc.id]);
+    const menus = await q<{ id: string; design: Design }>("select id, design from menus where org_id = $1 and (location_id is null or location_id = $2) order by location_id nulls first, name", [loc.org_id, loc.id]);
+    // the price this store's TVs show: its own price on a franchise-wide menu (what a sync writes), else the menu's
+    const own = new Map((await q<{ menu_id: string; key: string; price: string }>("select menu_id, key, price from price_overrides where location_id = $1", [loc.id])).map((r) => [`${r.menu_id}|${r.key}`, r.price]));
     const seen = new Map<string, PriceEntry>();
-    for (const m of menus) for (const e of extractPrices(m.design)) if (!seen.has(e.key)) seen.set(e.key, e);
+    for (const m of menus) for (const e of extractPrices(m.design)) if (!seen.has(e.key)) seen.set(e.key, { ...e, price: own.get(`${m.id}|${e.key}`) ?? e.price });
     const entries = [...seen.values()];
     const links = await linksFor(mine, entries, mine.catalog);
     rows = entries.map((e) => ({ key: e.key, category: e.category, name: e.name, size: e.size, price: e.price, how: links.get(e.key)!.how, variation: links.get(e.key)!.variation }));

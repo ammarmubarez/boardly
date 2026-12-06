@@ -73,11 +73,21 @@ export interface ImageEl extends Base {
   logo?: boolean;
   /** paint the picture's own shape in one colour (a logo in gold on a black-and-gold look); "" or unset keeps its colours */
   ink?: string;
+  /** a suggested look set it in from the edges (see looks.ts) */
+  framed?: boolean;
 }
 export interface VideoEl extends Base {
   type: "video";
   assetId: string;
   fit: "cover" | "contain";
+  /** play to the end once and hold the last frame (a slide made for the video lasts as long as it); else loop */
+  once?: boolean;
+  /** the video's length in seconds, read when it was added */
+  seconds?: number;
+  /** rounded corners (a framed video) */
+  radius?: number;
+  /** a suggested look set it in from the edges (see looks.ts) */
+  framed?: boolean;
 }
 export interface MenuItem {
   name: string;
@@ -201,7 +211,34 @@ export interface Slide {
   background: string; // css color
   effect?: SlideEffect;
   elements: El[];
+  /** how this slide comes in, if not the menu's own transition */
+  transition?: Transition;
 }
+
+/**
+ * How one slide gives way to the next. Every style moves only opacity, position, scale (and blur), which a TV's
+ * graphics chip does without slowing the board.
+ */
+export const TRANSITIONS = [
+  { key: "fade", label: "Crossfade", hint: "The next slide fades in over this one" },
+  { key: "fade-black", label: "Fade through black", hint: "Fades out to black, then the next fades in" },
+  { key: "slide", label: "Slide", hint: "The next slide slides in from the right" },
+  { key: "push-up", label: "Push up", hint: "The next slide pushes this one up and off" },
+  { key: "zoom", label: "Zoom", hint: "The next slide settles in from slightly larger" },
+  { key: "blur", label: "Soft focus", hint: "This slide blurs away as the next comes into focus" },
+  { key: "wipe", label: "Wipe", hint: "The next slide is uncovered from left to right" },
+  { key: "cut", label: "Cut", hint: "Straight to the next slide" },
+] as const;
+export type TransitionStyle = (typeof TRANSITIONS)[number]["key"];
+export interface Transition { style: TransitionStyle; /** seconds, 0.3–3 */ seconds?: number }
+export const DEFAULT_TRANSITION: Transition = { style: "fade", seconds: 0.8 };
+export const isTransition = (t: any): t is Transition =>
+  !!t && TRANSITIONS.some((x) => x.key === t.style) && (t.seconds === undefined || (typeof t.seconds === "number" && t.seconds >= 0.3 && t.seconds <= 3));
+/** The transition into slide `i`. */
+export const transitionInto = (d: Design, i: number): Required<Transition> => {
+  const t = d.slides[i]?.transition ?? d.transition ?? DEFAULT_TRANSITION;
+  return { style: t.style, seconds: t.style === "cut" ? 0 : t.seconds ?? DEFAULT_TRANSITION.seconds! };
+};
 /**
  * What shape of screen a menu is made for. Most are one landscape TV (1920 × 1080). A portrait menu is for a TV
  * turned on its side (1080 × 1920). `across` spans one menu over 2–4 TVs side by side, each showing its part.
@@ -211,6 +248,10 @@ export interface ScreenFormat { orientation?: Orientation; across?: number }
 export interface Design {
   slides: Slide[];
   screen?: ScreenFormat;
+  /** how slides give way to each other (crossfade when unset) */
+  transition?: Transition;
+  /** "slow-zoom": pictures drift slowly closer while they're on (the Ken Burns effect); videos play as they are */
+  motion?: "slow-zoom";
 }
 
 /** The canvas a design is drawn on, and the part of it one TV shows. */
@@ -248,6 +289,17 @@ export function thumbFit(c: Canvas, boxW: number, boxH = boxW * CANVAS_H / CANVA
 
 export const uid = () => Math.random().toString(36).slice(2, 10);
 
+/**
+ * A slide that is one picture or video, filling the screen (an imported Canva page, a promo video). A video's
+ * slide lasts exactly as long as the video, which plays once and changes slide as it ends.
+ */
+export function mediaSlide(assetId: string, video: { seconds: number } | null, c: { w: number; h: number } = { w: CANVAS_W, h: CANVAS_H }): Slide {
+  const base = { id: uid(), x: 0, y: 0, w: c.w, h: c.h, assetId, fit: "contain" as const };
+  return video
+    ? { id: uid(), duration: Math.min(3600, Math.max(1, Math.ceil(video.seconds))), background: "#000000", elements: [{ ...base, type: "video", once: true, seconds: video.seconds }] }
+    : { id: uid(), duration: 10, background: "#000000", elements: [{ ...base, type: "image", radius: 0 }] };
+}
+
 export function blankSlide(background = "#111111"): Slide {
   return { id: uid(), duration: 12, background, elements: [] };
 }
@@ -257,13 +309,16 @@ export function validateDesign(d: any): d is Design {
   if (d.screen !== undefined && (typeof d.screen !== "object" || d.screen === null
     || (d.screen.orientation !== undefined && d.screen.orientation !== "landscape" && d.screen.orientation !== "portrait")
     || (d.screen.across !== undefined && !(Number.isInteger(d.screen.across) && d.screen.across >= 1 && d.screen.across <= 4)))) return false;
+  if (d.transition !== undefined && !isTransition(d.transition)) return false;
+  if (d.motion !== undefined && d.motion !== "slow-zoom") return false;
   return d.slides.every(
     (s: any) =>
       s &&
       typeof s.id === "string" &&
       typeof s.duration === "number" &&
       s.duration >= 1 &&
-      s.duration <= 600 &&
+      s.duration <= 3600 &&
+      (s.transition === undefined || isTransition(s.transition)) &&
       typeof s.background === "string" &&
       Array.isArray(s.elements) &&
       s.elements.length <= 200 &&

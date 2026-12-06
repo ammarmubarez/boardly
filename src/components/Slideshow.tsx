@@ -1,7 +1,7 @@
 "use client";
-import { useEffect, useState } from "react";
-import { canvasOf, type Design } from "@/lib/design";
-import { SlideView } from "./SlideView";
+import { useEffect, useState, type CSSProperties } from "react";
+import { canvasOf, transitionInto, type Design, type Slide } from "@/lib/design";
+import { SlideClock, SlideView } from "./SlideView";
 
 export type Rotation = 0 | 90 | 270;
 
@@ -19,6 +19,8 @@ export function Slideshow({ design, paused = false, onIndex, clock, rotate = 0, 
   clock?: () => number; rotate?: Rotation; part?: number | null;
 }) {
   const [index, setIndex] = useState(0);
+  // when the slide on screen began, on the clock the slides keep (videos start from where the slide is)
+  const [began, setBegan] = useState(0);
   const [view, setView] = useState({ w: 1920, h: 1080 });
   const slides = design.slides;
   const canvas = canvasOf(design);
@@ -46,8 +48,10 @@ export function Slideshow({ design, paused = false, onIndex, clock, rotate = 0, 
     if (!clock || paused || slides.length === 0) return;
     let t: ReturnType<typeof setTimeout>;
     const tick = () => {
-      const { i, left } = slideAt(slides.map((s) => s.duration), clock());
+      const now = clock();
+      const { i, left } = slideAt(slides.map((s) => s.duration), now);
       setIndex(i);
+      setBegan(now - (slides[i].duration * 1000 - left));
       if (slides.length > 1) t = setTimeout(tick, Math.max(50, left));
     };
     tick();
@@ -57,19 +61,44 @@ export function Slideshow({ design, paused = false, onIndex, clock, rotate = 0, 
   // timed on its own (the editor's preview)
   useEffect(() => {
     if (clock || paused || slides.length < 2 || !slide) return;
-    const t = setTimeout(() => setIndex((i) => (i + 1) % slides.length), slide.duration * 1000);
+    const t = setTimeout(() => { setIndex((i) => (i + 1) % slides.length); setBegan(Date.now()); }, slide.duration * 1000);
     return () => clearTimeout(t);
   }, [clock, index, slides.length, slide, paused]);
 
+  // The slide that's leaving stays under the new one until the transition is over. Worked out while rendering
+  // (not after), so the new slide never shows for a frame on its own.
+  const key = slide ? slide.id + ":" + at : "";
+  const into = transitionInto(design, at);
+  const [pair, setPair] = useState<{ cur: { key: string; slide: Slide } | null; out: { key: string; slide: Slide } | null }>({ cur: null, out: null });
+  if (slide && pair.cur?.key !== key) setPair({ cur: { key, slide }, out: pair.cur && into.seconds > 0 ? pair.cur : null });
+  else if (slide && pair.cur && pair.cur.slide !== slide) setPair({ cur: { key, slide }, out: pair.out }); // same slide, edited
+  useEffect(() => {
+    if (!pair.out) return;
+    const t = setTimeout(() => setPair((p) => ({ ...p, out: null })), into.seconds * 1000 + 100);
+    return () => clearTimeout(t);
+  }, [pair.out, into.seconds]);
+  const leaving = pair.out;
+
   if (!slide || paused) return null;
+  const drift = design.motion === "slow-zoom";
+  const layer = (s: Slide, k: string, role: "in" | "out") => (
+    <div key={k} className={`tr-layer tr-${role} tr-${into.style}`} style={{ "--tr": `${into.seconds}s` } as CSSProperties}>
+      <div className={drift && !s.elements.some((e) => e.type === "video") ? "tr-drift" : undefined} style={{ "--dur": `${s.duration + into.seconds}s` } as CSSProperties}>
+        <SlideView slide={s} scale={scale} crisp effects canvas={canvas} part={piece == null ? undefined : shown} />
+      </div>
+    </div>
+  );
   return (
     <div style={{ position: "fixed", inset: 0, background: "#000", display: "grid", placeItems: "center", overflow: "hidden", cursor: "none" }}>
       {/* centred on the screen before turning, so a sideways box taller than the screen isn't pinned to its top */}
       <div style={{ position: "absolute", left: "50%", top: "50%", width: view.w, height: view.h, display: "grid", placeItems: "center",
         transform: `translate(-50%, -50%)${rotate ? ` rotate(${rotate}deg)` : ""}` }}>
-        <div key={slide.id + ":" + at} className="slide-fade">
-          <SlideView slide={slide} scale={scale} crisp effects canvas={canvas} part={piece == null ? undefined : shown} />
-        </div>
+        <SlideClock.Provider value={clock ? { began, now: clock } : null}>
+          <div className="tr-stage">
+            {leaving && leaving.key !== key && layer(leaving.slide, leaving.key, "out")}
+            {layer(slide, key, "in")}
+          </div>
+        </SlideClock.Provider>
       </div>
     </div>
   );

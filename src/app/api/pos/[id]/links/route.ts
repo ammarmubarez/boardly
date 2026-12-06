@@ -1,11 +1,11 @@
 import { route, json, body } from "@/lib/api";
 import { apiUser, HttpError } from "@/lib/auth";
 import { q } from "@/lib/db";
-import { boardPrices, connectionFor } from "@/lib/pos";
+import { applyNow, boardPrices, connectionFor } from "@/lib/pos";
 
 /**
  * PUT { key, variation } — the point-of-sale item a price on the boards follows: a variation id, null for "don't sync",
- * or "auto" to match by name again. Takes effect at the next sync.
+ * or "auto" to match by name again. The boards take the item's price at once; returns what changed.
  */
 export const PUT = route<{ params: Promise<{ id: string }> }>(async (req, { params }) => {
   const u = await apiUser();
@@ -14,12 +14,12 @@ export const PUT = route<{ params: Promise<{ id: string }> }>(async (req, { para
   if (typeof b.key !== "string" || !(await boardPrices(c.org_id)).some((e) => e.key === b.key)) throw new HttpError(400, "Unknown item");
   if (b.variation === "auto") {
     await q("delete from pos_links where connection_id = $1 and key = $2", [c.id, b.key]);
-    return json({ ok: true });
+    return json({ ok: true, changed: (await applyNow(c.id, u.id)).filter((x) => x.key === b.key) });
   }
   if (b.variation !== null && (typeof b.variation !== "string" || !c.catalog.some((i) => i.variations.some((v) => v.id === b.variation)))) {
     throw new HttpError(400, "That isn't one of this account's items");
   }
   await q(`insert into pos_links (connection_id, key, variation_id) values ($1, $2, $3)
            on conflict (connection_id, key) do update set variation_id = excluded.variation_id`, [c.id, b.key, b.variation]);
-  return json({ ok: true });
+  return json({ ok: true, changed: (await applyNow(c.id, u.id)).filter((x) => x.key === b.key) });
 });

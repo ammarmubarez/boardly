@@ -179,6 +179,7 @@ export function PosItems({ conn, rows, options, provider = "Square" }: { conn: s
   const [cat, setCat] = useState("");
   const [busy, setBusy] = useState("");
   const [err, setErr] = useState("");
+  const [note, setNote] = useState("");
   const labels = useMemo(() => new Map(options.map((o) => [o.id, o.label])), [options]);
   const [find, setFind] = useState("");
   const linkedNow = (r: ItemRow) => (r.how === "auto" && !!r.variation) || r.how === "picked";
@@ -186,8 +187,13 @@ export function PosItems({ conn, rows, options, provider = "Square" }: { conn: s
   const categories = useMemo(() => [...new Set(rows.map((r) => r.category).filter(Boolean))].sort((a, b) => a.localeCompare(b)), [rows]);
   const shown = rows.filter((r) => inView(r) && matches(r.category, cat) && matches(`${r.name} ${r.size} ${r.category}`, find));
   async function change(key: string, v: string) {
-    setBusy(key); setErr("");
-    try { await api("PUT", `/api/pos/${conn}/links`, { key, variation: v === "auto" ? "auto" : v === "off" ? null : v }); router.refresh(); }
+    setBusy(key); setErr(""); setNote("");
+    try {
+      const r = await api<{ changed?: { item: string; from: string; to: string }[] }>("PUT", `/api/pos/${conn}/links`, { key, variation: v === "auto" ? "auto" : v === "off" ? null : v });
+      const c = r.changed?.[0];
+      setNote(c ? `${c.item}: ${c.from} → ${c.to} on the TVs now` : v === "off" ? "That price won't follow the point of sale" : "Linked; the price was already the same");
+      router.refresh();
+    }
     catch (e: any) { setErr(e.message); } finally { setBusy(""); }
   }
   const linked = rows.filter(linkedNow).length, off = rows.filter((r) => r.how === "off").length, unlinked = rows.length - linked - off;
@@ -206,6 +212,7 @@ export function PosItems({ conn, rows, options, provider = "Square" }: { conn: s
         {(cat || find) && <span className="muted small">{shown.length} shown</span>}
       </div>
       {err && <div className="err">{err}</div>}
+      {note && !err && <div className="ok-note" role="status">{note}</div>}
       {shown.length === 0 ? <p className="muted small">{find || cat ? "Nothing on the boards matches that." : only === "linked" ? `No price is linked to a ${provider} item yet.` : only === "off" ? "Every price is synced." : only === "unlinked" ? `Every price on the boards is linked to a ${provider} item.` : "No prices on the boards yet."}</p> : (
         <table className="tbl pos-items">
           <thead><tr><th>On the boards</th><th>Price</th><th>{provider} item</th></tr></thead>

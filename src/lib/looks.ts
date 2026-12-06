@@ -171,9 +171,22 @@ function recolor(e: El, l: Look): El {
   }
 }
 
+/**
+ * A slide that is just one video or picture filling the screen (an imported promo video): the look can't be seen
+ * behind it, so the look frames it — the video sits a little in from the edges, with rounded corners, on the
+ * look's background and moving backdrop. Framed once; another look only changes what's around it.
+ */
+function frame(els: El[]): El[] {
+  if (els.length !== 1) return els;
+  const e = els[0];
+  if ((e.type !== "video" && e.type !== "image") || e.framed || e.x > 8 || e.y > 8 || e.w < 1000 || e.h < 1000) return els; // the whole screen, landscape or portrait
+  const m = Math.round(Math.min(e.w, e.h) * 0.06);
+  return [{ ...e, x: e.x + m, y: e.y + m, w: e.w - 2 * m, h: e.h - 2 * m, radius: 28, framed: true } as El];
+}
+
 export function applyLookToSlide(s: Slide, l: Look): Slide {
   const { effect: _old, ...rest } = s;
-  return { ...rest, background: l.background, ...(l.effect ? { effect: { ...l.effect } } : {}), elements: s.elements.map((e) => recolor(e, l)) };
+  return { ...rest, background: l.background, ...(l.effect ? { effect: { ...l.effect } } : {}), elements: frame(s.elements).map((e) => recolor(e, l)) };
 }
 
 export const applyLook = (d: Design, l: Look): Design => ({ ...d, slides: d.slides.map((s) => applyLookToSlide(s, l)) });

@@ -24,7 +24,7 @@ export interface Connection {
   access_enc: string; refresh_enc: string | null; expires_at: string | null;
   catalog: sq.SqItem[]; pos_locations: sq.SqLocation[]; last_sync_at: string | null; last_sync_error: string | null;
 }
-export interface PriceChange { store: string; menu: string; item: string; from: string; to: string }
+export interface PriceChange { store: string; menu: string; item: string; from: string; to: string; key?: string }
 
 /** Letters and digits only, without accents: "Café Latte (12 oz)" → "cafelatte12oz". */
 export const compact = (s: string) => s.normalize("NFKD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/[^a-z0-9]/g, "");
@@ -216,6 +216,22 @@ async function doSync(connectionId: string, byUser: string | null): Promise<Sync
   }
 }
 
+/**
+ * Apply the account's prices from the items Boardly already read (no call to the point of sale), right after
+ * someone links a price to an item, so the boards show it at once instead of at the next sync.
+ */
+export async function applyNow(connectionId: string, byUser: string | null): Promise<PriceChange[]> {
+  await running.get(connectionId)?.catch(() => null);
+  const c = await getConnection(connectionId);
+  if (!c || !c.catalog.length) return [];
+  const changed = await applySquarePrices(c, c.catalog);
+  if (changed.length) {
+    await q("insert into pos_syncs (connection_id, by_user, changed, details) values ($1, $2, $3, $4)",
+      [c.id, byUser, changed.length, JSON.stringify(changed.slice(0, 300))]);
+  }
+  return changed;
+}
+
 /** Every price on the franchise's boards, once each (for the dashboard's list of items to link). */
 export async function boardPrices(orgId: string): Promise<PriceEntry[]> {
   const menus = await q<{ design: Design }>("select design from menus where org_id = $1 order by location_id nulls first, name", [orgId]);
@@ -257,7 +273,7 @@ async function applySquarePrices(c: Connection, items: sq.SqItem[]): Promise<Pri
         const want: Record<string, string> = {};
         for (const e of entries) {
           const p = squarePrice(e);
-          if (p !== null && p !== e.price) { want[e.key] = p; changed.push({ store: store.name, menu: m.name, item: label(e), from: e.price, to: p }); }
+          if (p !== null && p !== e.price) { want[e.key] = p; changed.push({ store: store.name, menu: m.name, item: label(e), from: e.price, to: p, key: e.key }); }
         }
         if (Object.keys(want).length) {
           const { design } = applyPrices(m.design, want);
@@ -277,7 +293,7 @@ async function applySquarePrices(c: Connection, items: sq.SqItem[]): Promise<Pri
           await q(`insert into price_overrides (location_id, menu_id, key, price) values ($1, $2, $3, $4)
                    on conflict (location_id, menu_id, key) do update set price = excluded.price, updated_at = now()`, [store.id, m.id, e.key, p]);
         }
-        changed.push({ store: store.name, menu: m.name, item: label(e), from: shown, to: p });
+        changed.push({ store: store.name, menu: m.name, item: label(e), from: shown, to: p, key: e.key });
       }
     }
   }

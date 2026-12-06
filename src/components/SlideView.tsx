@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
+import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import { htmlBoardDoc } from "@/lib/prices";
 import { Sparkles } from "./Sparkles";
 import { Seasonal } from "./Seasonal";
@@ -231,6 +231,32 @@ function HtmlBlock({ el }: { el: HtmlEl }) {
 }
 
 /** Renders the *content* of one element. Positioning is done by the caller. */
+/**
+ * On a TV: when the slide on screen began, on the server's clock. A video starts from where the slide is, so a TV
+ * that comes on halfway through shows the same moment as the TVs beside it.
+ */
+export const SlideClock = createContext<{ began: number; now: () => number } | null>(null);
+
+function Video({ el }: { el: Extract<El, { type: "video" }> }) {
+  const clock = useContext(SlideClock);
+  const ref = useRef<HTMLVideoElement>(null);
+  useEffect(() => {
+    const v = ref.current;
+    if (!v || !clock) return;
+    const seek = () => {
+      const into = (clock.now() - clock.began) / 1000;
+      if (!(v.duration > 0) || into < 0.5) return;
+      v.currentTime = el.once ? Math.min(into, Math.max(0, v.duration - 0.05)) : into % v.duration;
+    };
+    if (v.readyState >= 1) seek(); else v.addEventListener("loadedmetadata", seek, { once: true });
+    return () => v.removeEventListener("loadedmetadata", seek);
+  }, [clock, el.once]);
+  // "once": the video plays to its end and holds its last frame until the slide changes
+  return <video ref={ref} src={assetUrl(el.assetId)} autoPlay muted loop={!el.once} playsInline preload="auto"
+    style={{ width: "100%", height: "100%", objectFit: el.fit, display: "block", borderRadius: el.radius ?? 0,
+      ...(el.framed ? { boxShadow: "0 24px 70px rgba(0,0,0,.45)", background: "#000" } : null) }} />;
+}
+
 export function ElementContent({ el, playVideo = true }: { el: El; playVideo?: boolean }) {
   switch (el.type) {
     case "text":
@@ -271,10 +297,8 @@ export function ElementContent({ el, playVideo = true }: { el: El; playVideo?: b
       );
     }
     case "video":
-      return playVideo ? (
-        <video src={assetUrl(el.assetId)} autoPlay muted loop playsInline style={{ width: "100%", height: "100%", objectFit: el.fit, display: "block" }} />
-      ) : (
-        <video src={assetUrl(el.assetId) + "#t=0.1"} muted playsInline preload="metadata" style={{ width: "100%", height: "100%", objectFit: el.fit, display: "block" }} />
+      return playVideo ? <Video el={el} /> : (
+        <video src={assetUrl(el.assetId) + "#t=0.1"} muted playsInline preload="metadata" style={{ width: "100%", height: "100%", objectFit: el.fit, display: "block", borderRadius: el.radius ?? 0 }} />
       );
     case "menu":
       return <MenuBlock el={el} />;

@@ -2,8 +2,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { fitDesign } from "@/lib/fit";
-import { FORMATS, canvasOf, formatKey, type Canvas, DEFAULT_SHINE, EFFECTS, EFFECT_NAMES, type EffectType, shineTiming, FONTS, blankSlide, tableHeight, uid, type Design, type El, type HtmlEl, type ImageEl, type MenuEl, type Slide, type TableEl, type TextEl } from "@/lib/design";
+import { FORMATS, TRANSITIONS, DEFAULT_TRANSITION, type TransitionStyle, mediaSlide, canvasOf, formatKey, type Canvas, DEFAULT_SHINE, EFFECTS, EFFECT_NAMES, type EffectType, shineTiming, FONTS, blankSlide, tableHeight, uid, type Design, type El, type HtmlEl, type ImageEl, type MenuEl, type Slide, type TableEl, type TextEl } from "@/lib/design";
 import { SlideView } from "@/components/SlideView";
+import { MEDIA_ACCEPT, MEDIA_NAMES, cantPlay, mediaKind, videoInfo } from "@/lib/media";
 import { Slideshow } from "@/components/Slideshow";
 import { EditableMenu, EditableTable, EditableText } from "@/components/InlineEdit";
 import { Assistant } from "./Assistant";
@@ -138,6 +139,9 @@ export default function MenuEditor({ menu, scopeLabel, back, ai, aiSetup, startT
     if (next === prev) return;
     // most changes rebuild { slides }: keep the menu's screen shape (portrait, several TVs) unless they set it
     if (prev.screen && !("screen" in next)) next = { ...next, screen: prev.screen };
+    // …and how its slides change
+    if (prev.transition && !("transition" in next)) next = { ...next, transition: prev.transition };
+    if (prev.motion && !("motion" in next)) next = { ...next, motion: prev.motion };
     const now = Date.now();
     const coalesce = key && lastKey.current?.key === key && now - lastKey.current.t < 1000;
     if (!coalesce) { undo.current.push(prev); if (undo.current.length > 100) undo.current.shift(); }
@@ -247,11 +251,13 @@ export default function MenuEditor({ menu, scopeLabel, back, ai, aiSetup, startT
 
   /** One file -> an element on the current slide. */
   async function upload(file: File) {
+    const video = mediaKind(file) === "video" ? await videoInfo(file) : null;
+    if (mediaKind(file) === "video" && !video) return flash(cantPlay(file.name));
     flash("Uploading…");
     const a = await uploadAsset(file);
     if (!a) return;
-    if (file.type.startsWith("video/")) {
-      addEl({ id: uid(), type: "video", x: 0, y: 0, w: cv.w, h: cv.h, assetId: a.id, fit: "contain" });
+    if (video) {
+      addEl({ id: uid(), type: "video", x: 0, y: 0, w: cv.w, h: cv.h, assetId: a.id, fit: "contain", seconds: video.seconds });
     } else {
       const dims = await new Promise<{ w: number; h: number }>((resolve) => {
         const img = new Image();
@@ -271,11 +277,11 @@ export default function MenuEditor({ menu, scopeLabel, back, ai, aiSetup, startT
     flash(`Importing ${files.length} file${files.length > 1 ? "s" : ""}…`);
     const slides: Slide[] = [];
     for (const f of files) {
+      const video = mediaKind(f) === "video" ? await videoInfo(f) : null;
+      if (mediaKind(f) === "video" && !video) { flash(cantPlay(f.name)); continue; }
       const a = await uploadAsset(f);
       if (!a) continue;
-      const base = { id: uid(), x: 0, y: 0, w: cv.w, h: cv.h, assetId: a.id, fit: "contain" as const };
-      const el: El = f.type.startsWith("video/") ? { ...base, type: "video" } : { ...base, type: "image", radius: 0 };
-      slides.push({ ...blankSlide("#000000"), elements: [el] });
+      slides.push(mediaSlide(a.id, video, cv));
     }
     if (!slides.length) return;
     const at = designRef.current.slides.length;
@@ -284,10 +290,9 @@ export default function MenuEditor({ menu, scopeLabel, back, ai, aiSetup, startT
     flash(`Added ${slides.length} slide${slides.length > 1 ? "s" : ""}`);
   }
 
-  const MEDIA = /^(image\/(png|jpeg|webp|gif)|video\/(mp4|webm))$/;
   function handleFiles(list: FileList | File[], asSlides: boolean) {
-    const files = Array.from(list).filter((f) => MEDIA.test(f.type));
-    if (!files.length) return flash("Use PNG, JPG, WebP, GIF, MP4 or WebM files");
+    const files = Array.from(list).filter((f) => mediaKind(f));
+    if (!files.length) return flash(`Use ${MEDIA_NAMES} files`);
     if (asSlides || files.length > 1) importAsSlides(files);
     else upload(files[0]);
   }
@@ -512,12 +517,12 @@ export default function MenuEditor({ menu, scopeLabel, back, ai, aiSetup, startT
               <li>Drop the files here — each page becomes its own slide.</li>
             </ol>
             <button className="tile accent" onClick={() => document.getElementById("canva-files")?.click()}><b>⬆ Import Canva files as slides</b><span>Select all the pages at once</span></button>
-            <input id="canva-files" type="file" multiple hidden accept="image/png,image/jpeg,image/webp,image/gif,video/mp4,video/webm"
+            <input id="canva-files" type="file" multiple hidden accept={MEDIA_ACCEPT}
               onChange={(e) => { if (e.target.files?.length) handleFiles(e.target.files, true); e.target.value = ""; }} />
             <p className="hint">Imported pages are pictures, so their text can't be edited here. Want editable prices? Use <b>Price table</b> under Elements — it's the same look and each line is click-to-edit.</p>
           </>
         )}
-        <input ref={fileRef} type="file" hidden accept="image/png,image/jpeg,image/webp,image/gif,video/mp4,video/webm"
+        <input ref={fileRef} type="file" hidden accept={MEDIA_ACCEPT}
           onChange={(e) => { if (e.target.files?.length) handleFiles(e.target.files, false); e.target.value = ""; }} />
       </div>
 
@@ -599,11 +604,30 @@ export default function MenuEditor({ menu, scopeLabel, back, ai, aiSetup, startT
                 ? `${cv.w} × ${cv.h}: each TV shows one part (the dashed lines). On the store page, set which part each TV shows.`
                 : cv.orientation === "portrait" ? "1080 × 1920. On the store page, set the TV as turned on its side." : "1920 × 1080, the usual TV."}</p>
             </div>
+            <h3>Between slides</h3>
+            <div className="two">
+              <div><label>Transition</label>
+                <select value={(design.transition ?? DEFAULT_TRANSITION).style} aria-label="Transition"
+                  title={TRANSITIONS.find((t) => t.key === (design.transition ?? DEFAULT_TRANSITION).style)?.hint}
+                  onChange={(e) => change((d) => ({ ...d, transition: { ...(d.transition ?? DEFAULT_TRANSITION), style: e.target.value as TransitionStyle } }))}>
+                  {TRANSITIONS.map((t) => <option key={t.key} value={t.key}>{t.label}</option>)}
+                </select></div>
+              <div><label>Speed</label>
+                <select value={String((design.transition ?? DEFAULT_TRANSITION).seconds ?? 0.8)} aria-label="Transition speed"
+                  disabled={(design.transition ?? DEFAULT_TRANSITION).style === "cut"}
+                  onChange={(e) => change((d) => ({ ...d, transition: { ...(d.transition ?? DEFAULT_TRANSITION), seconds: +e.target.value } }))}>
+                  {[["0.5", "Quick"], ["0.8", "Smooth"], ["1.5", "Slow"], ["2.5", "Very slow"]].map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+                </select></div>
+            </div>
+            <label className="check"><input type="checkbox" checked={design.motion === "slow-zoom"}
+              onChange={(e) => change((d) => { const { motion: _m, ...rest } = d; return e.target.checked ? { ...rest, motion: "slow-zoom" } : rest; })} /> Slow zoom on pictures (videos play as they are)</label>
+            <p className="hint">Press <b>Preview</b> to watch it. TVs change slides together, on the same clock.</p>
             <h3>Slide {slideIdx + 1}</h3>
             <div className="two">
               <div><label>Background</label><input type="color" value={/#[0-9a-f]{6}/i.exec(slide.background)?.[0] ?? "#000000"} onChange={(e) => patchSlide({ background: e.target.value }, "bg")} /></div>
-              <div><label>Seconds on screen</label><input type="number" min={1} max={600} value={slide.duration} onChange={(e) => patchSlide({ duration: Math.max(1, Math.min(600, +e.target.value || 1)) }, "dur")} /></div>
+              <div><label>Seconds on screen</label><input type="number" min={1} max={3600} value={slide.duration} onChange={(e) => patchSlide({ duration: Math.max(1, Math.min(3600, +e.target.value || 1)) }, "dur")} /></div>
             </div>
+            <VideoLength slide={slide} onSeconds={(n) => patchSlide({ duration: n })} />
             <div className="stack"><label>Moving backdrop</label>
               <select value={slide.effect?.type ?? ""} aria-label="Moving backdrop"
                 onChange={(e) => patchSlide({ effect: e.target.value ? { color: "#2f8f52", highlight: "#bfe8c9", strength: 0.6, ...slide.effect, type: e.target.value as EffectType } : undefined })}>
@@ -621,6 +645,12 @@ export default function MenuEditor({ menu, scopeLabel, back, ai, aiSetup, startT
                 <p className="hint">Keep it gentle behind prices — a strong backdrop makes small text harder to read.</p>
               </>
             )}
+            <div className="stack"><label>Slide {slideIdx + 1} comes in with</label>
+              <select value={slide.transition?.style ?? ""} aria-label="This slide's transition"
+                onChange={(e) => patchSlide({ transition: e.target.value ? { style: e.target.value as TransitionStyle, seconds: (design.transition ?? DEFAULT_TRANSITION).seconds } : undefined })}>
+                <option value="">The menu&apos;s transition</option>
+                {TRANSITIONS.map((t) => <option key={t.key} value={t.key}>{t.label}</option>)}
+              </select></div>
             <div className="btnrow">
               <button onClick={duplicateSlide}>Duplicate</button>
               <button onClick={() => moveSlide(-1)} disabled={slideIdx === 0}>← Move earlier</button>
@@ -996,4 +1026,23 @@ function HtmlProps({ el, patch }: { el: HtmlEl; patch: (p: Record<string, unknow
       <p className="hint">Scripts don&apos;t run on TVs; CSS animations do. Use <code className="mono">{"{{asset:ID}}"}</code> for an uploaded image.</p>
     </>
   );
+}
+
+/** Seconds a video slide should last: the length of its video, read from the file. */
+function VideoLength({ slide, onSeconds }: { slide: Slide; onSeconds: (n: number) => void }) {
+  const video = slide.elements.find((e): e is Extract<El, { type: "video" }> => e.type === "video");
+  const [secs, setSecs] = useState<number | null>(video?.seconds ?? null);
+  useEffect(() => {
+    setSecs(video?.seconds ?? null);
+    if (!video || video.seconds) return;
+    const v = document.createElement("video");
+    v.preload = "metadata"; v.muted = true;
+    v.onloadedmetadata = () => { if (Number.isFinite(v.duration)) setSecs(v.duration); };
+    v.src = `/api/assets/${video.assetId}`;
+    return () => { v.removeAttribute("src"); v.load(); };
+  }, [video?.assetId, video?.seconds]); // eslint-disable-line react-hooks/exhaustive-deps
+  if (!video || !secs) return null;
+  const n = Math.max(1, Math.ceil(secs));
+  if (n === slide.duration) return <p className="hint">Lasts as long as its video ({n}s).</p>;
+  return <p className="hint">Its video is {n}s long. <button type="button" className="linkbtn" onClick={() => onSeconds(n)}>Match the video</button></p>;
 }

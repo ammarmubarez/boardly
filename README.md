@@ -363,6 +363,28 @@ the same name matching, picks, syncs every 10 minutes (Clover sends no webhook h
 (`pos_connections.provider = 'clover'`, its region in `environment`). `CLOVER_BASE_URL` replaces Clover's address,
 for tests only. Toast isn't supported yet: it only opens its API to approved partners.
 
+**Video menus.** *Create menu* → Start from *Your photos and videos (a slideshow)*, at any store or for the whole
+franchise: pick the files (PNG, JPG, WebP, GIF, MP4, MOV or WebM) and each becomes a full-screen slide in that order
+(`mediaSlide()` in `src/lib/design.ts`). A video's slide lasts exactly as long as the video, which plays once and
+holds its last frame (`VideoEl.once`, `seconds`); on a TV a video starts from where the slide is on the shared
+clock, so TVs side by side show the same moment (`SlideClock` in `SlideView.tsx`). In the editor, *Import Canva files
+as slides* and Uploads take the same files. A .mov (iPhone, Mac) is the same kind of file as an .mp4 inside, so it is
+kept and served as `video/mp4` (`src/lib/media.ts`); before adding a video the dashboard checks it plays, and refuses
+one that doesn't (ProRes, say) with a note to export it as MP4. A suggested look on a slide that is one full-screen
+video or picture frames it: set in from the edges with rounded corners and a shadow, on the look's background and
+moving backdrop (`frame()` in `src/lib/looks.ts`).
+
+**Transitions.** Editor → *Between slides*: Crossfade (the default), Fade through black, Slide, Push up, Zoom, Soft
+focus, Wipe or Cut, at Quick / Smooth / Slow / Very slow speed (`Design.transition`), and each slide can come in its
+own way (`Slide.transition`). *Slow zoom on pictures* drifts still slides slowly closer (Ken Burns; `Design.motion`).
+The TV draws the slide that's leaving under the new one until the transition ends (`Slideshow.tsx`); every style
+only moves opacity, position, scale or blur (CSS in `globals.css`, `.tr-*`), which the TV's graphics chip handles.
+
+**Point of sale items.** On a store's *Point of sale* tab, each price's item box is typed into: the list shortens to
+the items with every word typed, with the closest names first. Filters for All / Linked / Not linked / Not synced,
+a category search and an item search narrow the list. Picking an item applies its price to the store's TVs at once
+(`applyNow()` in `src/lib/pos.ts`, from the items already read), and the Price column shows the store's own price.
+
 **Logo screen (the store default).** Franchise page → *Logo screen*. A TV on "Store default" shows the franchise's
 logo, with a picture beside it if it has one (Mokafé's sketched cup), on a dark board with a shine passing over both
 every 9 seconds. Boardly offers one made from the pictures already uploaded (the newest named like a logo, and a

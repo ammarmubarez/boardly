@@ -279,6 +279,22 @@ check("range request -> 206", rng.status === 206 && (await rng.arrayBuffer()).by
 const badFd = new FormData();
 badFd.append("file", new Blob(["<script>"], { type: "text/html" }), "x.html");
 check("reject html upload", (await owner.req("POST", "/api/assets", badFd)).status === 400);
+{
+  const movFd = new FormData();
+  movFd.append("file", new Blob([png], { type: "video/quicktime" }), "promo.mov");
+  const mov = await owner.req("POST", "/api/assets", movFd);
+  check("a .mov video is accepted and served as MP4", mov.status === 201 && mov.data.mime === "video/mp4"
+    && (await fetch(BASE + mov.data.url)).headers.get("content-type") === "video/mp4", JSON.stringify(mov.data));
+  const noType = new FormData();
+  noType.append("file", new Blob([png], { type: "" }), "clip.MOV");
+  check("a .mov sent without a type is accepted too", (await owner.req("POST", "/api/assets", noType)).data?.mime === "video/mp4");
+  const vm = (await owner.req("POST", "/api/menus", { orgId: org.id, name: "Videos", template: "blank" })).data;
+  const vdesign = { transition: { style: "fade-black", seconds: 1.5 }, motion: "slow-zoom", slides: [
+    { id: "v1", duration: 1200, background: "#000", transition: { style: "push-up" }, elements: [{ id: "e1", type: "video", x: 0, y: 0, w: 1920, h: 1080, assetId: mov.data.id, fit: "contain", once: true, seconds: 1199.5 }] }] };
+  check("a video menu with transitions saves (20-minute slide)", (await owner.req("PUT", `/api/menus/${vm.id}`, { version: vm.version ?? 1, design: vdesign })).status === 200);
+  check("an unknown transition is refused", (await owner.req("PUT", `/api/menus/${vm.id}`, { version: (vm.version ?? 1) + 1, design: { ...vdesign, transition: { style: "spin" } } })).status === 400);
+  await owner.req("DELETE", `/api/menus/${vm.id}`);
+}
 
 // --- the franchise's logo screen: the store default of its stores, and of new ones ---
 {
