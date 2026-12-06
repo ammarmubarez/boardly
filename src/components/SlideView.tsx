@@ -289,9 +289,13 @@ const canZoom = () => (zoomOk ??= typeof CSS !== "undefined" && CSS.supports("zo
  * puts its selection handles there). `hideId` skips one element's content (the editor draws an editable copy instead).
  */
 export function SlideView({
-  slide, scale, playVideo = true, children, style, hideId, crisp = false, effects = false,
+  slide, scale, playVideo = true, children, style, hideId, crisp = false, effects = false, canvas, part,
 }: {
   slide: Slide; scale: number; playVideo?: boolean; children?: React.ReactNode; style?: CSSProperties; hideId?: string;
+  /** The menu's canvas (canvasOf); 1920 × 1080 when left out. */
+  canvas?: { w: number; h: number };
+  /** Only this part of the canvas, from x and w wide (one TV of a menu spread over several). */
+  part?: { x: number; w: number };
   /**
    * Lay the slide out at the screen's real size (CSS zoom) instead of drawing it at 1920x1080 and shrinking the
    * picture (transform). TVs use this: text is drawn at its final size, so it stays sharp.
@@ -301,10 +305,13 @@ export function SlideView({
   effects?: boolean;
 }) {
   const fit: CSSProperties = crisp && canZoom() ? { zoom: scale } : { transform: `scale(${scale})`, transformOrigin: "0 0" };
+  const W = canvas?.w ?? CANVAS_W, H = canvas?.h ?? CANVAS_H;
+  const shown = part ?? { x: 0, w: W };
   return (
-    <div style={{ width: CANVAS_W * scale, height: CANVAS_H * scale, position: "relative", overflow: "hidden", background: slide.background, ...style }}>
+    <div style={{ width: shown.w * scale, height: H * scale, position: "relative", overflow: "hidden", background: slide.background, ...style }}>
       {/* the background is repeated on the scaled layer so blended photos have the board behind them to blend with */}
-      <div style={{ width: CANVAS_W, height: CANVAS_H, position: "absolute", left: 0, top: 0, background: slide.background, ...fit }}>
+      <div style={{ position: "absolute", left: -shown.x * scale, top: 0, width: W * scale, height: H * scale }}>
+      <div style={{ width: W, height: H, position: "absolute", left: 0, top: 0, background: slide.background, ...fit }}>
         {effects && slide.effect?.type === "sparkles" && <Sparkles effect={slide.effect} />}
         {effects && slide.effect && slide.effect.type !== "sparkles" && <Seasonal effect={slide.effect} />}
         {slide.elements.map((el) => (
@@ -313,6 +320,7 @@ export function SlideView({
           </div>
         ))}
         {children}
+      </div>
       </div>
     </div>
   );

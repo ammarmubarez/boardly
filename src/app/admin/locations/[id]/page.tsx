@@ -26,8 +26,10 @@ export default async function LocationPage({ params }: { params: Promise<{ id: s
   const menus = await assignableMenus(loc);
   const screens = await q<any>(
     `select s.id, s.name, s.menu_id, s.last_seen_at, s.device_info, s.app_code, s.app_version, m.name as menu_name, (s.token_hash is not null) as claimed,
+            s.rotation, s.span_part, coalesce(m.design, dm.design)->'screen' as menu_screen,
             (s.token_hash is not null and s.last_seen_at > now() - interval '${ONLINE_SECONDS} seconds') as online
        from screens s left join menus m on m.id = s.menu_id
+       left join locations l on l.id = s.location_id left join menus dm on dm.id = l.default_menu_id
       where s.location_id = $1 order by s.name, s.created_at`, [loc.id]);
   const managers = await q<{ email: string; name: string }>("select email, name from users where location_id = $1 and role = 'location_manager' order by email", [loc.id]);
   const online = screens.filter((s: any) => s.online).length;

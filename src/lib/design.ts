@@ -1,6 +1,7 @@
 /**
  * Menu design format. A menu is a list of slides that rotate on the TV.
- * Every slide is a 1920x1080 canvas with absolutely-positioned elements.
+ * Every slide is a 1920x1080 canvas with absolutely-positioned elements (1080x1920 for a portrait menu, and as
+ * many TVs wide as the menu spans; see canvasOf).
  * The same JSON is rendered by the editor, the preview and the TV player.
  */
 export const CANVAS_W = 1920;
@@ -197,8 +198,48 @@ export interface Slide {
   effect?: SlideEffect;
   elements: El[];
 }
+/**
+ * What shape of screen a menu is made for. Most are one landscape TV (1920 × 1080). A portrait menu is for a TV
+ * turned on its side (1080 × 1920). `across` spans one menu over 2–4 TVs side by side, each showing its part.
+ */
+export type Orientation = "landscape" | "portrait";
+export interface ScreenFormat { orientation?: Orientation; across?: number }
 export interface Design {
   slides: Slide[];
+  screen?: ScreenFormat;
+}
+
+/** The canvas a design is drawn on, and the part of it one TV shows. */
+export function canvasOf(d?: { screen?: ScreenFormat } | null) {
+  const orientation: Orientation = d?.screen?.orientation === "portrait" ? "portrait" : "landscape";
+  const across = Math.min(4, Math.max(1, Math.round(Number(d?.screen?.across) || 1)));
+  const tvW = orientation === "portrait" ? CANVAS_H : CANVAS_W, tvH = orientation === "portrait" ? CANVAS_W : CANVAS_H;
+  return { w: tvW * across, h: tvH, tvW, tvH, across, orientation };
+}
+export type Canvas = ReturnType<typeof canvasOf>;
+
+/** The shapes offered when making a menu, and in the editor's Screen setting. */
+export const FORMATS: { key: string; label: string; hint: string; screen: ScreenFormat }[] = [
+  { key: "landscape", label: "One TV", hint: "Landscape, the usual way", screen: {} },
+  { key: "portrait", label: "One TV, portrait", hint: "A TV turned on its side", screen: { orientation: "portrait" } },
+  { key: "landscape-2", label: "2 TVs side by side", hint: "One menu across both", screen: { across: 2 } },
+  { key: "landscape-3", label: "3 TVs side by side", hint: "One menu across all three", screen: { across: 3 } },
+  { key: "portrait-2", label: "2 portrait TVs", hint: "Side by side, turned on their sides", screen: { orientation: "portrait", across: 2 } },
+  { key: "portrait-3", label: "3 portrait TVs", hint: "Side by side, turned on their sides", screen: { orientation: "portrait", across: 3 } },
+];
+export const formatKey = (d?: { screen?: ScreenFormat } | null) => {
+  const c = canvasOf(d);
+  return `${c.orientation}${c.across > 1 ? `-${c.across}` : ""}`;
+};
+export const formatLabel = (d?: { screen?: ScreenFormat } | null) => FORMATS.find((f) => f.key === formatKey(d))?.label ?? "One TV";
+
+/**
+ * How big a slide's picture can be inside a box (thumbnails), keeping its shape: the scale and the drawn size.
+ * A landscape menu fills the width; a portrait or wide one fits inside.
+ */
+export function thumbFit(c: Canvas, boxW: number, boxH = boxW * CANVAS_H / CANVAS_W) {
+  const scale = Math.min(boxW / c.w, boxH / c.h);
+  return { scale, w: c.w * scale, h: c.h * scale };
 }
 
 export const uid = () => Math.random().toString(36).slice(2, 10);
@@ -209,6 +250,9 @@ export function blankSlide(background = "#111111"): Slide {
 
 export function validateDesign(d: any): d is Design {
   if (!d || !Array.isArray(d.slides) || d.slides.length > 50) return false;
+  if (d.screen !== undefined && (typeof d.screen !== "object" || d.screen === null
+    || (d.screen.orientation !== undefined && d.screen.orientation !== "landscape" && d.screen.orientation !== "portrait")
+    || (d.screen.across !== undefined && !(Number.isInteger(d.screen.across) && d.screen.across >= 1 && d.screen.across <= 4)))) return false;
   return d.slides.every(
     (s: any) =>
       s &&

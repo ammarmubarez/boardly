@@ -277,6 +277,16 @@ per store (unless they turned *TV offline emails* off in Profile & settings), th
 home, franchise and store pages, and when the TV checks in again a second email says it's back. Simulated TVs and
 platform admins are left out. Emails need `RESEND_API_KEY` (see the table above); every try is kept in `email_log`.
 
+**Portrait TVs and menus across several TVs.** Each menu is made for one shape (*Made for* when creating it, and in
+the editor's slide panel): one landscape TV (1920×1080), one portrait TV (1080×1920), or 2–3 TVs side by side, landscape
+or portrait (`design.screen = { orientation, across }`; `canvasOf()` in `src/lib/design.ts` gives the canvas, e.g.
+5760×1080 for three landscape TVs). The editor shows dashed lines where one TV ends and the next begins. On the store
+page, a screen's ··· menu → *Portrait or several TVs…* sets how that TV is mounted (`screens.rotation`: 0, or 270 /
+90 for a TV turned clockwise / counter-clockwise; the player turns the menu to stand upright) and which part of a wide
+menu it shows (`screens.span_part`, 0 = leftmost as customers see them). Every TV now changes slides by the server's
+clock (`slideAt()` in `Slideshow.tsx`), so the TVs of a wall, and any TVs showing the same menu, change together.
+Only the menu turns on a sideways TV; the TV's Home and setup screens stay landscape.
+
 **Boardly Helper: set up TVs from the dashboard (best for several TVs).** A website can't reach the TVs on a
 store's Wi-Fi, so a small Windows program does it: *Boardly Helper* (`helper/boardly-helper.cjs`, built into
 `Boardly Helper.exe` by `helper/build.mjs` after `next build`, downloadable at `/helper`).

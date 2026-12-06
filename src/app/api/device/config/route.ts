@@ -20,7 +20,7 @@ export const GET = route(async (req) => {
   if (!token) throw new HttpError(401, "Missing device token");
 
   const row = await q1<any>(
-    `select s.id as screen_id, s.name as screen_name, s.last_seen_at, s.offline_alert_at, s.app_code, s.app_silent, s.auto_update_at, s.auto_update_code, s.auto_update_note,
+    `select s.id as screen_id, s.name as screen_name, s.last_seen_at, s.offline_alert_at, s.rotation, s.span_part, s.app_code, s.app_silent, s.auto_update_at, s.auto_update_code, s.auto_update_note,
             l.timezone, coalesce(l.tv_update_from, o.tv_update_from) as update_from, coalesce(l.tv_update_to, o.tv_update_to) as update_to, o.tv_auto_update,
             coalesce(s.device_info->>'ua', '') like '%BoardlySim%' as simulated, l.name as location_name, l.id as location_id,
             m.id as menu_id, m.version, m.design,
@@ -70,7 +70,8 @@ export const GET = route(async (req) => {
     : [];
   const priceTag = overrides.length ? ":" + sha256(JSON.stringify(overrides)).slice(0, 12) : "";
   const etag = row.menu_id ? `${row.menu_id}:${row.version}${priceTag}` : "none";
-  const base = { screenName: row.screen_name, locationName: row.location_name, etag, identifyId: row.identify_id ?? null, updateId: row.update_id && behind(app?.code ?? row.app_code) ? row.update_id : null, autoUpdate, restartId: row.restart_id ?? null, snapshotId: row.snapshot_id ?? null, moveTo: moveTo(req),
+  const base = { screenName: row.screen_name, locationName: row.location_name, etag, identifyId: row.identify_id ?? null, updateId: row.update_id && behind(app?.code ?? row.app_code) ? row.update_id : null, autoUpdate, restartId: row.restart_id ?? null, snapshotId: row.snapshot_id ?? null,
+    rotation: row.rotation ?? 0, part: row.span_part ?? null, moveTo: moveTo(req),
     // the TV keeps its shines on this clock, and reloads when its player page is older than this server
     now: Date.now(), player: PLAYER_VERSION };
   if (sp.get("etag") === etag) return json({ ...base, unchanged: true });

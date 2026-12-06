@@ -1,4 +1,4 @@
-import { EFFECTS, FONTS, type Design } from "./design";
+import { canvasOf, EFFECTS, FONTS, type Design } from "./design";
 import { ToolError, describeTool, priceList, runTool, type ToolContext } from "./ai-tools";
 import { AiHttpError, PROVIDER_NAME, aiErrorMessage, askJson, openSession, rateLimitWait, serverHiccup, type AiConfig, type ToolDef, type ToolResult } from "./ai-providers";
 import { LOOKS } from "./looks";
@@ -99,6 +99,7 @@ export async function* runDesignAgent(cfg: AiConfig, opts: {
   const ctx: ToolContext = { design: JSON.parse(JSON.stringify(opts.design)), assetIds: new Set(opts.uploads.map((u) => u.id)), changed: false };
   const context = [
     `<menu_name>${opts.menuName}</menu_name>`,
+    canvasNote(ctx.design),
     `<design>${JSON.stringify(ctx.design)}</design>`,
     `<prices>\n${priceList(ctx.design) || "(none yet)"}\n</prices>`,
     `<uploads>\n${opts.uploads.map((u) => `${u.id}  ${u.mime}  ${u.filename}`).join("\n") || "(none)"}\n</uploads>`,
@@ -205,4 +206,13 @@ export async function runPriceAgent(cfg: AiConfig, opts: { book: string; instruc
   } catch {
     return { summary: "The assistant's answer was cut off — try a smaller change.", changes: [] };
   }
+}
+
+/** The menu's canvas, when it isn't the usual one landscape TV (portrait, or spread over several TVs). */
+function canvasNote(d: Design) {
+  const c = canvasOf(d);
+  if (c.across === 1 && c.orientation === "landscape") return "<canvas>1920x1080, one landscape TV</canvas>";
+  return `<canvas>This menu's slides are ${c.w}x${c.h}, not 1920x1080: ${c.across > 1
+    ? `${c.across} ${c.orientation} TVs side by side, each showing a ${c.tvW}x${c.tvH} part (x from 0 to ${c.tvW}, ${c.tvW} to ${c.tvW * 2}${c.across > 2 ? ", …" : ""}). Keep text and prices from straddling the gap between two TVs.`
+    : "one TV turned on its side (portrait)."} Lay everything out on this canvas.</canvas>`;
 }

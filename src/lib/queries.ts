@@ -1,6 +1,6 @@
 import { q, q1 } from "./db";
 import { locationScope, type User } from "./auth";
-import type { Design, Slide } from "./design";
+import type { Design, ScreenFormat, Slide } from "./design";
 import { extractPrices, type PriceEntry } from "./prices";
 
 export const ONLINE_SECONDS = 45; // TVs poll every 10s
@@ -74,21 +74,21 @@ export async function listMenus(u: User): Promise<MenuRow[]> {
 
 /** Menus that may be assigned at a given store: franchise-wide ones plus that store's own. */
 export function assignableMenus(loc: { id: string; org_id: string }) {
-  return q<{ id: string; name: string; location_id: string | null; slide: Slide | null }>(
-    "select id, name, location_id, design->'slides'->0 as slide from menus where org_id = $1 and (location_id is null or location_id = $2) order by name",
+  return q<{ id: string; name: string; location_id: string | null; slide: Slide | null; screen: ScreenFormat | null }>(
+    "select id, name, location_id, design->'slides'->0 as slide, design->'screen' as screen from menus where org_id = $1 and (location_id is null or location_id = $2) order by name",
     [loc.org_id, loc.id],
   );
 }
 
 /** slide: the menu's first slide, for its picture in the tree (null on an empty menu) */
-export interface TreeMenu { id: string; name: string; org_id: string; location_id: string | null; slide?: Slide | null }
+export interface TreeMenu { id: string; name: string; org_id: string; location_id: string | null; slide?: Slide | null; screen?: ScreenFormat | null }
 
 /** Every menu of the franchises the user may see (optionally one), so the Stores tree can offer the right ones per store. */
 export function treeMenus(u: User, orgId?: string): Promise<TreeMenu[]> {
   if (u.role === "location_manager") return q<TreeMenu>(
-    "select id, name, org_id, location_id, design->'slides'->0 as slide from menus where org_id = $1 and (location_id is null or location_id = $2) order by name", [u.org_id, u.location_id]);
+    "select id, name, org_id, location_id, design->'slides'->0 as slide, design->'screen' as screen from menus where org_id = $1 and (location_id is null or location_id = $2) order by name", [u.org_id, u.location_id]);
   const id = u.role === "org_owner" ? u.org_id : orgId;
-  return q<TreeMenu>(`select id, name, org_id, location_id, design->'slides'->0 as slide from menus ${id ? "where org_id = $1" : ""} order by name`, id ? [id] : []);
+  return q<TreeMenu>(`select id, name, org_id, location_id, design->'slides'->0 as slide, design->'screen' as screen from menus ${id ? "where org_id = $1" : ""} order by name`, id ? [id] : []);
 }
 
 export const when = (d: string | Date | null) =>

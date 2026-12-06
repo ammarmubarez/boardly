@@ -7,8 +7,8 @@ import { TvStage } from "./TvStage";
 import { useCenteredTrack } from "./carousel";
 import { Editor } from "./Editor";
 import type { Config } from "./Player";
-import { SlideView } from "@/components/SlideView";
-import { CANVAS_W, type Slide } from "@/lib/design";
+import type { ScreenFormat, Slide } from "@/lib/design";
+import { MenuThumb } from "@/components/MenuThumb";
 
 /** Back to the menu by itself after this long without a key press, so a TV is never left on Home (longer in the Editor). */
 const IDLE_MS = 2 * 60_000;
@@ -23,7 +23,7 @@ interface HomeData {
   chosen: string | null;
   storeDefault: { id: string; name: string } | null;
   /** preview: the menu's first slide (null on an empty menu, or from a server before cards had pictures) */
-  menus: { id: string; name: string; scope: "franchise" | "store"; updated_at: string; slides?: number; preview?: Slide | null }[];
+  menus: { id: string; name: string; scope: "franchise" | "store"; updated_at: string; slides?: number; preview?: Slide | null; screen?: ScreenFormat | null }[];
   app: { versionCode: number; versionName: string } | null;
 }
 type Panel = "tiles" | "editor" | "menus" | "store" | "settings" | "update" | "about" | "privacy";
@@ -212,9 +212,9 @@ function MenusPanel({ data, loadError, onRetry, onChosen }: { data: HomeData | n
   }
   const def = data.storeDefault ? data.menus.find((m) => m.id === data.storeDefault!.id) : undefined;
   const slides = (n?: number) => (n && n > 1 ? ` · ${n} slides` : "");
-  const cards: { id: string | null; name: string; sub: string; sub2: string; preview?: Slide | null }[] = [
-    { id: null, name: "Store default", sub: data.storeDefault ? `Now: ${data.storeDefault.name}` : "No default menu yet", sub2: "Follows the store if it changes", preview: def?.preview },
-    ...data.menus.map((m) => ({ id: m.id, name: m.name, sub: m.scope === "franchise" ? "Shared with every store" : "This store's own", sub2: `Updated ${when(m.updated_at)}${slides(m.slides)}`, preview: m.preview })),
+  const cards: { id: string | null; name: string; sub: string; sub2: string; preview?: Slide | null; screen?: ScreenFormat | null }[] = [
+    { id: null, name: "Store default", sub: data.storeDefault ? `Now: ${data.storeDefault.name}` : "No default menu yet", sub2: "Follows the store if it changes", preview: def?.preview, screen: def?.screen },
+    ...data.menus.map((m) => ({ id: m.id, name: m.name, sub: m.scope === "franchise" ? "Shared with every store" : "This store's own", sub2: `Updated ${when(m.updated_at)}${slides(m.slides)}`, preview: m.preview, screen: m.screen })),
   ];
   return (
     <>
@@ -228,7 +228,7 @@ function MenusPanel({ data, loadError, onRetry, onChosen }: { data: HomeData | n
 
 /** One big card at a time, the ones before and after peeking in at the sides; ← → move, OK picks. */
 function Carousel({ cards, chosen, busy, onChoose }: {
-  cards: { id: string | null; name: string; sub: string; sub2: string; preview?: Slide | null }[];
+  cards: { id: string | null; name: string; sub: string; sub2: string; preview?: Slide | null; screen?: ScreenFormat | null }[];
   chosen: string | null; busy: string | null; onChoose: (id: string | null) => void;
 }) {
   const start = Math.max(0, cards.findIndex((c) => c.id === chosen));
@@ -244,7 +244,7 @@ function Carousel({ cards, chosen, busy, onChoose }: {
             <button key={key} className={`th-card${on ? " on" : ""}${i === at ? " at" : ""}`} data-nav data-first={i === start ? "" : undefined}
               disabled={busy !== null} onFocus={() => { setAt(i); center(i); }} onClick={() => onChoose(c.id)}>
               <span className="th-card-pic">
-                {c.preview ? <CardPic slide={c.preview} /> : <span className="th-card-empty">No slides yet</span>}
+                {c.preview ? <CardPic slide={c.preview} screen={c.screen} /> : <span className="th-card-empty">No slides yet</span>}
                 {(on || busy === key) && <span className="th-card-badge">{busy === key ? "Switching…" : "Showing now"}</span>}
               </span>
               <span className="th-card-body">
@@ -267,8 +267,8 @@ function Carousel({ cards, chosen, busy, onChoose }: {
 }
 
 /** A card's picture, drawn once: moving the remote re-renders the carousel, not every menu in it. */
-const CardPic = memo(function CardPic({ slide }: { slide: Slide }) {
-  return <SlideView slide={slide} scale={CARD_W / CANVAS_W} playVideo={false} />;
+const CardPic = memo(function CardPic({ slide, screen }: { slide: Slide; screen?: ScreenFormat | null }) {
+  return <MenuThumb slide={slide} screen={screen} w={CARD_W} />;
 });
 
 function StorePanel({ data, config, loadError }: { data: HomeData | null; config: Config; loadError: string }) {

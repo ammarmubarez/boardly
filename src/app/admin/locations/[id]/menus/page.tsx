@@ -3,10 +3,9 @@ import { notFound } from "next/navigation";
 import { requireUser, getLocationFor, HttpError } from "@/lib/auth";
 import { q, q1 } from "@/lib/db";
 import { menusFor, when } from "@/lib/queries";
-import { CANVAS_W } from "@/lib/design";
+import { MenuThumb } from "@/components/MenuThumb";
 import { PageHead } from "@/components/page";
 import { StoreTabs } from "@/components/StoreTabs";
-import { SlideView } from "@/components/SlideView";
 import { CreateMenuButton, MenuRowActions } from "@/components/forms";
 
 const W = 320;
@@ -53,7 +52,7 @@ export default async function StoreMenusPage({ params }: { params: Promise<{ id:
           return (
             <article key={m.id} className="mcard">
               <Link href={href} className="mcard-pic" aria-label={`Open ${m.name} in the editor`}>
-                {first ? <SlideView slide={first} scale={W / CANVAS_W} playVideo={false} /> : <span className="muted">Empty</span>}
+                {first ? <MenuThumb slide={first} screen={m.design?.screen} w={W} /> : <span className="muted">Empty</span>}
               </Link>
               <div className="mcard-body">
                 <div className="mcard-title">

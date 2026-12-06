@@ -2,8 +2,8 @@
 import "./sim"; // the TV simulator, when this page runs inside it
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { Design } from "@/lib/design";
-import { Slideshow } from "@/components/Slideshow";
-import { measure } from "@/lib/clock";
+import { Slideshow, type Rotation } from "@/components/Slideshow";
+import { measure, serverNow } from "@/lib/clock";
 import { PLAYER_VERSION } from "@/lib/player-version";
 import { appHeader, followMove, ls, native } from "./native";
 import { TvStage } from "./TvStage";
@@ -30,7 +30,11 @@ const FETCH_TIMEOUT_MS = 8_000;
 /** when this TV started failing to reach Boardly (kept across restarts); sent with the next check-in that works */
 const OFFLINE_SINCE_KEY = "boardly.offlineSince";
 
-export interface Config { screenName: string; locationName: string; etag: string; design: Design | null }
+export interface Config {
+  screenName: string; locationName: string; etag: string; design: Design | null;
+  /** how the TV is mounted (90 / 270: on its side), and which part of a menu spread over several TVs it shows */
+  rotation?: Rotation; part?: number | null;
+}
 
 type State =
   | { kind: "loading" }
@@ -111,9 +115,11 @@ export default function Player() {
       }
       if (measure(sent, received, Number(data.now))) setClockEpoch((n) => n + 1);
       if (data.unchanged && cached.current) {
-        cached.current = { ...cached.current, screenName: data.screenName, locationName: data.locationName };
+        const was = cached.current;
+        cached.current = { ...was, screenName: data.screenName, locationName: data.locationName, rotation: data.rotation ?? 0, part: data.part ?? null };
+        if (was.rotation !== cached.current.rotation || was.part !== cached.current.part) ls.set(CACHE_KEY, JSON.stringify(cached.current));
       } else {
-        cached.current = { screenName: data.screenName, locationName: data.locationName, etag: data.etag, design: data.design };
+        cached.current = { screenName: data.screenName, locationName: data.locationName, etag: data.etag, design: data.design, rotation: data.rotation ?? 0, part: data.part ?? null };
         ls.set(CACHE_KEY, JSON.stringify(cached.current));
         keepAssets(data.design);
       }
@@ -159,7 +165,7 @@ export default function Player() {
       }
       setState((prev) => {
         // keep the same object identity when nothing changed so the slideshow doesn't restart
-        if (data.unchanged && prev.kind === "running" && !prev.offline) return prev;
+        if (data.unchanged && prev.kind === "running" && !prev.offline && prev.config.rotation === cached.current!.rotation && prev.config.part === cached.current!.part) return prev;
         return { kind: "running", config: cached.current!, offline: false };
       });
     } catch {
@@ -219,7 +225,8 @@ export default function Player() {
   shown.current.home = home; shown.current.menu = !!hasMenu;
   return (
     <>
-      {hasMenu ? <Slideshow key={clockEpoch} design={config.design!} paused={home} onIndex={onIndex} /> : (
+      {hasMenu ? <Slideshow key={clockEpoch} design={config.design!} paused={home} onIndex={onIndex} clock={serverNow}
+        rotate={config.rotation ?? 0} part={config.part ?? null} /> : (
         <TvStage>
           <div className="kicker">{config.locationName.toUpperCase()}</div>
           <p className="lead">“{config.screenName}” is connected.<br />Choose a menu for it in the Boardly dashboard.</p>

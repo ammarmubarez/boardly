@@ -13,9 +13,9 @@ export const GET = route(async (req) => {
   const store = (await q1<any>(
     `select l.name, l.address, l.city, l.state, l.zip, l.phone, l.timezone, l.default_menu_id, o.name as franchise
        from locations l join organizations o on o.id = l.org_id where l.id = $1`, [s.location_id]))!;
-  const menus = await q<{ id: string; name: string; scope: "franchise" | "store"; updated_at: string; slide: any; slides: number }>(
+  const menus = await q<{ id: string; name: string; scope: "franchise" | "store"; updated_at: string; slide: any; screen: any; slides: number }>(
     `select id, name, case when location_id is null then 'franchise' else 'store' end as scope, updated_at,
-            design->'slides'->0 as slide, coalesce(jsonb_array_length(design->'slides'), 0) as slides
+            design->'slides'->0 as slide, design->'screen' as screen, coalesce(jsonb_array_length(design->'slides'), 0) as slides
        from menus where org_id = $1 and (location_id is null or location_id = $2)
       order by (location_id is null), lower(name)`, [s.org_id, s.location_id]);
   // the cards' pictures show this store's own prices on the franchise's shared menus, as the TV would

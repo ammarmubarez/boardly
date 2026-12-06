@@ -163,6 +163,10 @@ export function describe(action: Action | string, before: any, after: any): Chan
       const out: Change[] = [];
       if (before?.name !== after?.name) out.push({ label: "Name", from: before?.name, to: after?.name });
       if ((before?.menu_id ?? null) !== (after?.menu_id ?? null)) out.push({ label: "Shows", from: before?.menu_name || "Store default menu", to: after?.menu_name || "Store default menu" });
+      const turn = (r: any) => (r === 90 ? "Turned right (portrait)" : r === 270 ? "Turned left (portrait)" : "Normal");
+      if (before && after && "rotation" in before && (before.rotation ?? 0) !== (after.rotation ?? 0)) out.push({ label: "Mounted", from: turn(before.rotation), to: turn(after.rotation) });
+      const part = (p: any) => (p == null ? "The whole menu" : `Part ${p + 1} from the left`);
+      if (before && after && "span_part" in before && (before.span_part ?? null) !== (after.span_part ?? null)) out.push({ label: "Shows part", from: part(before.span_part), to: part(after.span_part) });
       return out;
     }
     case "franchise.rename":
@@ -194,7 +198,7 @@ export async function storeSnapshot(id: string) {
 }
 
 export async function screenSnapshot(id: string) {
-  const s = await q1<any>("select id, location_id, name, menu_id from screens where id = $1", [id]);
+  const s = await q1<any>("select id, location_id, name, menu_id, rotation, span_part from screens where id = $1", [id]);
   return s ? { ...s, menu_name: await menuName(s.menu_id) } : null;
 }
 
@@ -353,7 +357,8 @@ export async function undoActivity(u: User, id: string, force = false) {
       if (!s) throw new HttpError(404, "That screen no longer exists");
       const loc = await getLocationFor(u, s.location_id);
       if (b.menu_id) await assertMenuAssignable(b.menu_id, loc).catch(() => { throw new HttpError(409, `The menu it showed, “${b.menu_name}”, no longer exists`); });
-      await q("update screens set name = $2, menu_id = $3 where id = $1", [s.id, b.name, b.menu_id ?? null]);
+      await q("update screens set name = $2, menu_id = $3, rotation = coalesce($4, rotation), span_part = case when $5::boolean then $6 else span_part end where id = $1",
+        [s.id, b.name, b.menu_id ?? null, b.rotation ?? null, "span_part" in b, b.span_part ?? null]);
       log = { locationId: s.location_id, targetId: s.id, targetName: b.name, summary: `undid a change to the screen “${b.name}”`, before: s, after: b };
       break;
     }

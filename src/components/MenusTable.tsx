@@ -1,7 +1,6 @@
 import Link from "next/link";
 import { when, type MenuListRow } from "@/lib/queries";
-import { CANVAS_W } from "@/lib/design";
-import { SlideView } from "./SlideView";
+import { MenuThumb } from "./MenuThumb";
 import { MenuRowActions } from "./forms";
 import { Empty } from "./page";
 
@@ -23,7 +22,7 @@ export function MenusTable({ rows, from, canDelete, showWhere = true, emptyActio
           <tr key={m.id}>
             <td>
               <Link className="rowlink withthumb" href={href}>
-                <span className="mthumb">{first && <SlideView slide={first} scale={72 / CANVAS_W} playVideo={false} />}</span>
+                <span className="mthumb">{first && <MenuThumb slide={first} screen={m.design?.screen} w={72} />}</span>
                 <span>{m.name}<small>{n} slide{n === 1 ? "" : "s"}</small></span>
               </Link>
             </td>

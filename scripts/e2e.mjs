@@ -345,6 +345,24 @@ const img = pic?.image ? await fetch(BASE + pic.image, { headers: { cookie: owne
 check("see the screen: the picture is shown on the dashboard", !!img && img.status === 200 && img.headers.get("content-type") === "image/jpeg" && Buffer.from(await img.arrayBuffer()).equals(jpeg));
 check("see the screen: another franchise can't see the picture", (await other.req("GET", `/api/screens/${tv1.id}/snapshot/image`)).status === 404);
 
+// --- portrait TVs and menus spread over several TVs ---
+const tall = await owner.req("POST", "/api/menus", { name: "Tall board", format: "portrait" });
+check("format: a portrait menu", tall.status === 201 && (await owner.req("GET", `/api/menus/${tall.data.id}`)).data.design?.screen?.orientation === "portrait");
+const wide = await owner.req("POST", "/api/menus", { name: "Wall of 3", format: "landscape-3" });
+check("format: a menu across 3 TVs", wide.status === 201 && (await owner.req("GET", `/api/menus/${wide.data.id}`)).data.design?.screen?.across === 3);
+check("format: an unknown one is refused", (await owner.req("POST", "/api/menus", { name: "X", format: "sideways-9" })).status === 400);
+const wideFull = (await owner.req("GET", `/api/menus/${wide.data.id}`)).data;
+check("format: a bad screen setting isn't saved", (await owner.req("PUT", `/api/menus/${wide.data.id}`, { version: wideFull.version, design: { ...wideFull.design, screen: { across: 9 } } })).status === 400);
+check("mount: only straight or on its side", (await owner.req("PATCH", `/api/screens/${tv1.id}`, { rotation: 45 })).status === 400
+  && (await owner.req("PATCH", `/api/screens/${tv1.id}`, { part: 7 })).status === 400);
+check("mount: another franchise can't", (await other.req("PATCH", `/api/screens/${tv1.id}`, { rotation: 90 })).status === 404);
+check("mount: on its side, showing part 2", (await owner.req("PATCH", `/api/screens/${tv1.id}`, { rotation: 270, part: 1, menuId: wide.data.id })).status === 200);
+const mounted = (await devA.req("GET", "/api/device/config", null, authA)).data;
+check("mount: the TV is told how it's mounted and which part to show", mounted.rotation === 270 && mounted.part === 1 && mounted.design?.screen?.across === 3);
+check("mount: back to normal", (await owner.req("PATCH", `/api/screens/${tv1.id}`, { rotation: 0, part: null, menuId: menu.id })).status === 200);
+const unmounted = (await devA.req("GET", "/api/device/config", null, authA)).data;
+check("mount: the TV goes back to its whole menu", unmounted.rotation === 0 && unmounted.part === null);
+
 // --- offline alerts: opening hours, the franchise's setting, people's own emails ---
 const week = [null, [420, 1260], [420, 1260], [420, 1260], [420, 1260], [420, 1320], [480, 1080]];
 check("hours: a store's manager sets its opening hours", (await mgr.req("PUT", `/api/locations/${locB.id}/hours`, { hours: week })).status === 200);

@@ -6,7 +6,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { api } from "@/lib/client";
-import { TEMPLATES } from "@/lib/design";
+import { FORMATS, TEMPLATES, canvasOf, type ScreenFormat } from "@/lib/design";
 import { ActionsMenu, Field, Kebab, Modal } from "./ui";
 import { HelperConnect } from "./HelperConnect";
 import { MenuPicker, type PickerMenu } from "./MenuPicker";
@@ -458,7 +458,8 @@ function deviceName(info: any): string {
 }
 
 export function ScreenRow({ screen, menus, online, others }: {
-  screen: { id: string; name: string; menu_id: string | null; last_seen_at: string | null; claimed: boolean; menu_name: string | null; device_info?: any; app_code?: number; app_version?: string };
+  screen: { id: string; name: string; menu_id: string | null; last_seen_at: string | null; claimed: boolean; menu_name: string | null; device_info?: any; app_code?: number; app_version?: string;
+    rotation?: number; span_part?: number | null; menu_screen?: ScreenFormat | null };
   menus: { id: string; name: string }[];
   online: boolean;
   /** the store's other screens, for "Make this TV a different screen" */
@@ -471,6 +472,7 @@ export function ScreenRow({ screen, menus, online, others }: {
   const [swapOpen, setSwapOpen] = useState(false);
   const [swapWith, setSwapWith] = useState("");
   const [peek, setPeek] = useState(false);
+  const [setup, setSetup] = useState(false);
   const [restarted, setRestarted] = useState(false);
   const nameRef = useRef<HTMLInputElement>(null);
   useEffect(() => setName(screen.name), [screen.name]);
@@ -478,6 +480,7 @@ export function ScreenRow({ screen, menus, online, others }: {
   const status = !screen.claimed ? { cls: "wait", text: "Waiting for a TV" } : online ? { cls: "on", text: "Online" } : { cls: "off", text: "Offline" };
   const items = [
     { label: "Rename", onClick: () => { nameRef.current?.focus(); nameRef.current?.select(); } },
+    { label: "Portrait or several TVs…", onClick: () => setSetup(true) },
     ...(screen.claimed && others.length > 0 ? [{ label: "Swap with another TV…", onClick: () => { setSwapWith(""); setSwapOpen(true); } }] : []),
     ...(screen.claimed ? [
       { label: "See the screen", onClick: () => setPeek(true) },
@@ -509,6 +512,7 @@ export function ScreenRow({ screen, menus, online, others }: {
         <span className={`pill ${status.cls}`}>{status.text}</span>
         {screen.claimed && /BoardlySim/.test(screen.device_info?.ua ?? "") && <span className="pill none" style={{ marginLeft: 6 }} title="A TV in the TV simulator, not a real one. Left out of Analytics.">Simulated</span>}
         {(device || (screen.claimed && screen.app_code !== undefined)) && <div className="muted small device">{[device, screen.claimed ? `app ${screen.app_version || "0.3"}` : ""].filter(Boolean).join(" · ")}</div>}
+        {mountText(screen) && <div className="muted small">{mountText(screen)}</div>}
       </td>
       <td>
         <select className="ghost" value={screen.menu_id ?? ""} disabled={busy} aria-label="Menu shown on this screen"
@@ -520,6 +524,7 @@ export function ScreenRow({ screen, menus, online, others }: {
       <td className="muted small">{screen.last_seen_at ? new Date(screen.last_seen_at).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) : "—"}</td>
       <td className="right">
         <Kebab items={items} />
+        {setup && <ScreenSetup screen={screen} onClose={() => setSetup(false)} />}
         {peek && <ScreenPeek screenId={screen.id} name={screen.name} open={peek} onClose={() => setPeek(false)} />}
         <Modal open={swapOpen} onClose={() => setSwapOpen(false)} title="Swap with another TV">
           <form onSubmit={(e) => { e.preventDefault(); if (swapWith) run(() => api("POST", `/api/screens/${screen.id}/swap`, { with: swapWith }), () => setSwapOpen(false)); }}>
@@ -540,6 +545,52 @@ export function ScreenRow({ screen, menus, online, others }: {
         </Modal>
       </td>
     </tr>
+  );
+}
+
+/** "Portrait · part 2 of 3": how a TV is set up, when it isn't one landscape TV showing its whole menu. */
+function mountText(s: { rotation?: number; span_part?: number | null; menu_screen?: ScreenFormat | null }) {
+  const c = canvasOf({ screen: s.menu_screen ?? undefined });
+  const bits = [s.rotation ? "Portrait (on its side)" : "", s.span_part != null ? `Part ${s.span_part + 1}${c.across > 1 ? ` of ${c.across}` : ""}` : ""].filter(Boolean);
+  return bits.join(" · ");
+}
+
+/**
+ * A TV turned on its side for a portrait menu, or one of several TVs side by side that show one wide menu between
+ * them. The TV changes within 10 seconds.
+ */
+function ScreenSetup({ screen, onClose }: {
+  screen: { id: string; name: string; rotation?: number; span_part?: number | null; menu_screen?: ScreenFormat | null; menu_name: string | null };
+  onClose: () => void;
+}) {
+  const { busy, error, run } = useAction();
+  const [rotation, setRotation] = useState(screen.rotation ?? 0);
+  const [part, setPart] = useState<number | null>(screen.span_part ?? null);
+  const c = canvasOf({ screen: screen.menu_screen ?? undefined });
+  const warn = c.orientation === "portrait" && rotation === 0
+    ? "Its menu is made for a portrait TV: choose how the TV is turned, or it shows small in the middle."
+    : c.orientation === "landscape" && rotation !== 0 ? "Its menu is made for a landscape TV, so it will show small on a TV on its side." : "";
+  return (
+    <Modal open onClose={onClose} title={`Set up “${screen.name}”`}>
+      <form onSubmit={(e) => { e.preventDefault(); run(() => api("PATCH", `/api/screens/${screen.id}`, { rotation, part }), onClose); }}>
+        <Field label="How the TV is mounted" hint="If the menu shows upside down, choose the other “on its side”.">
+          <select value={rotation} onChange={(e) => setRotation(Number(e.target.value))}>
+            <option value={0}>The usual way (landscape)</option>
+            <option value={270}>On its side, turned clockwise (portrait)</option>
+            <option value={90}>On its side, turned counter-clockwise (portrait)</option>
+          </select>
+        </Field>
+        <Field label="Several TVs side by side" hint={c.across > 1 ? `${screen.menu_name ?? "Its menu"} is spread over ${c.across} TVs. Choose which part this TV shows, counting from the left as customers see them.` : "For a menu made for 2 or 3 TVs side by side (in the editor: Made for). Each TV shows its part, and they change slides together."}>
+          <select value={part ?? ""} onChange={(e) => setPart(e.target.value === "" ? null : Number(e.target.value))}>
+            <option value="">Shows the whole menu</option>
+            {[0, 1, 2, 3].slice(0, Math.max(c.across, 3)).map((i) => <option key={i} value={i}>{["Leftmost", "Second from the left", "Third from the left", "Fourth from the left"][i]} TV (part {i + 1})</option>)}
+          </select>
+        </Field>
+        {warn && <div className="notice">{warn}</div>}
+        {error && <div className="err">{error}</div>}
+        <div className="dialog-foot inner"><Footer busy={busy} onCancel={onClose} submit="Save" /></div>
+      </form>
+    </Modal>
   );
 }
 
@@ -772,6 +823,7 @@ export function CreateMenuButton({ orgId, orgName, locations, defaultLocationId 
   const [open, setOpen] = useState(false);
   const [name, setName] = useState("");
   const [template, setTemplate] = useState("cafe");
+  const [format, setFormat] = useState("landscape");
   const [locationId, setLocationId] = useState(lockedLocationId ?? defaultLocationId);
   const close = () => { setOpen(false); setError(""); };
   return (
@@ -783,15 +835,22 @@ export function CreateMenuButton({ orgId, orgName, locations, defaultLocationId 
       ) : <button type="button" className={secondary ? "secondary" : "primary"} onClick={() => setOpen(true)}>Create menu</button>}
       <Modal open={open} onClose={close} title="Create menu">
         <form onSubmit={(e) => { e.preventDefault(); run(async () => {
-          const m = await api("POST", "/api/menus", { name, template, orgId, locationId: locationId || undefined });
+          const m = await api("POST", "/api/menus", { name, template: format === "landscape" ? template : "blank", format, orgId, locationId: locationId || undefined });
           router.push(`/editor/${m.id}?from=${encodeURIComponent(from)}`);
         }); }}>
           <Field label="Menu name"><input value={name} onChange={(e) => setName(e.target.value)} required autoFocus placeholder="Summer menu" /></Field>
-          <Field label="Start from">
-            <select value={template} onChange={(e) => setTemplate(e.target.value)}>
-              {Object.entries(TEMPLATES).map(([k, t]) => <option key={k} value={k}>{t.label} template</option>)}
+          <Field label="Made for" hint={format === "landscape" ? undefined : "It starts blank: the templates are made for one landscape TV. Fill it in the editor, or ask the AI assistant."}>
+            <select value={format} onChange={(e) => setFormat(e.target.value)}>
+              {FORMATS.map((f) => <option key={f.key} value={f.key}>{f.label} — {f.hint}</option>)}
             </select>
           </Field>
+          {format === "landscape" && (
+            <Field label="Start from">
+              <select value={template} onChange={(e) => setTemplate(e.target.value)}>
+                {Object.entries(TEMPLATES).map(([k, t]) => <option key={k} value={k}>{t.label} template</option>)}
+              </select>
+            </Field>
+          )}
           {!lockedLocationId && (
             <Field label="Available at" hint="Franchise-wide menus can be shown on any store's screens.">
               <select value={locationId} onChange={(e) => setLocationId(e.target.value)}>

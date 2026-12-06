@@ -318,6 +318,11 @@ create table if not exists ai_prices (
   updated_at    timestamptz not null default now()
 );
 
+-- How a TV is mounted: rotation 90 or 270 for a TV turned on its side (for portrait menus), and for a menu spread
+-- over several TVs side by side, which part this one shows (0 = the leftmost; null = the whole menu).
+alter table screens add column if not exists rotation smallint not null default 0;
+alter table screens add column if not exists span_part smallint;
+
 -- Offline alerts: when a TV stops checking in while its store is open, the franchise's owners and that store's
 -- managers get an email (and the dashboard shows it) once it has been offline for offline_alert_minutes; another email
 -- says when it's back. Opening hours: 7 entries, Sunday first, each null (closed) or [from, to] in minutes after

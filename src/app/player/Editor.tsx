@@ -1,9 +1,9 @@
 "use client";
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type MutableRefObject } from "react";
-import { CANVAS_W, type Design, type Slide } from "@/lib/design";
+import type { Design, ScreenFormat, Slide } from "@/lib/design";
+import { MenuThumb } from "@/components/MenuThumb";
 import { fitDesign } from "@/lib/fit";
 import { applyLook, applyLookToSlide, currentLook, suggestedLooks, type Look } from "@/lib/looks";
-import { SlideView } from "@/components/SlideView";
 import { useCenteredTrack } from "./carousel";
 import { ls, native } from "./native";
 
@@ -147,13 +147,12 @@ export function Editor({ backRef, onExit, onSaved }: {
 
   const menu = data.menu;
   const n = Math.min(slide, draft.slides.length - 1);
-  const PREVIEW = 1120 / CANVAS_W;
 
   return (
     <div className="ed">
       <div className="ed-main">
         <div className="ed-preview">
-          <div className="ed-frame"><Preview key={n} slide={draft.slides[n]} look={peek} /></div>
+          <div className="ed-frame"><Preview key={n} slide={draft.slides[n]} look={peek} screen={draft.screen} /></div>
           <div className="ed-under">
             <span className={`ed-badge${dirty ? " ed-badge-draft" : ""}`}>{peek ? `Trying: ${peek.name}` : dirty ? "Preview — not saved yet" : "On the TV now"}</span>
             {draft.slides.length > 1 && (
@@ -214,9 +213,9 @@ export function Editor({ backRef, onExit, onSaved }: {
  * The big preview. Trying a look recolours the same board in place: no rebuilding it (and its snow or leaves) for
  * every look the remote passes over, and nothing redrawn while the remote moves elsewhere.
  */
-const Preview = memo(function Preview({ slide, look }: { slide: Slide; look: Look | null }) {
+const Preview = memo(function Preview({ slide, look, screen }: { slide: Slide; look: Look | null; screen?: ScreenFormat }) {
   const shown = useMemo(() => (look ? applyLookToSlide(slide, look) : slide), [slide, look]);
-  return <SlideView slide={shown} scale={1120 / CANVAS_W} effects />;
+  return <MenuThumb slide={shown} screen={screen} w={1120} effects />;
 });
 
 const summary = (whats: string[]) => {
@@ -420,7 +419,7 @@ function LooksPanel({ design, slide, onPeek, onPick }: { design: Design; slide: 
             <button key={l.id} className={`ed-lcard${i === at ? " at" : ""}${now?.id === l.id ? " on" : ""}`} data-nav data-first={i === start ? "" : undefined}
               onFocus={() => { setAt(i); setInside(true); center(i); }} onClick={() => onPick(l)}>
               <span className="ed-lcard-pic">
-                {drawn.has(i) && <LookPic slide={base} look={l} />}
+                {drawn.has(i) && <LookPic slide={base} look={l} screen={design.screen} />}
                 <span className="ed-lcard-tag">{group}</span>
                 {now?.id === l.id && <span className="ed-lcard-on">In use</span>}
               </span>
@@ -440,7 +439,7 @@ function LooksPanel({ design, slide, onPeek, onPick }: { design: Design; slide: 
 }
 
 /** A card's picture: the board wearing the look. Worked out once per board and look, not on every key press. */
-const LookPic = memo(function LookPic({ slide, look }: { slide: Slide; look: Look }) {
+const LookPic = memo(function LookPic({ slide, look, screen }: { slide: Slide; look: Look; screen?: ScreenFormat }) {
   const s = useMemo(() => applyLookToSlide(slide, look), [slide, look]);
-  return <SlideView slide={s} scale={LOOK_W / CANVAS_W} playVideo={false} />;
+  return <MenuThumb slide={s} screen={screen} w={LOOK_W} />;
 });

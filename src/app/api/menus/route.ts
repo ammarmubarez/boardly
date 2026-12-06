@@ -3,7 +3,7 @@ import { logActivity } from "@/lib/activity";
 import { q } from "@/lib/db";
 import { apiUser, assertOrgAccess, getLocationFor, HttpError } from "@/lib/auth";
 import { listMenus } from "@/lib/queries";
-import { TEMPLATES } from "@/lib/design";
+import { FORMATS, TEMPLATES, type Design } from "@/lib/design";
 
 /** Menus the signed-in user can open (without their designs). */
 export const GET = route(async () => {
@@ -41,10 +41,18 @@ export const POST = route(async (req) => {
 
   const m = (
     await q<any>("insert into menus (org_id, location_id, name, design) values ($1,$2,$3,$4) returning id, name", [
-      orgId, locationId, name, JSON.stringify(tpl.design()),
+      orgId, locationId, name, JSON.stringify(withFormat(tpl.design(), b.format)),
     ])
   )[0];
   await logActivity(u, { orgId, locationId, action: "menu.create", targetId: m.id, targetName: name,
     summary: `created the menu “${name}”`, before: { id: m.id }, after: { id: m.id, name, location_id: locationId } });
   return json(m, 201);
 });
+
+/** The screen shape picked for a new menu ("portrait", "landscape-3", …); one landscape TV when not given. */
+function withFormat(d: Design, key: unknown): Design {
+  if (key === undefined || key === "landscape") return d;
+  const f = FORMATS.find((x) => x.key === key);
+  if (!f) throw new HttpError(400, "Unknown screen shape");
+  return { ...d, screen: f.screen };
+}

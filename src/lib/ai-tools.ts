@@ -30,7 +30,7 @@ export function normalizeElement(raw: Record<string, any>, assetIds: Set<string>
   const box = {
     id: typeof raw.id === "string" && raw.id ? raw.id.slice(0, 40) : uid(),
     x: Math.round(num(raw.x, 100)), y: Math.round(num(raw.y, 100)),
-    w: Math.round(num(raw.w, 600, 24, CANVAS_W * 2)), h: Math.round(num(raw.h, 200, 24, CANVAS_H * 2)),
+    w: Math.round(num(raw.w, 600, 24, CANVAS_W * 4)), h: Math.round(num(raw.h, 200, 24, CANVAS_W * 2)),
   };
   const font = s(raw.fontFamily, FONTS[0].value, 200);
   switch (type as El["type"]) {

@@ -1,4 +1,4 @@
-import { CANVAS_H, CANVAS_W, tableHeight, type Design, type El, type Slide, type TableEl } from "./design";
+import { CANVAS_H, CANVAS_W, canvasOf, tableHeight, type Design, type El, type Slide, type TableEl } from "./design";
 
 /**
  * "Fit to slide": tidies a board so everything shows on the TV. The renderer already squeezes long names and
@@ -6,7 +6,7 @@ import { CANVAS_H, CANVAS_W, tableHeight, type Design, type El, type Slide, type
  * Editor and the AI assistant's fit_to_slide tool all use:
  *  - a "\n" typed as backslash + n becomes a real line break,
  *  - a table's height follows its content again,
- *  - text, price lists, tables and custom boards are moved (and if needed shrunk) back inside the 1920x1080 slide.
+ *  - text, price lists, tables and custom boards are moved (and if needed shrunk) back inside the slide (1920x1080, or the menu's own canvas).
  * Pictures, videos and shapes are left alone: they often bleed off the edge on purpose.
  */
 
@@ -39,7 +39,8 @@ function scaleTable(t: TableEl, k: number): TableEl {
   return { ...next, h: tableHeight(next) };
 }
 
-export function fitSlide(slide: Slide): { slide: Slide; changes: string[] } {
+export function fitSlide(slide: Slide, canvas: { w: number; h: number } = { w: CANVAS_W, h: CANVAS_H }): { slide: Slide; changes: string[] } {
+  const W = canvas.w, H = canvas.h;
   const changes: string[] = [];
   let breaks = 0;
   const elements = slide.elements.map((orig): El => {
@@ -71,20 +72,20 @@ export function fitSlide(slide: Slide): { slide: Slide; changes: string[] } {
     // 3. inside the slide: shrink what is bigger than the slide, then move it in
     const before = { x: el.x, y: el.y, w: el.w, h: el.h };
     if (el.type === "table") {
-      const room = CANVAS_H - 2 * EDGE;
+      const room = H - 2 * EDGE;
       if (el.h > room) {
         const start = el;
         // sizes are rounded, so it can take a pass or two to get under the slide's height
         for (let i = 0; i < 6 && el.h > room; i++) el = scaleTable(el, (room / el.h) * (i ? 0.98 : 1));
         if (el !== start) changes.push(`shrank ${label(el)} so all of it fits on the slide`);
       }
-      if (el.w > CANVAS_W) el = { ...el, w: CANVAS_W };
+      if (el.w > W) el = { ...el, w: W };
     } else {
-      if (el.w > CANVAS_W) el = { ...el, w: CANVAS_W };
-      if (el.h > CANVAS_H) el = { ...el, h: CANVAS_H };
+      if (el.w > W) el = { ...el, w: W };
+      if (el.h > H) el = { ...el, h: H };
     }
-    const x = Math.min(Math.max(el.x, EDGE), CANVAS_W - EDGE - el.w);
-    const y = Math.min(Math.max(el.y, EDGE), CANVAS_H - EDGE - el.h);
+    const x = Math.min(Math.max(el.x, EDGE), W - EDGE - el.w);
+    const y = Math.min(Math.max(el.y, EDGE), H - EDGE - el.h);
     if (x !== el.x || y !== el.y) el = { ...el, x: Math.round(x), y: Math.round(y) };
     if ((el.x !== before.x || el.y !== before.y || el.w !== before.w) && !changes.some((c) => c.includes(label(el))))
       changes.push(`moved ${label(el)} back inside the slide`);
@@ -101,7 +102,7 @@ export function fitDesign(d: Design, only?: number): { design: Design; changes: 
   const changes: string[] = [];
   const slides = d.slides.map((s, i) => {
     if (only !== undefined && i !== only) return s;
-    const r = fitSlide(s);
+    const r = fitSlide(s, canvasOf(d));
     changes.push(...(d.slides.length > 1 && only === undefined ? r.changes.map((c) => `slide ${i + 1}: ${c}`) : r.changes));
     return r.slide;
   });

@@ -1,8 +1,8 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
-import { CANVAS_W, type Design } from "@/lib/design";
+import type { Design } from "@/lib/design";
 import { Modal } from "./ui";
-import { SlideView } from "./SlideView";
+import { MenuThumb } from "./MenuThumb";
 import { api } from "@/lib/client";
 
 interface Snapshot {
@@ -70,7 +70,7 @@ export function ScreenPeek({ screenId, name, open, onClose }: { screenId: string
         ) : snap.state === "no-menu" || !slide ? (
           <div className="peek-empty">The TV is connected but has no menu to show. Choose one for it in the Menu column.</div>
         ) : (
-          <div className="peek-slide"><SlideView slide={slide} scale={VIEW_W / CANVAS_W} playVideo={false} /></div>
+          <div className="peek-slide"><MenuThumb slide={slide} screen={snap.design?.screen} w={VIEW_W} /></div>
         )}
       </div>
       <p className="muted small peek-note">

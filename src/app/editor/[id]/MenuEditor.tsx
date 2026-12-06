@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { fitDesign } from "@/lib/fit";
-import { CANVAS_H, CANVAS_W, DEFAULT_SHINE, EFFECTS, EFFECT_NAMES, type EffectType, shineTiming, FONTS, blankSlide, tableHeight, uid, type Design, type El, type HtmlEl, type ImageEl, type MenuEl, type Slide, type TableEl, type TextEl } from "@/lib/design";
+import { FORMATS, canvasOf, formatKey, type Canvas, DEFAULT_SHINE, EFFECTS, EFFECT_NAMES, type EffectType, shineTiming, FONTS, blankSlide, tableHeight, uid, type Design, type El, type HtmlEl, type ImageEl, type MenuEl, type Slide, type TableEl, type TextEl } from "@/lib/design";
 import { SlideView } from "@/components/SlideView";
 import { Slideshow } from "@/components/Slideshow";
 import { EditableMenu, EditableTable, EditableText } from "@/components/InlineEdit";
@@ -71,8 +71,8 @@ function SyncStyle({ menuId, orgId, onSync }: { menuId: string; orgId: string; o
 }
 
 /** The Looks drawer: every look shown on the slide being edited; clicking one restyles the whole menu. */
-function Looks({ slide, onPick }: { slide: Slide; onPick: (l: Look) => void }) {
-  const W = 258, scale = W / CANVAS_W;
+function Looks({ slide, onPick, cv }: { slide: Slide; onPick: (l: Look) => void; cv: Canvas }) {
+  const W = 258, scale = Math.min(W / cv.w, (W * 9 / 16) / cv.h);
   const now = currentLook(slide);
   const groups = useMemo(() => suggestedLooks().map((g) => ({ title: g.title, previews: g.looks.map((l) => ({ look: l, slide: applyLookToSlide(slide, l) })) })), [slide]);
   return (
@@ -85,7 +85,7 @@ function Looks({ slide, onPick }: { slide: Slide; onPick: (l: Look) => void }) {
           <div className="looks">
             {g.previews.map(({ look, slide: s }) => (
               <button key={look.id} className={`look${now?.id === look.id ? " on" : ""}`} onClick={() => onPick(look)} title={look.note}>
-                <span className="look-thumb"><SlideView slide={s} scale={scale} playVideo={false} /></span>
+                <span className="look-thumb"><SlideView slide={s} scale={scale} playVideo={false} canvas={cv} /></span>
                 <b>{look.name}{now?.id === look.id && <em>In use</em>}</b>
                 <span>{look.note}</span>
               </button>
@@ -123,6 +123,7 @@ export default function MenuEditor({ menu, scopeLabel, back, ai, aiSetup }: Prop
   const lastKey = useRef<{ key: string; t: number } | null>(null);
 
   const slide: Slide = design.slides[Math.min(slideIdx, design.slides.length - 1)];
+  const cv = canvasOf(design); // portrait, or several TVs wide
   const selected = slide.elements.find((e) => e.id === selectedId) ?? null;
   const editing = selected && editingId === selected.id ? selected : null;
 
@@ -131,8 +132,10 @@ export default function MenuEditor({ menu, scopeLabel, back, ai, aiSetup }: Prop
   // ---------- state changes with undo ----------
   const change = useCallback((fn: (d: Design) => Design, key?: string) => {
     const prev = designRef.current;
-    const next = fn(prev);
+    let next = fn(prev);
     if (next === prev) return;
+    // most changes rebuild { slides }: keep the menu's screen shape (portrait, several TVs) unless they set it
+    if (prev.screen && !("screen" in next)) next = { ...next, screen: prev.screen };
     const now = Date.now();
     const coalesce = key && lastKey.current?.key === key && now - lastKey.current.t < 1000;
     if (!coalesce) { undo.current.push(prev); if (undo.current.length > 100) undo.current.shift(); }
@@ -246,17 +249,17 @@ export default function MenuEditor({ menu, scopeLabel, back, ai, aiSetup }: Prop
     const a = await uploadAsset(file);
     if (!a) return;
     if (file.type.startsWith("video/")) {
-      addEl({ id: uid(), type: "video", x: 0, y: 0, w: CANVAS_W, h: CANVAS_H, assetId: a.id, fit: "contain" });
+      addEl({ id: uid(), type: "video", x: 0, y: 0, w: cv.w, h: cv.h, assetId: a.id, fit: "contain" });
     } else {
       const dims = await new Promise<{ w: number; h: number }>((resolve) => {
         const img = new Image();
         img.onload = () => resolve({ w: img.naturalWidth, h: img.naturalHeight });
-        img.onerror = () => resolve({ w: CANVAS_W, h: CANVAS_H });
+        img.onerror = () => resolve({ w: cv.w, h: cv.h });
         img.src = a.url;
       });
-      const k = Math.min(CANVAS_W / dims.w, CANVAS_H / dims.h);
+      const k = Math.min(cv.w / dims.w, cv.h / dims.h);
       const w = Math.round(dims.w * k), h = Math.round(dims.h * k);
-      addEl({ id: uid(), type: "image", x: Math.round((CANVAS_W - w) / 2), y: Math.round((CANVAS_H - h) / 2), w, h, assetId: a.id, fit: "contain", radius: 0 });
+      addEl({ id: uid(), type: "image", x: Math.round((cv.w - w) / 2), y: Math.round((cv.h - h) / 2), w, h, assetId: a.id, fit: "contain", radius: 0 });
     }
     flash("Added to slide");
   }
@@ -268,7 +271,7 @@ export default function MenuEditor({ menu, scopeLabel, back, ai, aiSetup }: Prop
     for (const f of files) {
       const a = await uploadAsset(f);
       if (!a) continue;
-      const base = { id: uid(), x: 0, y: 0, w: CANVAS_W, h: CANVAS_H, assetId: a.id, fit: "contain" as const };
+      const base = { id: uid(), x: 0, y: 0, w: cv.w, h: cv.h, assetId: a.id, fit: "contain" as const };
       const el: El = f.type.startsWith("video/") ? { ...base, type: "video" } : { ...base, type: "image", radius: 0 };
       slides.push({ ...blankSlide("#000000"), elements: [el] });
     }
@@ -291,7 +294,7 @@ export default function MenuEditor({ menu, scopeLabel, back, ai, aiSetup }: Prop
   useEffect(() => {
     const el = stageRef.current;
     if (!el) return;
-    const fit = () => setScale(Math.max(0.1, Math.min((el.clientWidth - 48) / CANVAS_W, (el.clientHeight - 100) / CANVAS_H)));
+    const fit = () => setScale(Math.max(0.1, Math.min((el.clientWidth - 48) / cv.w, (el.clientHeight - 100) / cv.h)));
     fit();
     const ro = new ResizeObserver(fit);
     ro.observe(el);
@@ -321,7 +324,7 @@ export default function MenuEditor({ menu, scopeLabel, back, ai, aiSetup }: Prop
       let { x, y, w, h } = o;
       if (mode === "move") {
         x = o.x + dx; y = o.y + dy;
-        x = snapAxis(x, w, CANVAS_W); y = snapAxis(y, h, CANVAS_H);
+        x = snapAxis(x, w, cv.w); y = snapAxis(y, h, cv.h);
       } else {
         if (mode.includes("e")) w = o.w + dx;
         if (mode.includes("s")) h = o.h + dy;
@@ -396,7 +399,7 @@ export default function MenuEditor({ menu, scopeLabel, back, ai, aiSetup }: Prop
 
 
   const addHtml = () => addEl({
-    id: uid(), type: "html", x: 0, y: 0, w: CANVAS_W, h: CANVAS_H,
+    id: uid(), type: "html", x: 0, y: 0, w: cv.w, h: cv.h,
     prices: [{ id: "p1", category: "Coffee", name: "Latte", size: "12 oz", price: "4.50" }, { id: "p2", category: "Coffee", name: "Latte", size: "16 oz", price: "5.25" }],
     html: `<style>
   .board { height: 100%; display: grid; place-content: center; gap: 24px; background: radial-gradient(circle at 30% 20%, #2b4d33, #0d1a12); color: #f4f1e6; font-family: Georgia, serif; text-align: center; }
@@ -469,7 +472,7 @@ export default function MenuEditor({ menu, scopeLabel, back, ai, aiSetup }: Prop
             change((d) => syncStyle(d, source));
             flash(`Style synced from “${from}” — Undo to go back, Save to keep it`);
           }} />
-          <Looks slide={slide} onPick={(l) => {
+          <Looks slide={slide} cv={cv} onPick={(l) => {
             change((d) => applyLook(d, l));
             flash(`“${l.name}” applied to every slide — Undo to go back`);
           }} />
@@ -502,7 +505,7 @@ export default function MenuEditor({ menu, scopeLabel, back, ai, aiSetup }: Prop
           <>
             <h3>Design in Canva</h3>
             <ol className="steps">
-              <li>Make a <b>1920 × 1080</b> design in Canva (<i>Custom size</i>).</li>
+              <li>Make a <b>{cv.w} × {cv.h}</b> design in Canva (<i>Custom size</i>).</li>
               <li>Share → Download → PNG (or MP4 for animated), tick <i>Select pages</i> for all pages.</li>
               <li>Drop the files here — each page becomes its own slide.</li>
             </ol>
@@ -523,7 +526,11 @@ export default function MenuEditor({ menu, scopeLabel, back, ai, aiSetup }: Prop
         onDragLeave={() => setDropping(false)}
         onDrop={(e) => { e.preventDefault(); setDropping(false); if (e.dataTransfer.files.length) handleFiles(e.dataTransfer.files, false); }}>
         <div className="stage-inner">
-          <SlideView slide={slide} scale={scale} playVideo={false} hideId={editing?.id} effects>
+          <SlideView slide={slide} scale={scale} playVideo={false} hideId={editing?.id} effects canvas={cv}>
+            {/* where one TV ends and the next begins, on a menu spread over several TVs */}
+            {Array.from({ length: cv.across - 1 }, (_, i) => (
+              <div key={`tv-${i}`} className="tv-seam" style={{ left: (i + 1) * cv.tvW, borderLeftWidth: 2 / scale }} />
+            ))}
             {slide.elements.map((el) => el.id === editing?.id ? null : (
               <div key={el.id} data-el style={{ position: "absolute", left: el.x, top: el.y, width: el.w, height: el.h, cursor: "move" }}
                 onPointerDown={(e) => startDrag(e, el, "move")} onDoubleClick={() => enterEdit(el)} />
@@ -550,7 +557,7 @@ export default function MenuEditor({ menu, scopeLabel, back, ai, aiSetup }: Prop
             )}
           </SlideView>
           {selected && (
-            <FloatingBar el={selected} scale={scale} editing={!!editing} patch={patchSel}
+            <FloatingBar el={selected} cv={cv} scale={scale} editing={!!editing} patch={patchSel}
               onEdit={() => enterEdit(selected)} onDone={() => setEditingId(null)}
               onDuplicate={() => duplicateEl(selected.id)} onDelete={() => removeEl(selected.id)} onFront={() => reorder(selected.id, "front")} />
           )}
@@ -565,7 +572,7 @@ export default function MenuEditor({ menu, scopeLabel, back, ai, aiSetup }: Prop
         {design.slides.map((s, i) => (
           <button key={s.id} className={`thumb ${i === slideIdx ? "sel" : ""}`} onClick={() => { setSlideIdx(i); setSelectedId(null); }} aria-label={`Slide ${i + 1}`}>
             <span className="n">{i + 1} · {s.duration}s</span>
-            <SlideView slide={s} scale={150 / CANVAS_W} playVideo={false} />
+            <SlideView slide={s} scale={Math.min(150 / cv.w, 84 / cv.h)} playVideo={false} canvas={cv} />
           </button>
         ))}
         <button className="addslide" onClick={addSlide} aria-label="Add slide">+</button>
@@ -574,12 +581,22 @@ export default function MenuEditor({ menu, scopeLabel, back, ai, aiSetup }: Prop
       {/* properties */}
       <div className="panel">
         {selected ? (
-          <ElementPanel el={selected} patch={(p, k) => patchEl(selected.id, p, k ?? `f:${selected.id}:${Object.keys(p)[0]}`)}
+          <ElementPanel el={selected} cv={cv} patch={(p, k) => patchEl(selected.id, p, k ?? `f:${selected.id}:${Object.keys(p)[0]}`)}
             onDelete={() => removeEl(selected.id)} onDuplicate={() => duplicateEl(selected.id)}
             onFront={() => reorder(selected.id, "front")} onBack={() => reorder(selected.id, "back")}
             onReplace={() => fileRef.current?.click()} />
         ) : (
           <>
+            <h3>Made for</h3>
+            <div className="stack">
+              <select value={formatKey(design)} aria-label="Made for"
+                onChange={(e) => { const f = FORMATS.find((x) => x.key === e.target.value); if (f) change((d) => ({ ...d, screen: f.screen })); }}>
+                {FORMATS.map((f) => <option key={f.key} value={f.key}>{f.label} — {f.hint}</option>)}
+              </select>
+              <p className="hint">{cv.across > 1
+                ? `${cv.w} × ${cv.h}: each TV shows one part (the dashed lines). On the store page, set which part each TV shows.`
+                : cv.orientation === "portrait" ? "1080 × 1920. On the store page, set the TV as turned on its side." : "1920 × 1080, the usual TV."}</p>
+            </div>
             <h3>Slide {slideIdx + 1}</h3>
             <div className="two">
               <div><label>Background</label><input type="color" value={/#[0-9a-f]{6}/i.exec(slide.background)?.[0] ?? "#000000"} onChange={(e) => patchSlide({ background: e.target.value }, "bg")} /></div>
@@ -655,8 +672,8 @@ function AlignIcon({ kind }: { kind: "left" | "center" | "right" }) {
   );
 }
 
-function FloatingBar({ el, scale, editing, patch, onEdit, onDone, onDuplicate, onDelete, onFront }: {
-  el: El; scale: number; editing: boolean; patch: (p: Record<string, unknown>, key?: string) => void;
+function FloatingBar({ el, cv, scale, editing, patch, onEdit, onDone, onDuplicate, onDelete, onFront }: {
+  el: El; cv: Canvas; scale: number; editing: boolean; patch: (p: Record<string, unknown>, key?: string) => void;
   onEdit: () => void; onDone: () => void; onDuplicate: () => void; onDelete: () => void; onFront: () => void;
 }) {
   // always above the selection; the stage reserves headroom for it
@@ -684,7 +701,7 @@ function FloatingBar({ el, scale, editing, patch, onEdit, onDone, onDuplicate, o
         ? <button className="wide" onClick={onDone}>✓ Done</button>
         : <button className="wide" onClick={onEdit}>✎ Edit text</button>)}
       {(el.type === "image" || el.type === "video") && (
-        <button className="wide" onClick={() => patch({ x: 0, y: 0, w: CANVAS_W, h: CANVAS_H, fit: "cover" }, "fill")}>Fill slide</button>
+        <button className="wide" onClick={() => patch({ x: 0, y: 0, w: cv.w, h: cv.h, fit: "cover" }, "fill")}>Fill slide</button>
       )}
       {(el.type === "image" || el.type === "text") && (
         <button className={`wide${el.shine ? " on" : ""}`} title="A highlight sweeps across every few seconds"
@@ -707,8 +724,8 @@ function Num({ label, value, onChange, step = 1, min }: { label: string; value: 
   );
 }
 
-function ElementPanel({ el, patch, onDelete, onDuplicate, onFront, onBack, onReplace }: {
-  el: El; patch: (p: Record<string, unknown>, key?: string) => void;
+function ElementPanel({ el, cv, patch, onDelete, onDuplicate, onFront, onBack, onReplace }: {
+  el: El; cv: Canvas; patch: (p: Record<string, unknown>, key?: string) => void;
   onDelete: () => void; onDuplicate: () => void; onFront: () => void; onBack: () => void; onReplace: () => void;
 }) {
   return (
@@ -741,7 +758,7 @@ function ElementPanel({ el, patch, onDelete, onDuplicate, onFront, onBack, onRep
               </select></div>
             {el.type === "image" && <Num label="Corner radius" value={el.radius} min={0} onChange={(n) => patch({ radius: n })} />}
           </div>
-          <div className="btnrow"><button onClick={() => patch({ x: 0, y: 0, w: CANVAS_W, h: CANVAS_H, fit: "cover" }, "fill")}>Fill whole slide</button></div>
+          <div className="btnrow"><button onClick={() => patch({ x: 0, y: 0, w: cv.w, h: cv.h, fit: "cover" }, "fill")}>Fill whole slide</button></div>
           {el.type === "image" && (
             <div className="stack"><label>Opacity</label>
               <input type="range" min={0.05} max={1} step={0.05} value={el.opacity ?? 1} onChange={(e) => patch({ opacity: +e.target.value >= 1 ? undefined : +e.target.value })} /></div>

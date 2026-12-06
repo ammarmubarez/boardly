@@ -7,8 +7,8 @@ import { Empty } from "./page";
 import { Kebab } from "./ui";
 import { AddScreenDialog, CreateLocationDialog, EditLocationDialog, EditOrgDialog, EditScreenDialog } from "./forms";
 import { AiDialog } from "./AiDialog";
-import { SlideView } from "./SlideView";
-import { CANVAS_W, type Slide } from "@/lib/design";
+import type { ScreenFormat, Slide } from "@/lib/design";
+import { MenuThumb } from "./MenuThumb";
 
 const OPEN_KEY = "boardly.storeTree.closed";
 
@@ -30,7 +30,7 @@ export function StoreTree({ orgs, stores, screens, showOrg, emptyAction, menus =
   formOrgs?: StoreFormOrg[];
 }) {
   const router = useRouter();
-  const slides = useMemo(() => new Map(menus.map((m) => [m.id, m.slide ?? null])), [menus]);
+  const slides = useMemo(() => new Map(menus.map((m) => [m.id, m.slide ? { slide: m.slide, screen: m.screen ?? null } : null])), [menus]);
   const [dialog, setDialog] = useState<Dialog | null>(null);
   const closeDialog = () => setDialog(null);
   const menusAt = (l: { id: string; org_id: string }) => menus.filter((m) => m.org_id === l.org_id && (!m.location_id || m.location_id === l.id));
@@ -214,7 +214,8 @@ type Dialog =
   | { k: "ai"; orgId: string; storeId?: string; name: string };
 
 /** A menu's name with a small picture of its first slide; pointing at the picture shows it bigger. */
-function Showing({ name, slide, note }: { name: string; slide?: Slide | null; note?: string }) {
+function Showing({ name, slide: shown, note }: { name: string; slide?: { slide: Slide; screen: ScreenFormat | null } | null; note?: string }) {
+  const slide = shown?.slide;
   const [big, setBig] = useState(false);
   // the Stores page can list hundreds of TVs: draw a picture only once its row scrolls into view
   const ref = useRef<HTMLSpanElement>(null);
@@ -230,8 +231,8 @@ function Showing({ name, slide, note }: { name: string; slide?: Slide | null; no
   return (
     <span className="t-showing">
       <span className="t-thumb" ref={ref} onMouseEnter={() => setBig(true)} onMouseLeave={() => setBig(false)}>
-        {slide && seen ? <SlideView slide={slide} scale={THUMB_W / CANVAS_W} playVideo={false} /> : <span className="t-thumb-none" />}
-        {big && slide && <span className="t-thumb-big" role="tooltip"><SlideView slide={slide} scale={BIG_W / CANVAS_W} playVideo={false} /></span>}
+        {slide && seen ? <MenuThumb slide={slide} screen={shown?.screen} w={THUMB_W} /> : <span className="t-thumb-none" />}
+        {big && slide && <span className="t-thumb-big" role="tooltip"><MenuThumb slide={slide} screen={shown?.screen} w={BIG_W} /></span>}
       </span>
       <span className={note ? "muted" : undefined}>{name}{note && ` (${note})`}</span>
     </span>

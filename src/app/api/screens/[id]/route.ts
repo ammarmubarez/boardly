@@ -24,7 +24,18 @@ export const PATCH = route<Ctx>(async (req, { params }) => {
     if (menuId) await assertMenuAssignable(menuId, loc);
   }
   const name = "name" in b ? str(b.name, "name", 100) : s.name;
-  const updated = (await q<any>("update screens set name=$2, menu_id=$3 where id=$1 returning id,name,menu_id", [s.id, name, menuId]))[0];
+  // how the TV is mounted (turned on its side for a portrait menu) and which part of a wide menu it shows
+  let rotation = s.rotation ?? 0, part = s.span_part ?? null;
+  if ("rotation" in b) {
+    if (![0, 90, 270].includes(b.rotation)) throw new HttpError(400, "rotation must be 0, 90 or 270");
+    rotation = b.rotation;
+  }
+  if ("part" in b) {
+    if (b.part !== null && !(Number.isInteger(b.part) && b.part >= 0 && b.part <= 3)) throw new HttpError(400, "part must be 0–3, or null for the whole menu");
+    part = b.part;
+  }
+  const updated = (await q<any>("update screens set name=$2, menu_id=$3, rotation=$4, span_part=$5 where id=$1 returning id,name,menu_id,rotation,span_part",
+    [s.id, name, menuId, rotation, part]))[0];
   await logActivity(u, { orgId: loc.org_id, locationId: loc.id, action: "screen.edit", targetId: s.id, targetName: name,
     summary: `changed the screen “${name}”`, before, after: await screenSnapshot(s.id) });
   return json(updated);
