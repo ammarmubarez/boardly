@@ -14,11 +14,13 @@ export type Rotation = 0 | 90 | 270;
  * `rotate`: the TV is turned on its side; the menu is turned this many degrees to stand upright (270 for a TV turned clockwise). `part`: this TV is one of several side by side
  * showing one wide menu (0 = the leftmost).
  */
-export function Slideshow({ design, paused = false, onIndex, clock, rotate = 0, part }: {
+export function Slideshow({ design, paused = false, onIndex, clock, rotate = 0, part, start = 0 }: {
   design: Design; paused?: boolean; onIndex?: (i: number, of: number) => void;
   clock?: () => number; rotate?: Rotation; part?: number | null;
+  /** the slide to begin with (the editor's "Play from this slide"; TVs follow the clock) */
+  start?: number;
 }) {
-  const [index, setIndex] = useState(0);
+  const [index, setIndex] = useState(start);
   // when the slide on screen began, on the clock the slides keep (videos start from where the slide is)
   const [began, setBegan] = useState(0);
   const [view, setView] = useState({ w: 1920, h: 1080 });
@@ -37,7 +39,7 @@ export function Slideshow({ design, paused = false, onIndex, clock, rotate = 0, 
   const scale = Math.min(view.w / shown.w, view.h / canvas.h);
 
   // Restart on a new design (e.g. the store edited their menu) without leaving an out-of-range index.
-  useEffect(() => { if (!clock) setIndex(0); }, [design, clock]);
+  useEffect(() => { if (!clock) setIndex(start); }, [design, clock]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const at = Math.min(index, slides.length - 1);
   const slide = slides[at];

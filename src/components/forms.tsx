@@ -7,7 +7,7 @@ import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { api } from "@/lib/client";
 import { FORMATS, TEMPLATES, canvasOf, mediaSlide, type ScreenFormat, type Slide } from "@/lib/design";
-import { MEDIA_ACCEPT, MEDIA_NAMES, cantPlay, mediaKind, videoInfo } from "@/lib/media";
+import { MEDIA_ACCEPT, MEDIA_NAMES, cantPlay, mediaKind, videoInfo, uploadFile } from "@/lib/media";
 import { ActionsMenu, Field, Kebab, Modal, type MenuItem } from "./ui";
 import { HelperConnect } from "./HelperConnect";
 import { MenuPicker, type PickerMenu } from "./MenuPicker";
@@ -898,13 +898,11 @@ export function CreateMenuButton({ orgId, orgName, locations, defaultLocationId 
     const c = canvasOf({ screen });
     const slides: Slide[] = [];
     for (const [i, f] of files.entries()) {
-      setStep(`Adding ${i + 1} of ${files.length}: ${f.name}`);
+      const at = `Adding ${i + 1} of ${files.length}: ${f.name}`;
+      setStep(at);
       const video = mediaKind(f) === "video" ? await videoInfo(f) : null;
       if (mediaKind(f) === "video" && !video) throw new Error(cantPlay(f.name));
-      const fd = new FormData(); fd.append("file", f); fd.append("orgId", orgId);
-      const res = await fetch("/api/assets", { method: "POST", body: fd });
-      const j = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(j.error || `Couldn't upload ${f.name}`);
+      const j = await uploadFile(f, orgId, (pct) => setStep(`${at} · ${pct}%`));
       slides.push(mediaSlide(j.id, video, c));
     }
     setStep("Opening the editor…");

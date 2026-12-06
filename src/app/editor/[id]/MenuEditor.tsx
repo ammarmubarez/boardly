@@ -3,12 +3,14 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { fitDesign } from "@/lib/fit";
 import { FORMATS, TRANSITIONS, DEFAULT_TRANSITION, type TransitionStyle, mediaSlide, canvasOf, formatKey, type Canvas, DEFAULT_SHINE, EFFECTS, EFFECT_NAMES, type EffectType, shineTiming, FONTS, blankSlide, tableHeight, uid, type Design, type El, type HtmlEl, type ImageEl, type MenuEl, type Slide, type TableEl, type TextEl } from "@/lib/design";
-import { SlideView } from "@/components/SlideView";
-import { MEDIA_ACCEPT, MEDIA_NAMES, cantPlay, mediaKind, videoInfo } from "@/lib/media";
+import { SlideView, assetUrl } from "@/components/SlideView";
+import { MAX_UPLOAD, MEDIA_ACCEPT, MEDIA_NAMES, cantPlay, mediaKind, videoInfo, uploadFile } from "@/lib/media";
 import { Slideshow } from "@/components/Slideshow";
 import { EditableMenu, EditableTable, EditableText } from "@/components/InlineEdit";
 import { Assistant } from "./Assistant";
 import { applyLook, applyLookToSlide, currentLook, suggestedLooks, syncStyle, type Look } from "@/lib/looks";
+import type { Upload } from "@/lib/logo-screen";
+import { api } from "@/lib/client";
 
 type Handle = "move" | "n" | "s" | "e" | "w" | "ne" | "nw" | "se" | "sw";
 const HANDLES: { h: Handle; x: number; y: number; cursor: string }[] = [
@@ -113,7 +115,15 @@ export default function MenuEditor({ menu, scopeLabel, back, ai, aiSetup, startT
   const [saving, setSaving] = useState(false);
   const [toast, setToast] = useState("");
   const [conflict, setConflict] = useState(false);
-  const [preview, setPreview] = useState(false);
+  // the slide Preview starts from (false: closed)
+  const [preview, setPreview] = useState<number | false>(false);
+  // a transition being shown on the canvas (replayed whenever one is picked)
+  const [demo, setDemo] = useState<{ key: number; style: TransitionStyle; seconds: number } | null>(null);
+  const demoSeq = useRef(0);
+  // an upload under way: "Uploading promo.mov · 42%"
+  const [progress, setProgress] = useState("");
+  // the franchise's pictures and videos (Uploads tab); null until first opened
+  const [library, setLibrary] = useState<Upload[] | null>(null);
   const [scale, setScale] = useState(0.5);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [tab, setTab] = useState<"assistant" | "looks" | "elements" | "uploads" | "canva">(startTab ?? (ai ? "assistant" : "elements"));
@@ -130,7 +140,16 @@ export default function MenuEditor({ menu, scopeLabel, back, ai, aiSetup, startT
   const selected = slide.elements.find((e) => e.id === selectedId) ?? null;
   const editing = selected && editingId === selected.id ? selected : null;
 
-  const flash = useCallback((m: string) => { setToast(m); setTimeout(() => setToast(""), 2200); }, []);
+  const toastTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const flash = useCallback((m: string) => { setToast(m); clearTimeout(toastTimer.current); toastTimer.current = setTimeout(() => setToast(""), m.length > 80 ? 7000 : 2600); }, []);
+
+  /** Play a transition on the canvas, so you see it as you pick it. */
+  const showTransition = useCallback((style: TransitionStyle, seconds: number) => {
+    if (style === "cut") return;
+    const key = ++demoSeq.current;
+    setDemo({ key, style, seconds });
+    setTimeout(() => setDemo((d) => (d?.key === key ? null : d)), seconds * 1000 + 150);
+  }, []);
 
   // ---------- state changes with undo ----------
   const change = useCallback((fn: (d: Design) => Design, key?: string) => {
@@ -241,36 +260,63 @@ export default function MenuEditor({ menu, scopeLabel, back, ai, aiSetup, startT
 
   // ---------- upload (images/videos, e.g. exported from Canva) ----------
   async function uploadAsset(file: File): Promise<{ id: string; url: string } | null> {
-    const fd = new FormData();
-    fd.append("file", file); fd.append("orgId", menu.orgId);
-    const res = await fetch("/api/assets", { method: "POST", body: fd });
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok) { flash(data.error || `Upload failed (${file.name})`); return null; }
-    return { id: data.id, url: data.url };
+    const label = file.name.length > 34 ? file.name.slice(0, 31) + "…" : file.name;
+    setProgress(`Uploading ${label}…`);
+    try {
+      const a = await uploadFile(file, menu.orgId, (pct) => setProgress(`Uploading ${label} · ${pct}%`));
+      setLibrary((l) => (l ? [{ id: a.id, filename: file.name, mime: a.mime }, ...l] : l));
+      return a;
+    } catch (e: any) {
+      flash(e.message || `Upload failed (${file.name})`);
+      return null;
+    } finally { setProgress(""); }
+  }
+
+  /** A file already uploaded -> an element on the current slide (a picture keeps its shape; a video fills the slide). */
+  async function addUpload(a: { id: string; url: string }, video: { seconds: number } | null) {
+    if (video) {
+      // on an empty slide the video is the slide: it plays once, and the slide lasts as long as it
+      const alone = slide.elements.length === 0;
+      addEl({ id: uid(), type: "video", x: 0, y: 0, w: cv.w, h: cv.h, assetId: a.id, fit: "contain", seconds: video.seconds, ...(alone ? { once: true } : null) });
+      if (alone) patchSlide({ duration: Math.max(1, Math.min(3600, Math.ceil(video.seconds))) });
+    } else {
+      const dims = await new Promise<{ w: number; h: number }>((resolve) => {
+        const img = new Image();
+        img.onload = () => resolve({ w: img.naturalWidth, h: img.naturalHeight });
+        img.onerror = () => resolve({ w: cv.w, h: cv.h });
+        img.src = assetUrl(a.id);
+      });
+      const k = Math.min(cv.w / dims.w, cv.h / dims.h);
+      const w = Math.round(dims.w * k), h = Math.round(dims.h * k);
+      addEl({ id: uid(), type: "image", x: Math.round((cv.w - w) / 2), y: Math.round((cv.h - h) / 2), w, h, assetId: a.id, fit: "contain", radius: 0 });
+    }
   }
 
   /** One file -> an element on the current slide. */
   async function upload(file: File) {
     const video = mediaKind(file) === "video" ? await videoInfo(file) : null;
     if (mediaKind(file) === "video" && !video) return flash(cantPlay(file.name));
-    flash("Uploading…");
     const a = await uploadAsset(file);
     if (!a) return;
-    if (video) {
-      addEl({ id: uid(), type: "video", x: 0, y: 0, w: cv.w, h: cv.h, assetId: a.id, fit: "contain", seconds: video.seconds });
-    } else {
-      const dims = await new Promise<{ w: number; h: number }>((resolve) => {
-        const img = new Image();
-        img.onload = () => resolve({ w: img.naturalWidth, h: img.naturalHeight });
-        img.onerror = () => resolve({ w: cv.w, h: cv.h });
-        img.src = a.url;
-      });
-      const k = Math.min(cv.w / dims.w, cv.h / dims.h);
-      const w = Math.round(dims.w * k), h = Math.round(dims.h * k);
-      addEl({ id: uid(), type: "image", x: Math.round((cv.w - w) / 2), y: Math.round((cv.h - h) / 2), w, h, assetId: a.id, fit: "contain", radius: 0 });
-    }
+    await addUpload(a, video);
     flash("Added to slide");
   }
+
+  /** From the Uploads library: onto this slide, or as a new full-screen slide of its own. */
+  async function placeUpload(u: Upload, asSlide: boolean) {
+    const video = u.mime.startsWith("video/") ? await videoInfo(assetUrl(u.id)) : null;
+    if (u.mime.startsWith("video/") && !video) return flash(cantPlay(u.filename));
+    if (!asSlide) { await addUpload({ id: u.id, url: `/api/assets/${u.id}` }, video); return flash("Added to slide"); }
+    const at = designRef.current.slides.length;
+    change((d) => ({ slides: [...d.slides, mediaSlide(u.id, video, cv)] }));
+    setSlideIdx(at); setSelectedId(null);
+    flash(`Added as slide ${at + 1}`);
+  }
+
+  useEffect(() => {
+    if (tab !== "uploads" || library) return;
+    api<Upload[]>("GET", `/api/assets?orgId=${menu.orgId}`).then(setLibrary).catch(() => setLibrary([]));
+  }, [tab, library, menu.orgId]);
 
   /** Several files (e.g. every page of a Canva download) -> one full-screen slide each. */
   async function importAsSlides(files: File[]) {
@@ -447,7 +493,7 @@ export default function MenuEditor({ menu, scopeLabel, back, ai, aiSetup, startT
         <span className="sep" />
         <button className="secondary" onClick={fitAll} title="Fix line breaks, match table heights and bring anything that runs off a slide back onto it. Long names and notes are always squeezed to fit on the TV.">Fit to screen</button>
         <button className="secondary" onClick={() => setTab("looks")} title="Copy another menu's style (background art, colours, fonts, shines) onto this one">Sync style</button>
-        <button className="secondary" onClick={() => setPreview(true)}>
+        <button className="secondary" onClick={() => setPreview(slideIdx)} title="Play the menu as TVs show it, from this slide">
           <svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor" aria-hidden><path d="M7 4v16l13-8z" /></svg>
           Preview
         </button>
@@ -504,8 +550,27 @@ export default function MenuEditor({ menu, scopeLabel, back, ai, aiSetup, startT
         {tab === "uploads" && (
           <>
             <h3>Uploads</h3>
-            <button className="tile accent" onClick={() => fileRef.current?.click()}><b>⬆ Upload image or video</b><span>PNG, JPG, WebP, GIF, MP4, WebM · up to 150 MB</span></button>
-            <p className="hint">Or just drag files onto the slide.</p>
+            <button className="tile accent" onClick={() => fileRef.current?.click()} disabled={!!progress}>
+              <b>{progress ? progress : "⬆ Upload image or video"}</b><span>{MEDIA_NAMES} · up to {MAX_UPLOAD / 1048576} MB</span></button>
+            <p className="hint">Or drag files onto the slide. Everything you upload is kept here for all the franchise&apos;s menus: click one to put it on this slide.</p>
+            <h3>Your files</h3>
+            {library === null ? <p className="hint">Loading…</p> : library.length === 0 ? <p className="hint">Nothing uploaded yet.</p> : (
+              <div className="lib">
+                {library.map((u) => (
+                  <div key={u.id} className="lib-item">
+                    <button type="button" className="lib-pic" title={`Add “${u.filename}” to this slide`} onClick={() => placeUpload(u, false)}>
+                      {u.mime.startsWith("video/")
+                        ? <video src={assetUrl(u.id) + "#t=0.5"} muted playsInline preload="metadata" />
+                        // eslint-disable-next-line @next/next/no-img-element
+                        : <img src={assetUrl(u.id)} alt="" loading="lazy" />}
+                      {u.mime.startsWith("video/") && <i className="lib-play" aria-hidden>▶</i>}
+                    </button>
+                    <span className="lib-name" title={u.filename}>{u.filename}</span>
+                    <button type="button" className="linkbtn" onClick={() => placeUpload(u, true)}>+ New slide</button>
+                  </div>
+                ))}
+              </div>
+            )}
           </>
         )}
         {tab === "canva" && (
@@ -533,7 +598,10 @@ export default function MenuEditor({ menu, scopeLabel, back, ai, aiSetup, startT
         onDragLeave={() => setDropping(false)}
         onDrop={(e) => { e.preventDefault(); setDropping(false); if (e.dataTransfer.files.length) handleFiles(e.dataTransfer.files, false); }}>
         <div className="stage-inner">
-          <SlideView slide={slide} scale={scale} playVideo={false} hideId={editing?.id} effects canvas={cv}>
+          {/* keyed by the last transition shown, so picking one replays it (and nothing restarts when it ends) */}
+          <div key={demoSeq.current} className={demo ? `tr-layer tr-in tr-${demo.style}` : undefined}
+            style={demo ? ({ "--tr": `${demo.seconds}s` } as React.CSSProperties) : undefined}>
+          <SlideView slide={slide} scale={scale} hideId={editing?.id} effects canvas={cv}>
             {/* where one TV ends and the next begins, on a menu spread over several TVs */}
             {Array.from({ length: cv.across - 1 }, (_, i) => (
               <div key={`tv-${i}`} className="tv-seam" style={{ left: (i + 1) * cv.tvW, borderLeftWidth: 2 / scale }} />
@@ -563,6 +631,7 @@ export default function MenuEditor({ menu, scopeLabel, back, ai, aiSetup, startT
               </div>
             )}
           </SlideView>
+          </div>
           {selected && (
             <FloatingBar el={selected} cv={cv} scale={scale} editing={!!editing} patch={patchSel}
               onEdit={() => enterEdit(selected)} onDone={() => setEditingId(null)}
@@ -609,19 +678,20 @@ export default function MenuEditor({ menu, scopeLabel, back, ai, aiSetup, startT
               <div><label>Transition</label>
                 <select value={(design.transition ?? DEFAULT_TRANSITION).style} aria-label="Transition"
                   title={TRANSITIONS.find((t) => t.key === (design.transition ?? DEFAULT_TRANSITION).style)?.hint}
-                  onChange={(e) => change((d) => ({ ...d, transition: { ...(d.transition ?? DEFAULT_TRANSITION), style: e.target.value as TransitionStyle } }))}>
+                  onChange={(e) => { const style = e.target.value as TransitionStyle; change((d) => ({ ...d, transition: { ...(d.transition ?? DEFAULT_TRANSITION), style } })); showTransition(style, (design.transition ?? DEFAULT_TRANSITION).seconds ?? 0.8); }}>
                   {TRANSITIONS.map((t) => <option key={t.key} value={t.key}>{t.label}</option>)}
                 </select></div>
               <div><label>Speed</label>
                 <select value={String((design.transition ?? DEFAULT_TRANSITION).seconds ?? 0.8)} aria-label="Transition speed"
                   disabled={(design.transition ?? DEFAULT_TRANSITION).style === "cut"}
-                  onChange={(e) => change((d) => ({ ...d, transition: { ...(d.transition ?? DEFAULT_TRANSITION), seconds: +e.target.value } }))}>
+                  onChange={(e) => { const seconds = +e.target.value; change((d) => ({ ...d, transition: { ...(d.transition ?? DEFAULT_TRANSITION), seconds } })); showTransition((design.transition ?? DEFAULT_TRANSITION).style, seconds); }}>
                   {[["0.5", "Quick"], ["0.8", "Smooth"], ["1.5", "Slow"], ["2.5", "Very slow"]].map(([v, l]) => <option key={v} value={v}>{l}</option>)}
                 </select></div>
             </div>
             <label className="check"><input type="checkbox" checked={design.motion === "slow-zoom"}
               onChange={(e) => change((d) => { const { motion: _m, ...rest } = d; return e.target.checked ? { ...rest, motion: "slow-zoom" } : rest; })} /> Slow zoom on pictures (videos play as they are)</label>
-            <p className="hint">Press <b>Preview</b> to watch it. TVs change slides together, on the same clock.</p>
+            <p className="hint">Picking a transition plays it on the slide. To watch the menu change slides as TVs do (with the slow zoom):</p>
+            <div className="btnrow"><button type="button" onClick={() => setPreview(slideIdx)}>▶ Play from slide {slideIdx + 1}</button></div>
             <h3>Slide {slideIdx + 1}</h3>
             <div className="two">
               <div><label>Background</label><input type="color" value={/#[0-9a-f]{6}/i.exec(slide.background)?.[0] ?? "#000000"} onChange={(e) => patchSlide({ background: e.target.value }, "bg")} /></div>
@@ -647,7 +717,12 @@ export default function MenuEditor({ menu, scopeLabel, back, ai, aiSetup, startT
             )}
             <div className="stack"><label>Slide {slideIdx + 1} comes in with</label>
               <select value={slide.transition?.style ?? ""} aria-label="This slide's transition"
-                onChange={(e) => patchSlide({ transition: e.target.value ? { style: e.target.value as TransitionStyle, seconds: (design.transition ?? DEFAULT_TRANSITION).seconds } : undefined })}>
+                onChange={(e) => {
+                  const into = e.target.value ? { style: e.target.value as TransitionStyle, seconds: (design.transition ?? DEFAULT_TRANSITION).seconds } : undefined;
+                  patchSlide({ transition: into });
+                  const t = into ?? design.transition ?? DEFAULT_TRANSITION;
+                  showTransition(t.style, t.seconds ?? 0.8);
+                }}>
                 <option value="">The menu&apos;s transition</option>
                 {TRANSITIONS.map((t) => <option key={t.key} value={t.key}>{t.label}</option>)}
               </select></div>
@@ -664,9 +739,9 @@ export default function MenuEditor({ menu, scopeLabel, back, ai, aiSetup, startT
         )}
       </div>
 
-      {preview && (
+      {preview !== false && (
         <div style={{ position: "fixed", inset: 0, zIndex: 40 }}>
-          <Slideshow design={design} />
+          <Slideshow design={design} start={Math.min(preview, design.slides.length - 1)} />
           <button className="secondary closeprev" onClick={() => setPreview(false)}>Close preview (Esc)</button>
         </div>
       )}
@@ -686,7 +761,7 @@ export default function MenuEditor({ menu, scopeLabel, back, ai, aiSetup, startT
           </div>
         </div>
       )}
-      {toast && <div className="toast">{toast}</div>}
+      {(progress || toast) && <div className="toast" role="status">{progress || toast}</div>}
     </div>
   );
 }
@@ -795,10 +870,13 @@ function ElementPanel({ el, cv, patch, onDelete, onDuplicate, onFront, onBack, o
             <div className="stack"><label>Opacity</label>
               <input type="range" min={0.05} max={1} step={0.05} value={el.opacity ?? 1} onChange={(e) => patch({ opacity: +e.target.value >= 1 ? undefined : +e.target.value })} /></div>
           )}
-          {el.type === "image" && (
-            <label className="check"><input type="checkbox" checked={el.blend === "screen"} onChange={(e) => patch({ blend: e.target.checked ? "screen" : undefined })} />
-              Hide black background <span className="hint">for photos shot on black</span></label>
-          )}
+          <div className="stack"><label>Transparent background</label>
+            <select value={el.blend ?? ""} aria-label="Transparent background" onChange={(e) => patch({ blend: (e.target.value || undefined) as ImageEl["blend"] })}>
+              <option value="">Off: show it as it is</option>
+              <option value="screen">Remove a black background</option>
+              <option value="multiply">Remove a white background</option>
+            </select>
+            <p className="hint">{el.blend === "screen" ? "Black parts let the slide show through (light parts stay)." : el.blend === "multiply" ? "White parts let the slide show through (dark parts stay)." : `PNG, WebP and WebM files that are already see-through stay see-through.`}</p></div>
           {el.type === "image" && <ShineProps el={el} patch={patch} hint="Works best on a logo with a transparent background." />}
           <p className="hint">To swap the file, upload a new one and delete this.</p>
           <button onClick={onReplace}>⬆ Upload another</button>

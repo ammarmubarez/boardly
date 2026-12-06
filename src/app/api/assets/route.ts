@@ -1,33 +1,76 @@
-import { route, json } from "@/lib/api";
+import { route, json, body } from "@/lib/api";
 import { q } from "@/lib/db";
-import { apiUser, assertOrgAccess, HttpError } from "@/lib/auth";
+import { apiUser, assertOrgAccess, HttpError, type User } from "@/lib/auth";
 import { saveAsset } from "@/lib/storage";
-import { mediaKind } from "@/lib/media";
+import { MAX_UPLOAD, PART, mediaKind } from "@/lib/media";
 
 const ALLOWED = new Set(["image/png", "image/jpeg", "image/webp", "image/gif", "video/mp4", "video/webm"]);
-const MAX_BYTES = 150 * 1024 * 1024;
+const BIG = `${MAX_UPLOAD / 1048576} MB`;
 
-/** Upload an image or video (e.g. a design exported from Canva as PNG / MP4). */
+/** The type Boardly keeps it as: a .mov (QuickTime) or .m4v is the same kind of file as an .mp4, so TVs' browsers play it (src/lib/media.ts). */
+function keptAs(f: { type: string; name: string }) {
+  const mov = mediaKind(f) === "video" && !/^video\/(mp4|webm)$/.test(f.type);
+  const mime = mov ? "video/mp4" : f.type;
+  if (!ALLOWED.has(mime)) throw new HttpError(400, "Only PNG, JPEG, WebP, GIF, MP4, MOV or WebM files are allowed");
+  return mime;
+}
+
+function orgOf(u: User, asked: unknown) {
+  const orgId = u.role === "platform_admin" ? String(asked || "") : u.org_id!;
+  if (!orgId) throw new HttpError(400, "orgId is required");
+  return orgId;
+}
+
+/** A franchise's pictures and videos, newest first (the editor's Uploads library). */
+export const GET = route(async (req) => {
+  const u = await apiUser();
+  const orgId = orgOf(u, new URL(req.url).searchParams.get("orgId"));
+  await assertOrgAccess(u, orgId);
+  const rows = await q<{ id: string; filename: string; mime: string; size: number; created_at: string }>(
+    "select id, filename, mime, size, created_at from assets where org_id = $1 and ready and (mime like 'image/%' or mime like 'video/%') order by created_at desc limit 300",
+    [orgId],
+  );
+  return json(rows.map((r) => ({ ...r, url: `/api/assets/${r.id}` })));
+});
+
+/**
+ * Add a picture or video (e.g. a design exported from Canva as PNG / MP4).
+ * - JSON {orgId, filename, type, size}: starts an upload; the file then comes a piece at a time
+ *   (PUT /api/assets/{id}?n=0, 1, …, PART bytes each), so a big video never has to fit in the server's memory.
+ *   This is what the dashboard does (uploadFile in src/lib/media.ts).
+ * - A form with `file`: the whole file at once, for small files only.
+ */
 export const POST = route(async (req) => {
   const u = await apiUser();
+  if ((req.headers.get("content-type") || "").includes("application/json")) {
+    const b = await body<{ orgId?: string; filename?: string; type?: string; size?: number }>(req);
+    const name = String(b.filename || "").slice(0, 200) || "upload";
+    const size = Number(b.size);
+    if (!Number.isInteger(size) || size <= 0) throw new HttpError(400, "size is required");
+    if (size > MAX_UPLOAD) throw new HttpError(400, `“${name}” is too large (${BIG} max)`);
+    const mime = keptAs({ type: String(b.type || ""), name });
+    const orgId = orgOf(u, b.orgId);
+    await assertOrgAccess(u, orgId);
+    // uploads left unfinished a day ago won't be finished
+    await q("delete from assets where org_id = $1 and not ready and created_at < now() - interval '1 day'", [orgId]);
+    const row = (await q<{ id: string; mime: string }>(
+      "insert into assets (org_id, filename, mime, size, ready) values ($1,$2,$3,$4,false) returning id, mime", [orgId, name, mime, size],
+    ))[0];
+    return json({ id: row.id, mime: row.mime, url: `/api/assets/${row.id}`, part: PART }, 201);
+  }
+
+  // the whole file in one form: fine for pictures, too much memory for a big video
+  if (Number(req.headers.get("content-length") || 0) > 2 * PART) throw new HttpError(413, "Send big files a piece at a time (the dashboard does this)");
   const form = await req.formData();
   const file = form.get("file");
   if (!(file instanceof File)) throw new HttpError(400, "file is required");
-  // a .mov (QuickTime) or .m4v is the same kind of file as an .mp4: kept as one, so TVs' browsers play it (src/lib/media.ts)
-  const mov = mediaKind(file) === "video" && !/^video\/(mp4|webm)$/.test(file.type);
-  const mime = mov ? "video/mp4" : file.type;
-  if (!ALLOWED.has(mime)) throw new HttpError(400, "Only PNG, JPEG, WebP, GIF, MP4, MOV or WebM files are allowed");
-  if (file.size > MAX_BYTES) throw new HttpError(400, "File is too large (150 MB max)");
-
-  const orgId = u.role === "platform_admin" ? String(form.get("orgId") || "") : u.org_id!;
-  if (!orgId) throw new HttpError(400, "orgId is required");
+  const mime = keptAs(file);
+  if (file.size > 2 * PART) throw new HttpError(413, "Send big files a piece at a time (the dashboard does this)");
+  const orgId = orgOf(u, form.get("orgId"));
   await assertOrgAccess(u, orgId);
-
-  const row = (
-    await q<any>("insert into assets (org_id, filename, mime, size) values ($1,$2,$3,$4) returning id, mime", [
-      orgId, file.name.slice(0, 200), mime, file.size,
-    ])
-  )[0];
+  const row = (await q<{ id: string; mime: string }>(
+    "insert into assets (org_id, filename, mime, size) values ($1,$2,$3,$4) returning id, mime", [orgId, file.name.slice(0, 200), mime, file.size],
+  ))[0];
   await saveAsset(row.id, Buffer.from(await file.arrayBuffer()));
   return json({ id: row.id, mime: row.mime, url: `/api/assets/${row.id}` }, 201);
 });

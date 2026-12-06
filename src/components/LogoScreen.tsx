@@ -2,6 +2,7 @@
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { api } from "@/lib/client";
+import { uploadFile } from "@/lib/media";
 import type { Design } from "@/lib/design";
 import type { Upload } from "@/lib/logo-screen";
 import { Modal } from "./ui";
@@ -86,10 +87,8 @@ function LogoScreenDialog({ orgId, images, start, onClose }: {
   }, [logo, art, orgId, setError]);
 
   async function upload(f: File, then: (id: string) => void) {
-    const fd = new FormData(); fd.append("file", f); fd.append("orgId", orgId);
-    const res = await fetch("/api/assets", { method: "POST", body: fd });
-    const j = await res.json().catch(() => null);
-    if (!res.ok) { setError(j?.error ?? "Upload failed"); return; }
+    let j: { id: string; mime: string };
+    try { j = await uploadFile(f, orgId); } catch (e: any) { setError(e.message || "Upload failed"); return; }
     setList((l) => [{ id: j.id, filename: f.name, mime: j.mime }, ...l]);
     then(j.id);
   }

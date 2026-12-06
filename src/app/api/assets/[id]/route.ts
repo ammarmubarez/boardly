@@ -1,15 +1,21 @@
-import { q1 } from "@/lib/db";
-import { assetSize, readAsset } from "@/lib/storage";
+import { q, q1 } from "@/lib/db";
+import { route, json } from "@/lib/api";
+import { apiUser, assertOrgAccess, HttpError } from "@/lib/auth";
+import { PART, assetSize, partsIn, readAsset, savePart, streamAsset } from "@/lib/storage";
+
+const ID = /^[0-9a-f-]{36}$/;
 
 /**
  * Serves uploaded media. Public by design (ids are random UUIDs) so TVs can fetch them without
- * credentials. Supports HTTP Range, which Android TV's video player requires for MP4 seeking.
+ * credentials. Supports HTTP Range, which Android TV's video player requires for MP4 seeking. A range is answered
+ * with at most one piece (4 MB): players ask for "bytes=0-" and then carry on from where the answer ended, so the
+ * server never reads a whole video into memory. A request for the whole file is streamed a piece at a time.
  */
 export async function GET(req: Request, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  if (!/^[0-9a-f-]{36}$/.test(id)) return new Response("Not found", { status: 404 });
-  const asset = await q1<{ mime: string }>("select mime from assets where id = $1", [id]);
-  if (!asset) return new Response("Not found", { status: 404 });
+  if (!ID.test(id)) return new Response("Not found", { status: 404 });
+  const asset = await q1<{ mime: string; ready: boolean }>("select mime, ready from assets where id = $1", [id]);
+  if (!asset?.ready) return new Response("Not found", { status: 404 });
   const size = await assetSize(id);
   if (size == null) return new Response("Not found", { status: 404 });
 
@@ -28,7 +34,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
       start = Math.max(0, size - parseInt(range[2], 10));
       end = size - 1;
     }
-    end = Math.min(end, size - 1);
+    end = Math.min(end, size - 1, start + PART - 1);
     if (start > end || start >= size) {
       return new Response(null, { status: 416, headers: { "Content-Range": `bytes */${size}` } });
     }
@@ -36,11 +42,32 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
     if (!part) return new Response("Not found", { status: 404 });
     return new Response(new Uint8Array(part), {
       status: 206,
-      headers: { ...headers, "Content-Range": `bytes ${start}-${end}/${size}`, "Content-Length": String(part.length) },
+      headers: { ...headers, "Content-Range": `bytes ${start}-${start + part.length - 1}/${size}`, "Content-Length": String(part.length) },
     });
   }
 
-  const data = await readAsset(id);
-  if (!data) return new Response("Not found", { status: 404 });
-  return new Response(new Uint8Array(data), { headers: { ...headers, "Content-Length": String(data.length) } });
+  return new Response(streamAsset(id), { headers: { ...headers, "Content-Length": String(size) } });
 }
+
+/** One piece of an upload started with POST /api/assets (JSON): ?n=0, 1, … in any order; the last one makes it ready. */
+export const PUT = route(async (req, { params }: { params: Promise<{ id: string }> }) => {
+  const u = await apiUser();
+  const { id } = await params;
+  if (!ID.test(id)) throw new HttpError(404, "Not found");
+  const a = await q1<{ org_id: string; size: number; ready: boolean }>("select org_id, size, ready from assets where id = $1", [id]);
+  if (!a) throw new HttpError(404, "Not found");
+  await assertOrgAccess(u, a.org_id);
+  if (a.ready) throw new HttpError(409, "This file is already uploaded");
+  const parts = Math.max(1, Math.ceil(a.size / PART));
+  const n = Number(new URL(req.url).searchParams.get("n"));
+  if (!Number.isInteger(n) || n < 0 || n >= parts) throw new HttpError(400, "n is out of range");
+  const want = n === parts - 1 ? a.size - n * PART : PART;
+  if (Number(req.headers.get("content-length") || want) !== want) throw new HttpError(400, `Piece ${n} should be ${want} bytes`);
+  const data = Buffer.from(await req.arrayBuffer());
+  if (data.length !== want) throw new HttpError(400, `Piece ${n} should be ${want} bytes`);
+  await savePart(id, n, data);
+  const got = await partsIn(id);
+  const done = got.count === parts && got.bytes === a.size;
+  if (done) await q("update assets set ready = true where id = $1", [id]);
+  return json({ done, received: got.bytes });
+});

@@ -374,6 +374,18 @@ one that doesn't (ProRes, say) with a note to export it as MP4. A suggested look
 video or picture frames it: set in from the edges with rounded corners and a shadow, on the look's background and
 moving backdrop (`frame()` in `src/lib/looks.ts`).
 
+**Uploads.** Everything uploaded goes into the franchise's files, kept in the database: the editor's *Uploads* tab
+lists them all (newest first) to put on a slide, or *+ New slide* to give one a full-screen slide of its own. Files go
+up a piece (4 MB) at a time with a progress %, a failed piece is retried, and a file is shown in the editor straight
+from the computer as soon as it's up (`uploadFile()` in `src/lib/media.ts`; `POST /api/assets` with JSON starts one,
+`PUT /api/assets/{id}?n=…` sends each piece). They're kept in those pieces (`asset_parts`), and a TV asking for part
+of a video gets at most one piece per answer, so the server never holds a whole video in memory: a hosted Boardly
+has 512 MB in all, and reading a whole 20 MB .mov at once used to restart it. Files from before move into pieces the
+first time they're read. Up to 150 MB each. Pictures and videos can have a see-through background: *Transparent
+background* → remove a black or a white background (`blend`); PNG, WebP and WebM files that are already see-through
+stay so. Videos play on the editing canvas (looping), and picking a transition plays it there; *▶ Play from slide N*
+watches the menu as TVs show it.
+
 **Transitions.** Editor → *Between slides*: Crossfade (the default), Fade through black, Slide, Push up, Zoom, Soft
 focus, Wipe or Cut, at Quick / Smooth / Slow / Very slow speed (`Design.transition`), and each slide can come in its
 own way (`Slide.transition`). *Slow zoom on pictures* drifts still slides slowly closer (Ken Burns; `Design.motion`).
@@ -744,7 +756,7 @@ best on a logo with a transparent background.
   quiet overnight updates.
 - The privacy policy (`src/components/PrivacyText.tsx`) is a plain-language draft; have it reviewed before signing more franchises.
 - Rate limits (login, code entry) are in-memory; use a shared store if you run more than one instance.
-- Uploads are kept in the database (`asset_blobs`), which is fine for menus (Supabase's free plan holds 500 MB in all); move them to S3/R2 if franchises upload lots of video.
+- Uploads are kept in the database in 4 MB pieces (`asset_parts`), which is fine for menus (Supabase's free plan holds 500 MB in all); move them to S3/R2 if franchises upload lots of video.
 - No password reset / invite emails yet — owners get a temporary password you set.
 - The AI assistant was tested against stand-ins for the Claude, OpenAI and Gemini APIs (same wire formats); try it
   with each real key before charging for it.

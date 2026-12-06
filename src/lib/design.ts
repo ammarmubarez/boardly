@@ -65,8 +65,11 @@ export interface ImageEl extends Base {
   fit: "cover" | "contain";
   radius: number;
   shine?: Shine;
-  /** "screen" lets the slide show through the dark parts of a photo, so a picture shot on black sits on any board. */
-  blend?: "screen";
+  /**
+   * A see-through background: "screen" lets the slide show through the dark parts of a photo (a picture shot on
+   * black sits on any board), "multiply" through the light parts (a logo on white).
+   */
+  blend?: "screen" | "multiply";
   /** 0-1; below 1 the picture is see-through, e.g. a drawing set faintly behind the prices */
   opacity?: number;
   /** the brand's logo: a suggested look paints it in the look's title colour (`ink`) */
@@ -88,6 +91,8 @@ export interface VideoEl extends Base {
   radius?: number;
   /** a suggested look set it in from the edges (see looks.ts) */
   framed?: boolean;
+  /** a see-through background, as for pictures (ImageEl.blend) */
+  blend?: "screen" | "multiply";
 }
 export interface MenuItem {
   name: string;

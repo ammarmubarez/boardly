@@ -288,6 +288,33 @@ check("reject html upload", (await owner.req("POST", "/api/assets", badFd)).stat
   const noType = new FormData();
   noType.append("file", new Blob([png], { type: "" }), "clip.MOV");
   check("a .mov sent without a type is accepted too", (await owner.req("POST", "/api/assets", noType)).data?.mime === "video/mp4");
+  // a big video comes a piece (4 MB) at a time, so the server never holds it whole
+  {
+    const PART = 4 * 1024 * 1024, size = 2 * PART + 12345;
+    const bytes = new Uint8Array(size); for (let i = 0; i < size; i++) bytes[i] = (i * 7 + (i >> 12)) & 255;
+    const start = await owner.req("POST", "/api/assets", { orgId: org.id, filename: "Loop 3.mov", type: "video/quicktime", size });
+    check("a piece-by-piece upload starts", start.status === 201 && start.data.part === PART && start.data.mime === "video/mp4", JSON.stringify(start.data));
+    const id = start.data.id;
+    const put = (n, body) => fetch(`${BASE}/api/assets/${id}?n=${n}`, { method: "PUT", body, headers: { cookie: owner.cookie, "content-type": "application/octet-stream" } });
+    check("an unfinished upload isn't served", (await fetch(`${BASE}/api/assets/${id}`)).status === 404);
+    check("a piece of the wrong size is refused", (await put(0, bytes.subarray(0, 100))).status === 400);
+    check("a piece from someone outside the franchise is refused", (await fetch(`${BASE}/api/assets/${id}?n=0`, { method: "PUT", body: bytes.subarray(0, PART) })).status === 401);
+    const r2 = await (await put(2, bytes.subarray(2 * PART))).json();
+    const r0 = await (await put(0, bytes.subarray(0, PART))).json();
+    const r1 = await (await put(1, bytes.subarray(PART, 2 * PART))).json();
+    check("pieces can come in any order; the last one finishes it", !r2.done && !r0.done && r1.done === true, JSON.stringify([r2, r0, r1]));
+    const whole = new Uint8Array(await (await fetch(`${BASE}/api/assets/${id}`)).arrayBuffer());
+    check("the whole file comes back as sent", whole.length === size && whole.every((b, i) => b === bytes[i]));
+    const across = await fetch(`${BASE}/api/assets/${id}`, { headers: { range: `bytes=${PART - 10}-${PART + 9}` } });
+    const ab = new Uint8Array(await across.arrayBuffer());
+    check("a range across two pieces is right", across.status === 206 && ab.length === 20 && ab.every((b, i) => b === bytes[PART - 10 + i]));
+    const open = await fetch(`${BASE}/api/assets/${id}`, { headers: { range: "bytes=100-" } });
+    check("an open range gets at most one piece", open.status === 206 && open.headers.get("content-range") === `bytes 100-${PART + 99}/${size}` && (await open.arrayBuffer()).byteLength === PART);
+    check("a finished upload can't be changed", (await put(0, bytes.subarray(0, PART))).status === 409);
+    const lib = await owner.req("GET", `/api/assets?orgId=${org.id}`);
+    check("the franchise's files list it", lib.status === 200 && lib.data[0]?.id === id && lib.data[0].filename === "Loop 3.mov");
+    check("a file over 150 MB is refused before it's sent", (await owner.req("POST", "/api/assets", { orgId: org.id, filename: "huge.mov", type: "video/quicktime", size: 151 * 1024 * 1024 })).status === 400);
+  }
   const vm = (await owner.req("POST", "/api/menus", { orgId: org.id, name: "Videos", template: "blank" })).data;
   const vdesign = { transition: { style: "fade-black", seconds: 1.5 }, motion: "slow-zoom", slides: [
     { id: "v1", duration: 1200, background: "#000", transition: { style: "push-up" }, elements: [{ id: "e1", type: "video", x: 0, y: 0, w: 1920, h: 1080, assetId: mov.data.id, fit: "contain", once: true, seconds: 1199.5 }] }] };

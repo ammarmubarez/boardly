@@ -53,7 +53,7 @@ export interface Upload { id: string; filename: string; mime: string }
 
 /** The franchise's pictures, newest first. */
 export const franchiseImages = (orgId: string) =>
-  q<Upload>("select id, filename, mime from assets where org_id = $1 and mime like 'image/%' order by created_at desc", [orgId]);
+  q<Upload>("select id, filename, mime from assets where org_id = $1 and ready and mime like 'image/%' order by created_at desc", [orgId]);
 
 /** The pictures a logo screen would likely use: the newest named like a logo, and the newest cup or emblem drawing. */
 export function guessPictures(images: Upload[]): { logo: string | null; art: string | null } {

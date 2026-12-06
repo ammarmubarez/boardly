@@ -60,7 +60,7 @@ export const POST = route(async (req) => {
       return { role: h.role, text: (h.text || "(a picture)").slice(0, 4000), ...(pic ? { image: pic } : {}) };
     });
   const uploads = await q<{ id: string; filename: string; mime: string }>(
-    "select id, filename, mime from assets where org_id = $1 order by created_at desc limit 200", [menu.org_id]);
+    "select id, filename, mime from assets where org_id = $1 and ready order by created_at desc limit 200", [menu.org_id]);
   if (image) uploads.unshift({ id: ATTACHED, filename: "(the picture attached to this message)", mime: image.mediaType });
 
   const enc = new TextEncoder();

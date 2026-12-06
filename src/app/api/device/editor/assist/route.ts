@@ -36,7 +36,7 @@ export const POST = route(async (req) => {
     .map((h: any) => ({ role: h.role, text: h.text.slice(0, 2000) }));
   const m = await shownMenu(s);
   const uploads = await q<{ id: string; filename: string; mime: string }>(
-    "select id, filename, mime from assets where org_id = $1 order by created_at desc limit 200", [s.org_id]);
+    "select id, filename, mime from assets where org_id = $1 and ready order by created_at desc limit 200", [s.org_id]);
 
   const enc = new TextEncoder();
   let open = true;

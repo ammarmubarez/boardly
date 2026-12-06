@@ -186,6 +186,19 @@ create table if not exists asset_blobs (
   data      bytea not null
 );
 
+-- New uploads are kept in pieces of 4 MB (src/lib/storage.ts PART): sent a piece at a time, so a big video never has
+-- to fit in the server's memory, and a TV asking for part of a video reads only the pieces it needs. Stored
+-- uncompressed ("external"), so reading part of a piece doesn't unpack the whole of it. An upload still under way
+-- has ready = false and isn't served or listed.
+create table if not exists asset_parts (
+  asset_id  uuid not null references assets(id) on delete cascade,
+  n         integer not null,
+  data      bytea not null,
+  primary key (asset_id, n)
+);
+alter table asset_parts alter column data set storage external;
+alter table assets add column if not exists ready boolean not null default true;
+
 -- Boardly Helper: a small program on a computer at a store that sets up TVs on that Wi-Fi for the online Boardly
 -- (it runs adb there, which a website can't). Linked to a franchise with a short code shown in the dashboard; it then
 -- keeps only the hash of its own token here. It asks for work every few seconds (helper_jobs).
@@ -435,7 +448,7 @@ do $$
 declare t text;
 begin
   foreach t in array array['organizations','locations','menus','screens','users','sessions','assets','price_overrides',
-                           'ai_settings','store_ai_settings','ai_usage','pairing_requests','asset_blobs',
+                           'ai_settings','store_ai_settings','ai_usage','pairing_requests','asset_blobs','asset_parts',
                            'helpers','helper_jobs','activity','screen_outages','ai_prices','ai_keys','screen_snapshots','offline_alerts','email_log',
                            'pos_connections','pos_links','pos_syncs','tv_events'] loop
     execute format('alter table %I enable row level security', t);

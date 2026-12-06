@@ -4,6 +4,7 @@ import { htmlBoardDoc } from "@/lib/prices";
 import { Sparkles } from "./Sparkles";
 import { Seasonal } from "./Seasonal";
 import { serverNow } from "@/lib/clock";
+import { localUrl } from "@/lib/media";
 import { CANVAS_H, CANVAS_W, noteLines, shineTiming, tableMetrics, type El, type HtmlEl, type MenuEl, type Shine, type Slide, type TableEl } from "@/lib/design";
 
 const useIsoLayoutEffect = typeof window !== "undefined" ? useLayoutEffect : useEffect;
@@ -148,7 +149,8 @@ export function tableTitleStyle(el: Pick<TableEl, "titleSize" | "titleColor" | "
   };
 }
 
-export const assetUrl = (id: string) => `/api/assets/${id}`;
+/** A file's address; one this page just uploaded is shown straight from the computer (instant). */
+export const assetUrl = (id: string) => localUrl(id) ?? `/api/assets/${id}`;
 
 /**
  * Colours and timing for a shine. The band starts just outside the left edge and leaves past the right edge in
@@ -237,6 +239,13 @@ function HtmlBlock({ el }: { el: HtmlEl }) {
  */
 export const SlideClock = createContext<{ began: number; now: () => number } | null>(null);
 
+/**
+ * A see-through background. "screen" drops the black (the extra contrast pushes an almost-black backdrop to true
+ * black first, so no faint box is left); "multiply" drops the white the same way.
+ */
+const blendStyle = (b: "screen" | "multiply" | undefined): CSSProperties | null =>
+  b === "screen" ? { mixBlendMode: "screen", filter: "contrast(1.3)" } : b === "multiply" ? { mixBlendMode: "multiply", filter: "contrast(1.15) brightness(1.05)" } : null;
+
 function Video({ el }: { el: Extract<El, { type: "video" }> }) {
   const clock = useContext(SlideClock);
   const ref = useRef<HTMLVideoElement>(null);
@@ -252,9 +261,10 @@ function Video({ el }: { el: Extract<El, { type: "video" }> }) {
     return () => v.removeEventListener("loadedmetadata", seek);
   }, [clock, el.once]);
   // "once": the video plays to its end and holds its last frame until the slide changes
-  return <video ref={ref} src={assetUrl(el.assetId)} autoPlay muted loop={!el.once} playsInline preload="auto"
+  // without a clock (the editor) it loops, so it keeps playing while you work
+  return <video ref={ref} src={assetUrl(el.assetId)} autoPlay muted loop={!el.once || !clock} playsInline preload="auto"
     style={{ width: "100%", height: "100%", objectFit: el.fit, display: "block", borderRadius: el.radius ?? 0,
-      ...(el.framed ? { boxShadow: "0 24px 70px rgba(0,0,0,.45)", background: "#000" } : null) }} />;
+      ...(el.framed && !el.blend ? { boxShadow: "0 24px 70px rgba(0,0,0,.45)", background: "#000" } : null), ...blendStyle(el.blend) }} />;
 }
 
 export function ElementContent({ el, playVideo = true }: { el: El; playVideo?: boolean }) {
@@ -285,7 +295,7 @@ export function ElementContent({ el, playVideo = true }: { el: El; playVideo?: b
           style={{ width: "100%", height: "100%", objectFit: el.fit, borderRadius: el.radius, display: "block",
             ...(el.opacity !== undefined && el.opacity < 1 ? { opacity: el.opacity } : null),
             // "screen" drops the black; the extra contrast pushes an almost-black backdrop to true black first, so no faint box is left
-            ...(el.blend === "screen" ? { mixBlendMode: "screen", filter: "contrast(1.3)" } : null) }} />
+            ...blendStyle(el.blend) }} />
       );
       if (!el.shine) return img;
       // the band is masked by the image itself, so only the artwork's own pixels light up
@@ -298,7 +308,7 @@ export function ElementContent({ el, playVideo = true }: { el: El; playVideo?: b
     }
     case "video":
       return playVideo ? <Video el={el} /> : (
-        <video src={assetUrl(el.assetId) + "#t=0.1"} muted playsInline preload="metadata" style={{ width: "100%", height: "100%", objectFit: el.fit, display: "block", borderRadius: el.radius ?? 0 }} />
+        <video src={assetUrl(el.assetId) + "#t=0.1"} muted playsInline preload="metadata" style={{ width: "100%", height: "100%", objectFit: el.fit, display: "block", borderRadius: el.radius ?? 0, ...blendStyle(el.blend) }} />
       );
     case "menu":
       return <MenuBlock el={el} />;

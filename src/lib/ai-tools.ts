@@ -46,7 +46,7 @@ export function normalizeElement(raw: Record<string, any>, assetIds: Set<string>
       if (!assetIds.has(raw.assetId)) throw new ToolError(`assetId must be one of the uploaded files listed in <uploads> (got ${JSON.stringify(raw.assetId)})`);
       const fit = raw.fit === "cover" ? "cover" : "contain";
       return type === "image"
-        ? { ...box, type, assetId: raw.assetId, fit, radius: num(raw.radius, 0, 0, 2000), ...(raw.blend === "screen" ? { blend: "screen" as const } : {}),
+        ? { ...box, type, assetId: raw.assetId, fit, radius: num(raw.radius, 0, 0, 2000), ...(raw.blend === "screen" || raw.blend === "multiply" ? { blend: raw.blend as "screen" | "multiply" } : {}),
             ...(typeof raw.opacity === "number" && raw.opacity < 1 ? { opacity: num(raw.opacity, 1, 0.02, 1) } : {}),
             ...(isObj(raw.shine) ? { shine: shineFrom(raw.shine) } : {}) }
         : { ...box, type, assetId: raw.assetId, fit };

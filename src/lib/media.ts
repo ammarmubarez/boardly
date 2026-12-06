@@ -37,3 +37,56 @@ export function videoInfo(src: File | string): Promise<{ seconds: number; w: num
 
 export const cantPlay = (name: string) =>
   `“${name}” can't be played here, so TVs likely can't play it either. Export it as MP4 (H.264): on a Mac, File → Export → 1080p; on an iPhone, Settings → Camera → Formats → Most Compatible.`;
+
+/** Files are sent and kept in pieces of this many bytes (src/lib/storage.ts). Never change it: stored files rely on it. */
+export const PART = 4 * 1024 * 1024;
+export const MAX_UPLOAD = 150 * 1024 * 1024;
+
+// Files this page just uploaded, shown straight from the computer (instant) instead of fetched back from Boardly.
+const local = new Map<string, string>();
+export const localUrl = (id: string) => local.get(id);
+
+function put(url: string, body: Blob, onBytes: (n: number) => void): Promise<{ ok: boolean; status: number; error?: string }> {
+  return new Promise((resolve) => {
+    const x = new XMLHttpRequest();
+    x.open("PUT", url);
+    x.setRequestHeader("content-type", "application/octet-stream");
+    x.upload.onprogress = (e) => onBytes(e.loaded);
+    x.onload = () => {
+      let error: string | undefined;
+      try { error = JSON.parse(x.responseText).error; } catch {}
+      resolve({ ok: x.status >= 200 && x.status < 300, status: x.status, error });
+    };
+    x.onerror = x.ontimeout = () => resolve({ ok: false, status: 0, error: "the connection dropped" });
+    x.timeout = 120_000;
+    x.send(body);
+  });
+}
+
+/**
+ * Upload a picture or video to a franchise's files, a piece at a time (so a big video doesn't need to fit in the
+ * server's memory), retrying a piece that fails. `onProgress` gets 0-100. Throws an Error with a message to show.
+ */
+export async function uploadFile(file: File, orgId: string, onProgress?: (pct: number) => void): Promise<{ id: string; url: string; mime: string }> {
+  if (file.size > MAX_UPLOAD) throw new Error(`“${file.name}” is ${Math.round(file.size / 1048576)} MB. Files can be up to ${MAX_UPLOAD / 1048576} MB: export a shorter or smaller (1080p) version.`);
+  const res = await fetch("/api/assets", {
+    method: "POST", headers: { "content-type": "application/json" },
+    body: JSON.stringify({ orgId, filename: file.name, type: file.type, size: file.size }),
+  });
+  const s = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(s.error || `Couldn't upload “${file.name}”`);
+  const parts = Math.max(1, Math.ceil(file.size / PART));
+  for (let n = 0; n < parts; n++) {
+    const body = file.slice(n * PART, (n + 1) * PART);
+    let r: Awaited<ReturnType<typeof put>> = { ok: false, status: 0 };
+    for (let tries = 0; tries < 4; tries++) {
+      r = await put(`/api/assets/${s.id}?n=${n}`, body, (b) => onProgress?.(Math.min(99, Math.round(((n * PART + b) / Math.max(file.size, 1)) * 100))));
+      if (r.ok || (r.status >= 400 && r.status < 500)) break;
+      await new Promise((ok) => setTimeout(ok, 1500 * (tries + 1)));
+    }
+    if (!r.ok) throw new Error(`Couldn't upload “${file.name}”: ${r.error || "Boardly didn't answer"}. Try again.`);
+  }
+  onProgress?.(100);
+  try { local.set(s.id, URL.createObjectURL(file)); } catch {}
+  return { id: s.id, url: `/api/assets/${s.id}`, mime: s.mime };
+}
