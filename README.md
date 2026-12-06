@@ -386,6 +386,19 @@ background* → remove a black or a white background (`blend`); PNG, WebP and We
 stay so. Videos play on the editing canvas (looping), and picking a transition plays it there; *▶ Play from slide N*
 watches the menu as TVs show it.
 
+**Files.** A franchise's *Files* tab lists every picture and video it uploaded (from the editor, a new slideshow
+menu, or this tab: *Upload files*, or drop them on the page), with the store it belongs to, the menus that show it,
+its size and when it came. Search, filter (Pictures, Videos, Not on a menu), click one to preview it, and per file or
+for the ticked ones: *New menu from these* (a full-screen slide each, then pick a look), *Add to a menu…* (slides at
+the end), *Download* or *Delete*. Deleting takes the file off every menu that shows it (a slide that was only that
+file goes), so no TV is left with a blank space; only owners and Boardly's team delete (`src/lib/files.ts`,
+`DELETE /api/assets/{id}`). A file uploaded from a store's own menu is that store's (`assets.location_id`).
+
+**Storage (home page, Boardly's team).** How full the database is (`pg_database_size`, against the plan's 500 MB;
+`BOARDLY_DB_LIMIT_MB` changes it), what fills it (pictures and videos, TV screenshots, history, the rest), and each
+franchise's files with its stores' share: a file counts toward the store it was uploaded for, or the only store whose
+menus show it, else it's shared by the franchise (`storageReport()`).
+
 **Transitions.** Editor → *Between slides*: Crossfade (the default), Fade through black, Slide, Push up, Zoom, Soft
 focus, Wipe or Cut, at Quick / Smooth / Slow / Very slow speed (`Design.transition`), and each slide can come in its
 own way (`Slide.transition`). *Slow zoom on pictures* drifts still slides slowly closer (Ken Burns; `Design.motion`).

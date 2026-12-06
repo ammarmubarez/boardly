@@ -1,0 +1,255 @@
+"use client";
+import Link from "next/link";
+import { useMemo, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
+import { api } from "@/lib/client";
+import { FORMATS, canvasOf, mediaSlide, type Design, type Slide } from "@/lib/design";
+import { MEDIA_ACCEPT, MEDIA_NAMES, MAX_UPLOAD, cantPlay, fileSize, mediaKind, uploadFile, videoInfo } from "@/lib/media";
+import type { FileRow } from "@/lib/files";
+import { Field, Kebab, Modal } from "./ui";
+import { Footer, useAction } from "./forms";
+
+type Store = { id: string; name: string };
+type MenuOpt = { id: string; name: string; location_name: string | null };
+
+const isVideo = (f: { mime: string }) => f.mime.startsWith("video/");
+const src = (id: string) => `/api/assets/${id}`;
+
+function Thumb({ f, big = false }: { f: FileRow; big?: boolean }) {
+  if (isVideo(f)) return big
+    ? <video src={src(f.id)} controls autoPlay muted playsInline loop />
+    : <video src={src(f.id) + "#t=0.5"} muted playsInline preload="metadata" />;
+  // eslint-disable-next-line @next/next/no-img-element
+  return <img src={src(f.id)} alt="" loading="lazy" />;
+}
+
+/** One full-screen slide per file, in this order; a video's slide lasts as long as the video. */
+async function slidesFor(files: FileRow[], design: Pick<Design, "screen">): Promise<Slide[]> {
+  const c = canvasOf(design);
+  const out: Slide[] = [];
+  for (const f of files) {
+    const video = isVideo(f) ? await videoInfo(src(f.id)) : null;
+    if (isVideo(f) && !video) throw new Error(cantPlay(f.filename));
+    out.push(mediaSlide(f.id, video, c));
+  }
+  return out;
+}
+
+/**
+ * A franchise's Files tab: every picture and video it uploaded, where it's used and how much room it takes. Upload
+ * more, preview, delete (it comes off its menus too), or use them: a new menu made of them, or added to a menu.
+ */
+export function FilesManager({ orgId, files, stores, menus, canDelete }: {
+  orgId: string; files: FileRow[]; stores: Store[]; menus: MenuOpt[]; canDelete: boolean;
+}) {
+  const router = useRouter();
+  const [find, setFind] = useState("");
+  const [only, setOnly] = useState<"all" | "pictures" | "videos" | "unused">("all");
+  const [picked, setPicked] = useState<Set<string>>(new Set());
+  const [dialog, setDialog] = useState<null | { kind: "preview" | "delete" | "new" | "add"; files: FileRow[] }>(null);
+  const [upload, setUpload] = useState("");
+  const [err, setErr] = useState("");
+  const [dropping, setDropping] = useState(false);
+  const input = useRef<HTMLInputElement>(null);
+  const storeName = (id: string | null) => (id ? stores.find((s) => s.id === id)?.name ?? "A store" : "Whole franchise");
+
+  const shown = useMemo(() => files.filter((f) =>
+    (only === "all" || (only === "pictures" && !isVideo(f)) || (only === "videos" && isVideo(f)) || (only === "unused" && f.usedOn.length === 0))
+    && (!find.trim() || f.filename.toLowerCase().includes(find.trim().toLowerCase()))), [files, only, find]);
+  const selected = files.filter((f) => picked.has(f.id));
+  const allOn = shown.length > 0 && shown.every((f) => picked.has(f.id));
+  const toggle = (id: string) => setPicked((p) => { const n = new Set(p); if (n.has(id)) n.delete(id); else n.add(id); return n; });
+  const videos = files.filter(isVideo).length, unused = files.filter((f) => f.usedOn.length === 0).length;
+
+  async function send(list: FileList | File[]) {
+    const all = Array.from(list);
+    const ok = all.filter((f) => mediaKind(f));
+    setErr(all.length > ok.length ? `Skipped ${all.length - ok.length} file${all.length - ok.length > 1 ? "s" : ""}: use ${MEDIA_NAMES}` : "");
+    for (const [i, f] of ok.entries()) {
+      const at = `Uploading ${ok.length > 1 ? `${i + 1} of ${ok.length}: ` : ""}${f.name}`;
+      setUpload(at);
+      try {
+        if (mediaKind(f) === "video" && !(await videoInfo(f))) throw new Error(cantPlay(f.name));
+        await uploadFile(f, orgId, (pct) => setUpload(`${at} · ${pct}%`));
+      } catch (e: any) { setErr(e.message); }
+    }
+    setUpload("");
+    router.refresh();
+  }
+
+  return (
+    <div className={`files${dropping ? " drop" : ""}`}
+      onDragOver={(e) => { if (e.dataTransfer.types.includes("Files")) { e.preventDefault(); setDropping(true); } }}
+      onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node)) setDropping(false); }}
+      onDrop={(e) => { e.preventDefault(); setDropping(false); if (e.dataTransfer.files.length) send(e.dataTransfer.files); }}>
+      <div className="toolbar">
+        <label className="search">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden><circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" /></svg>
+          <input type="search" value={find} onChange={(e) => setFind(e.target.value)} placeholder="Search files" aria-label="Search files" />
+        </label>
+        <div className="seg" role="group" aria-label="Show">
+          <button type="button" className={only === "all" ? "on" : ""} onClick={() => setOnly("all")}>All {files.length}</button>
+          <button type="button" className={only === "pictures" ? "on" : ""} onClick={() => setOnly("pictures")}>Pictures {files.length - videos}</button>
+          <button type="button" className={only === "videos" ? "on" : ""} onClick={() => setOnly("videos")}>Videos {videos}</button>
+          <button type="button" className={only === "unused" ? "on" : ""} onClick={() => setOnly("unused")}>Not on a menu {unused}</button>
+        </div>
+        <span className="sp" />
+        <button type="button" className="primary" disabled={!!upload} onClick={() => input.current?.click()}>{upload ? "Uploading…" : "Upload files"}</button>
+        <input ref={input} type="file" multiple hidden accept={MEDIA_ACCEPT} onChange={(e) => { if (e.target.files?.length) send(e.target.files); e.target.value = ""; }} />
+      </div>
+      {upload && <div className="ok-note" role="status">{upload}</div>}
+      {err && <div className="err">{err}</div>}
+
+      {files.length === 0 ? (
+        <div className="files-empty">
+          <b>No files yet</b>
+          <p className="muted">Drop pictures and videos here, or press Upload files. {MEDIA_NAMES}, up to {MAX_UPLOAD / 1048576} MB each.</p>
+        </div>
+      ) : shown.length === 0 ? <p className="muted small">No file matches that.</p> : (
+        <div className="tbl-wrap">
+          <table className="tbl files-tbl">
+            <thead>
+              <tr>
+                <th className="chk"><input type="checkbox" aria-label="Select all shown" checked={allOn}
+                  onChange={() => setPicked((p) => { const n = new Set(p); for (const f of shown) { if (allOn) n.delete(f.id); else n.add(f.id); } return n; })} /></th>
+                <th>File</th><th>Store</th><th>On menus</th><th className="num">Size</th><th>Uploaded</th><th aria-label="Actions" />
+              </tr>
+            </thead>
+            <tbody>
+              {shown.map((f) => (
+                <tr key={f.id} className={picked.has(f.id) ? "on" : undefined}>
+                  <td className="chk"><input type="checkbox" aria-label={`Select ${f.filename}`} checked={picked.has(f.id)} onChange={() => toggle(f.id)} /></td>
+                  <td>
+                    <button type="button" className="file-cell" onClick={() => setDialog({ kind: "preview", files: [f] })} title="Preview">
+                      <span className="file-thumb"><Thumb f={f} />{isVideo(f) && <i className="lib-play" aria-hidden>▶</i>}</span>
+                      <span className="file-name"><b>{f.filename}</b><small>{isVideo(f) ? "Video" : "Picture"}</small></span>
+                    </button>
+                  </td>
+                  <td className="muted">{storeName(f.store)}</td>
+                  <td>{f.usedOn.length === 0 ? <span className="muted">Not on a menu</span> : (
+                    <span className="file-menus">{f.usedOn.slice(0, 3).map((m) => <Link key={m.id} className="link" href={`/editor/${m.id}`}>{m.name}</Link>)}
+                      {f.usedOn.length > 3 && <span className="muted"> +{f.usedOn.length - 3} more</span>}</span>
+                  )}</td>
+                  <td className="num">{fileSize(Number(f.size))}</td>
+                  <td className="muted">{new Date(f.created_at).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}</td>
+                  <td className="act">
+                    <Kebab label={`Actions for ${f.filename}`} items={[
+                      { label: "Preview", onClick: () => setDialog({ kind: "preview", files: [f] }) },
+                      { label: "New menu from it", onClick: () => setDialog({ kind: "new", files: [f] }) },
+                      { label: "Add to a menu…", onClick: () => setDialog({ kind: "add", files: [f] }), disabled: menus.length === 0 },
+                      { label: "Download", onClick: () => { const a = document.createElement("a"); a.href = src(f.id); a.download = f.filename; a.click(); } },
+                      ...(canDelete ? [{ label: "Delete", danger: true, onClick: () => setDialog({ kind: "delete", files: [f] }) }] : []),
+                    ]} />
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+
+      {selected.length > 0 && (
+        <div className="bulkbar" role="region" aria-label="Selected files">
+          <b>{selected.length} selected</b>
+          <button type="button" className="linkbtn" onClick={() => setPicked(new Set())}>Deselect all</button>
+          <span className="sp" />
+          <button type="button" className="secondary" onClick={() => setDialog({ kind: "add", files: selected })} disabled={menus.length === 0}>Add to a menu…</button>
+          <button type="button" className="secondary" onClick={() => setDialog({ kind: "new", files: selected })}>New menu from these</button>
+          {canDelete && <button type="button" className="danger" onClick={() => setDialog({ kind: "delete", files: selected })}>Delete</button>}
+        </div>
+      )}
+
+      {dialog?.kind === "preview" && <PreviewDialog f={dialog.files[0]} storeName={storeName} onClose={() => setDialog(null)} />}
+      {dialog?.kind === "delete" && <DeleteDialog files={dialog.files} onClose={() => setDialog(null)} onDone={() => setPicked(new Set())} />}
+      {dialog?.kind === "new" && <NewMenuDialog orgId={orgId} files={dialog.files} stores={stores} onClose={() => setDialog(null)} />}
+      {dialog?.kind === "add" && <AddToMenuDialog files={dialog.files} menus={menus} onClose={() => setDialog(null)} />}
+    </div>
+  );
+}
+
+function PreviewDialog({ f, storeName, onClose }: { f: FileRow; storeName: (id: string | null) => string; onClose: () => void }) {
+  return (
+    <Modal open onClose={onClose} title={f.filename} width={760}>
+      <div className="file-preview"><Thumb f={f} big /></div>
+      <p className="muted small">{isVideo(f) ? "Video" : "Picture"} · {fileSize(Number(f.size))} · {storeName(f.store)} · uploaded {new Date(f.created_at).toLocaleString("en-US", { dateStyle: "medium", timeStyle: "short" })}</p>
+      <p className="small">{f.usedOn.length === 0 ? "Not on any menu." : <>On {f.usedOn.map((m, i) => <span key={m.id}>{i > 0 && ", "}<Link className="link" href={`/editor/${m.id}`}>{m.name}</Link></span>)}.</>}</p>
+    </Modal>
+  );
+}
+
+function DeleteDialog({ files, onClose, onDone }: { files: FileRow[]; onClose: () => void; onDone: () => void }) {
+  const { busy, error, run } = useAction();
+  const menus = [...new Map(files.flatMap((f) => f.usedOn).map((m) => [m.id, m.name])).values()];
+  const one = files.length === 1;
+  return (
+    <Modal open onClose={onClose} title={one ? `Delete “${files[0].filename}”?` : `Delete ${files.length} files?`}>
+      <form onSubmit={(e) => { e.preventDefault(); run(async () => { for (const f of files) await api("DELETE", `/api/assets/${f.id}`); onDone(); }, onClose); }}>
+        <p className="dialog-lead">
+          {menus.length === 0
+            ? `${one ? "It isn't" : "They aren't"} on any menu. This can't be undone.`
+            : <>{one ? "It's" : "They're"} on {menus.map((n, i) => <span key={n}>{i > 0 && (i === menus.length - 1 ? " and " : ", ")}<b>{n}</b></span>)}: deleting takes {one ? "it" : "them"} off,
+              and a slide that was only {one ? "this file" : "one of them"} goes. TVs showing {menus.length === 1 ? "that menu" : "those menus"} change within a minute. This can&apos;t be undone.</>}
+        </p>
+        {!one && <ul className="list small">{files.slice(0, 8).map((f) => <li key={f.id}>{f.filename} <span className="muted">· {fileSize(Number(f.size))}</span></li>)}{files.length > 8 && <li className="muted">and {files.length - 8} more</li>}</ul>}
+        {error && <div className="err">{error}</div>}
+        <div className="dialog-foot inner"><Footer busy={busy} onCancel={onClose} submit={one ? "Delete file" : `Delete ${files.length} files`} busyText="Deleting…" /></div>
+      </form>
+    </Modal>
+  );
+}
+
+function NewMenuDialog({ orgId, files, stores, onClose }: { orgId: string; files: FileRow[]; stores: Store[]; onClose: () => void }) {
+  const { busy, error, run, router } = useAction();
+  const [name, setName] = useState(files.length === 1 ? files[0].filename.replace(/\.[^.]+$/, "") : "Slideshow");
+  const [format, setFormat] = useState("landscape");
+  const [store, setStore] = useState("");
+  return (
+    <Modal open onClose={onClose} title={files.length === 1 ? "New menu from this file" : `New menu from ${files.length} files`}>
+      <form onSubmit={(e) => { e.preventDefault(); run(async () => {
+        const screen = FORMATS.find((f) => f.key === format)?.screen ?? {};
+        const slides = await slidesFor(files, { screen });
+        const m = await api<{ id: string; version?: number }>("POST", "/api/menus", { name, template: "blank", format, orgId, locationId: store || undefined });
+        await api("PUT", `/api/menus/${m.id}`, { version: m.version ?? 1, design: { slides, screen, transition: { style: "fade", seconds: 0.8 } } });
+        router.push(`/editor/${m.id}?tab=looks`);
+      }); }}>
+        <p className="dialog-lead">Each file becomes a full-screen slide, in the order shown; a video&apos;s slide lasts as long as the video. Then pick a look.</p>
+        <Field label="Menu name"><input value={name} onChange={(e) => setName(e.target.value)} required autoFocus /></Field>
+        <Field label="Made for">
+          <select value={format} onChange={(e) => setFormat(e.target.value)}>{FORMATS.map((f) => <option key={f.key} value={f.key}>{f.label} — {f.hint}</option>)}</select>
+        </Field>
+        <Field label="For">
+          <select value={store} onChange={(e) => setStore(e.target.value)}>
+            <option value="">Every store (franchise-wide)</option>
+            {stores.map((s) => <option key={s.id} value={s.id}>{s.name} only</option>)}
+          </select>
+        </Field>
+        {error && <div className="err">{error}</div>}
+        <div className="dialog-foot inner"><Footer busy={busy} onCancel={onClose} submit="Create and open editor" busyText="Creating…" /></div>
+      </form>
+    </Modal>
+  );
+}
+
+function AddToMenuDialog({ files, menus, onClose }: { files: FileRow[]; menus: MenuOpt[]; onClose: () => void }) {
+  const { busy, error, run, router } = useAction();
+  const [menu, setMenu] = useState(menus[0]?.id ?? "");
+  return (
+    <Modal open onClose={onClose} title={files.length === 1 ? `Add “${files[0].filename}” to a menu` : `Add ${files.length} files to a menu`}>
+      <form onSubmit={(e) => { e.preventDefault(); run(async () => {
+        const m = await api<{ id: string; version: number; design: Design }>("GET", `/api/menus/${menu}`);
+        const slides = await slidesFor(files, m.design);
+        await api("PUT", `/api/menus/${m.id}`, { version: m.version, design: { ...m.design, slides: [...m.design.slides, ...slides].slice(0, 50) } });
+        router.push(`/editor/${m.id}`);
+      }); }}>
+        <p className="dialog-lead">{files.length === 1 ? "It's added as a full-screen slide" : "Each is added as a full-screen slide"} at the end of the menu, which then opens in the editor.</p>
+        <Field label="Menu">
+          <select value={menu} onChange={(e) => setMenu(e.target.value)} required>
+            {menus.map((m) => <option key={m.id} value={m.id}>{m.name}{m.location_name ? ` (${m.location_name} only)` : ""}</option>)}
+          </select>
+        </Field>
+        {error && <div className="err">{error}</div>}
+        <div className="dialog-foot inner"><Footer busy={busy} onCancel={onClose} submit="Add and open editor" busyText="Adding…" /></div>
+      </form>
+    </Modal>
+  );
+}

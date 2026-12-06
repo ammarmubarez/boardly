@@ -198,6 +198,8 @@ create table if not exists asset_parts (
 );
 alter table asset_parts alter column data set storage external;
 alter table assets add column if not exists ready boolean not null default true;
+-- the store a file was uploaded for (from one of its menus); null: for the whole franchise (src/lib/files.ts)
+alter table assets add column if not exists location_id uuid references locations(id) on delete set null;
 
 -- Boardly Helper: a small program on a computer at a store that sets up TVs on that Wi-Fi for the online Boardly
 -- (it runs adb there, which a website can't). Linked to a franchise with a short code shown in the dashboard; it then

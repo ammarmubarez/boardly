@@ -1407,3 +1407,46 @@ label.check { display: flex; align-items: center; gap: 8px; font-size: 13.5px; m
   background: rgba(0,0,0,.65); color: #fff; }
 .lib-name { font-size: 12px; color: var(--ink-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .lib-item .linkbtn { font-size: 12px; align-self: flex-start; }
+.drawer h3.lib-head { display: flex; justify-content: space-between; align-items: baseline; }
+.drawer h3.lib-head .link { text-transform: none; letter-spacing: 0; font-size: 12px; font-weight: 500; }
+
+/* franchise Files tab */
+.files { position: relative; padding-bottom: 72px; }
+.files.drop::after { content: "Drop to upload"; position: absolute; inset: -8px; border: 2px dashed var(--accent); border-radius: 14px;
+  background: color-mix(in srgb, var(--surface) 80%, transparent); display: grid; place-items: center; font-weight: 600; z-index: 5; }
+.files .toolbar { flex-wrap: wrap; }
+.files .toolbar .sp { flex: 1; }
+.files-tbl td { vertical-align: middle; }
+.files-tbl th.chk, .files-tbl td.chk { width: 36px; padding-right: 0; }
+.files-tbl tr.on td { background: var(--soft); }
+.files-tbl td.act { width: 44px; text-align: right; }
+.file-cell { display: flex; align-items: center; gap: 12px; background: none; border: 0; padding: 0; height: auto; line-height: 1.3; text-align: left; color: inherit; font-weight: 400; cursor: zoom-in; min-width: 0; }
+.file-thumb { position: relative; flex: 0 0 auto; width: 64px; height: 40px; border-radius: 6px; overflow: hidden; border: 1px solid var(--line);
+  background: repeating-conic-gradient(var(--soft-2) 0 25%, var(--soft) 0 50%) 0 0 / 10px 10px; }
+.file-thumb img, .file-thumb video { width: 100%; height: 100%; object-fit: contain; display: block; }
+.file-thumb .lib-play { left: 3px; bottom: 3px; width: 16px; height: 16px; font-size: 7px; }
+.file-name { display: flex; flex-direction: column; min-width: 0; }
+.file-name b { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 320px; }
+.file-name small { color: var(--muted); font-size: 12px; }
+.file-menus { display: inline-flex; flex-wrap: wrap; gap: 4px 10px; }
+.files-empty { border: 2px dashed var(--line-2); border-radius: 14px; padding: 48px 24px; text-align: center; }
+.files-empty b { font-size: 16px; }
+.file-preview { background: repeating-conic-gradient(var(--soft-2) 0 25%, var(--soft) 0 50%) 0 0 / 16px 16px; border-radius: 10px; overflow: hidden; margin-bottom: 12px; }
+.file-preview img, .file-preview video { width: 100%; max-height: 60vh; object-fit: contain; display: block; }
+.bulkbar { position: sticky; bottom: 12px; z-index: 6; display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-top: 16px;
+  background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 10px 14px; box-shadow: 0 8px 30px rgba(0,0,0,.12); }
+.bulkbar .sp { flex: 1; }
+
+/* home: storage */
+.store-meter { height: 12px; border-radius: 999px; background: var(--soft-2); overflow: hidden; display: flex; margin: 6px 0 10px; }
+.store-meter i { display: block; height: 100%; }
+.store-legend { display: flex; flex-wrap: wrap; gap: 6px 18px; font-size: 13px; color: var(--ink-2); margin-bottom: 18px; }
+.store-legend span { display: inline-flex; align-items: center; gap: 6px; }
+.store-legend i { width: 10px; height: 10px; border-radius: 3px; display: inline-block; }
+.storage-head { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+.storage-head b { font-size: 26px; font-weight: 700; letter-spacing: -.02em; }
+.tbl tr.sub td { background: var(--soft); font-size: 13px; }
+.tbl tr.sub td:first-child { padding-left: 32px; }
+.bar-cell { width: 180px; }
+.bar-cell .store-meter { margin: 0; height: 8px; }
+.storage-head b.bad { color: var(--bad); }

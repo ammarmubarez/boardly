@@ -313,6 +313,28 @@ check("reject html upload", (await owner.req("POST", "/api/assets", badFd)).stat
     check("a finished upload can't be changed", (await put(0, bytes.subarray(0, PART))).status === 409);
     const lib = await owner.req("GET", `/api/assets?orgId=${org.id}`);
     check("the franchise's files list it", lib.status === 200 && lib.data[0]?.id === id && lib.data[0].filename === "Loop 3.mov");
+    // the Files tab: delete takes the file off the menus that show it
+    {
+      const fm = (await owner.req("POST", "/api/menus", { orgId: org.id, name: "Files test", template: "blank" })).data;
+      const d = { slides: [
+        { id: "f1", duration: 10, background: "#000", elements: [{ id: "v", type: "video", x: 0, y: 0, w: 1920, h: 1080, assetId: id, fit: "contain" }] },
+        { id: "f2", duration: 10, background: "#000", elements: [{ id: "t", type: "text", x: 0, y: 0, w: 400, h: 100, text: "Hi", fontSize: 40, fontWeight: 700, fontFamily: "Inter", color: "#fff", align: "left" },
+          { id: "v2", type: "video", x: 0, y: 0, w: 400, h: 300, assetId: id, fit: "contain" }] }] };
+      await owner.req("PUT", `/api/menus/${fm.id}`, { version: fm.version ?? 1, design: d });
+      const page = await fetch(`${BASE}/admin/orgs/${org.id}/files`, { headers: { cookie: owner.cookie } });
+      const html = await page.text();
+      check("the Files tab lists the file and the menu it's on", page.status === 200 && html.includes("Loop 3.mov") && html.includes("Files test"));
+      check("a store manager can't delete the franchise's files", (await mgr.req("DELETE", `/api/assets/${id}`)).status === 403);
+      const del = await owner.req("DELETE", `/api/assets/${id}`);
+      const after = (await owner.req("GET", `/api/menus/${fm.id}`)).data;
+      check("deleting a file takes it off its menus", del.status === 200 && del.data.menus?.includes("Files test")
+        && after.design.slides.length === 1 && after.design.slides[0].elements.map((e) => e.id).join() === "t", JSON.stringify(after.design.slides));
+      check("a deleted file is gone", (await fetch(`${BASE}/api/assets/${id}`)).status === 404);
+      const forStore = await owner.req("POST", "/api/assets", { orgId: org.id, locationId: locB.id, filename: "store.png", type: "image/png", size: 10 });
+      await fetch(`${BASE}/api/assets/${forStore.data.id}?n=0`, { method: "PUT", body: new Uint8Array(10), headers: { cookie: owner.cookie } });
+      const home = await (await fetch(`${BASE}/admin`, { headers: { cookie: admin.cookie } })).text();
+      check("home shows the database's storage and each franchise's files", home.includes("Everything Boardly keeps is in one database") && home.includes("Pictures and videos by franchise and store"));
+    }
     check("a file over 150 MB is refused before it's sent", (await owner.req("POST", "/api/assets", { orgId: org.id, filename: "huge.mov", type: "video/quicktime", size: 151 * 1024 * 1024 })).status === 400);
   }
   const vm = (await owner.req("POST", "/api/menus", { orgId: org.id, name: "Videos", template: "blank" })).data;

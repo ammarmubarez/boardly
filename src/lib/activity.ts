@@ -22,7 +22,8 @@ export type Action =
   | "screen.add" | "screen.edit" | "screen.delete" | "screen.swap" | "screen.disconnect"
   | "franchise.create" | "franchise.rename" | "franchise.updates" | "franchise.alerts" | "franchise.logo" | "store.hours"
   | "team.add" | "team.edit" | "team.remove" | "team.password"
-  | "ai.key" | "ai.remove";
+  | "ai.key" | "ai.remove"
+  | "file.delete";
 
 /** What undoing each action does (and which action records it, so an undo can be redone). */
 const INVERSE: Partial<Record<Action, Action>> = {
@@ -33,7 +34,7 @@ const INVERSE: Partial<Record<Action, Action>> = {
 };
 export const undoable = (action: string) => action in INVERSE;
 
-export const KINDS = { menu: "Menus", prices: "Prices", store: "Stores", screen: "Screens", team: "Team", franchise: "Franchise", ai: "AI assistant" } as const;
+export const KINDS = { menu: "Menus", prices: "Prices", store: "Stores", screen: "Screens", team: "Team", franchise: "Franchise", ai: "AI assistant", file: "Files" } as const;
 export type Kind = keyof typeof KINDS;
 
 /** Edits by the same person to the same thing within this window become one entry (one Save after another). */

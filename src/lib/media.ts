@@ -67,11 +67,12 @@ function put(url: string, body: Blob, onBytes: (n: number) => void): Promise<{ o
  * Upload a picture or video to a franchise's files, a piece at a time (so a big video doesn't need to fit in the
  * server's memory), retrying a piece that fails. `onProgress` gets 0-100. Throws an Error with a message to show.
  */
-export async function uploadFile(file: File, orgId: string, onProgress?: (pct: number) => void): Promise<{ id: string; url: string; mime: string }> {
+export async function uploadFile(file: File, orgId: string, onProgress?: (pct: number) => void, locationId?: string | null): Promise<{ id: string; url: string; mime: string }> {
   if (file.size > MAX_UPLOAD) throw new Error(`“${file.name}” is ${Math.round(file.size / 1048576)} MB. Files can be up to ${MAX_UPLOAD / 1048576} MB: export a shorter or smaller (1080p) version.`);
   const res = await fetch("/api/assets", {
     method: "POST", headers: { "content-type": "application/json" },
-    body: JSON.stringify({ orgId, filename: file.name, type: file.type, size: file.size }),
+    // locationId: the store it's for (an upload from a store's menu), so the store's share of the room is known
+    body: JSON.stringify({ orgId, locationId: locationId || undefined, filename: file.name, type: file.type, size: file.size }),
   });
   const s = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(s.error || `Couldn't upload “${file.name}”`);
@@ -90,3 +91,6 @@ export async function uploadFile(file: File, orgId: string, onProgress?: (pct: n
   try { local.set(s.id, URL.createObjectURL(file)); } catch {}
   return { id: s.id, url: `/api/assets/${s.id}`, mime: s.mime };
 }
+
+/** 1.4 MB, 820 KB, 120 MB */
+export const fileSize = (n: number) => (n >= 1048576 * 100 ? `${Math.round(n / 1048576)} MB` : n >= 1048576 ? `${(n / 1048576).toFixed(1)} MB` : n >= 1024 ? `${Math.round(n / 1024)} KB` : `${n} B`);

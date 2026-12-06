@@ -38,7 +38,8 @@ export default async function EditorPage({ params, searchParams }: { params: Pro
   const ai = await aiFor(menu.org_id, menu.location_id);
   return (
     <MenuEditor
-      menu={{ id: menu.id, name: menu.name, version: menu.version, design: menu.design, orgId: menu.org_id }}
+      menu={{ id: menu.id, name: menu.name, version: menu.version, design: menu.design, orgId: menu.org_id, locationId: menu.location_id }}
+      filesHref={u.role === "location_manager" ? null : `/admin/orgs/${menu.org_id}/files`}
       scopeLabel={loc ? `${org?.name} · ${loc.name} only` : `${org?.name} · all stores`}
       back={back}
       startTab={tab === "looks" ? "looks" : undefined}

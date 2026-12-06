@@ -2,6 +2,7 @@ import { q, q1 } from "@/lib/db";
 import { route, json } from "@/lib/api";
 import { apiUser, assertOrgAccess, HttpError } from "@/lib/auth";
 import { PART, assetSize, partsIn, readAsset, savePart, streamAsset } from "@/lib/storage";
+import { deleteFile } from "@/lib/files";
 
 const ID = /^[0-9a-f-]{36}$/;
 
@@ -70,4 +71,12 @@ export const PUT = route(async (req, { params }: { params: Promise<{ id: string 
   const done = got.count === parts && got.bytes === a.size;
   if (done) await q("update assets set ready = true where id = $1", [id]);
   return json({ done, received: got.bytes });
+});
+
+/** Delete a file; it comes off the menus that show it too (src/lib/files.ts). Owners and Boardly's team. */
+export const DELETE = route(async (_req, { params }: { params: Promise<{ id: string }> }) => {
+  const u = await apiUser();
+  const { id } = await params;
+  if (!ID.test(id)) throw new HttpError(404, "Not found");
+  return json(await deleteFile(u, id));
 });

@@ -43,7 +43,7 @@ export const GET = route(async (req) => {
 export const POST = route(async (req) => {
   const u = await apiUser();
   if ((req.headers.get("content-type") || "").includes("application/json")) {
-    const b = await body<{ orgId?: string; filename?: string; type?: string; size?: number }>(req);
+    const b = await body<{ orgId?: string; locationId?: string; filename?: string; type?: string; size?: number }>(req);
     const name = String(b.filename || "").slice(0, 200) || "upload";
     const size = Number(b.size);
     if (!Number.isInteger(size) || size <= 0) throw new HttpError(400, "size is required");
@@ -51,10 +51,16 @@ export const POST = route(async (req) => {
     const mime = keptAs({ type: String(b.type || ""), name });
     const orgId = orgOf(u, b.orgId);
     await assertOrgAccess(u, orgId);
+    // the store it's for: one of this franchise's (a store manager's uploads are always for their store)
+    let locationId: string | null = u.role === "location_manager" ? u.location_id : null;
+    if (!locationId && b.locationId) {
+      const l = await q<{ id: string }>("select id from locations where id = $1 and org_id = $2", [String(b.locationId), orgId]);
+      locationId = l[0]?.id ?? null;
+    }
     // uploads left unfinished a day ago won't be finished
     await q("delete from assets where org_id = $1 and not ready and created_at < now() - interval '1 day'", [orgId]);
     const row = (await q<{ id: string; mime: string }>(
-      "insert into assets (org_id, filename, mime, size, ready) values ($1,$2,$3,$4,false) returning id, mime", [orgId, name, mime, size],
+      "insert into assets (org_id, filename, mime, size, ready, location_id) values ($1,$2,$3,$4,false,$5) returning id, mime", [orgId, name, mime, size, locationId],
     ))[0];
     return json({ id: row.id, mime: row.mime, url: `/api/assets/${row.id}`, part: PART }, 201);
   }

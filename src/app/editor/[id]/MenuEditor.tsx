@@ -22,7 +22,9 @@ const HANDLES: { h: Handle; x: number; y: number; cursor: string }[] = [
 const clone = <T,>(v: T): T => JSON.parse(JSON.stringify(v));
 
 interface Props {
-  menu: { id: string; name: string; version: number; design: Design; orgId: string };
+  menu: { id: string; name: string; version: number; design: Design; orgId: string; locationId?: string | null };
+  /** the franchise's Files tab (to delete files); null for a store manager */
+  filesHref?: string | null;
   scopeLabel: string;
   back: { href: string; label: string };
   /** name of the AI service this franchise uses, or null when none is set up */
@@ -102,7 +104,7 @@ function Looks({ slide, onPick, cv }: { slide: Slide; onPick: (l: Look) => void;
   );
 }
 
-export default function MenuEditor({ menu, scopeLabel, back, ai, aiSetup, startTab }: Props) {
+export default function MenuEditor({ menu, scopeLabel, back, ai, aiSetup, startTab, filesHref }: Props) {
   const [design, setDesign] = useState<Design>(menu.design);
   const designRef = useRef(design);
   /** what's saved on the server, so undoing back to it counts as no change */
@@ -263,7 +265,7 @@ export default function MenuEditor({ menu, scopeLabel, back, ai, aiSetup, startT
     const label = file.name.length > 34 ? file.name.slice(0, 31) + "…" : file.name;
     setProgress(`Uploading ${label}…`);
     try {
-      const a = await uploadFile(file, menu.orgId, (pct) => setProgress(`Uploading ${label} · ${pct}%`));
+      const a = await uploadFile(file, menu.orgId, (pct) => setProgress(`Uploading ${label} · ${pct}%`), menu.locationId);
       setLibrary((l) => (l ? [{ id: a.id, filename: file.name, mime: a.mime }, ...l] : l));
       return a;
     } catch (e: any) {
@@ -553,7 +555,7 @@ export default function MenuEditor({ menu, scopeLabel, back, ai, aiSetup, startT
             <button className="tile accent" onClick={() => fileRef.current?.click()} disabled={!!progress}>
               <b>{progress ? progress : "⬆ Upload image or video"}</b><span>{MEDIA_NAMES} · up to {MAX_UPLOAD / 1048576} MB</span></button>
             <p className="hint">Or drag files onto the slide. Everything you upload is kept here for all the franchise&apos;s menus: click one to put it on this slide.</p>
-            <h3>Your files</h3>
+            <h3 className="lib-head"><span>Your files</span>{filesHref && <a className="link" href={filesHref} target="_blank" rel="noreferrer">Manage or delete</a>}</h3>
             {library === null ? <p className="hint">Loading…</p> : library.length === 0 ? <p className="hint">Nothing uploaded yet.</p> : (
               <div className="lib">
                 {library.map((u) => (
