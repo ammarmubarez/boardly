@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { LiveRefresh } from "@/components/LiveRefresh";
 import { requireUser } from "@/lib/auth";
 import { listTvs } from "@/lib/tvs";
 import { PageHead } from "@/components/page";
@@ -14,7 +15,7 @@ export default async function TvsPage({ searchParams }: { searchParams: Promise<
   const down = rows.filter((r) => !r.online).length;
   return (
     <>
-      <PageHead title="TVs" crumb={<Link href="/admin">Home</Link>}
+      <PageHead title="TVs" crumb={<Link href="/admin">Home</Link>} actions={<LiveRefresh button />}
         sub={down ? `${down} of ${rows.length} TV${rows.length === 1 ? " is" : "s are"} offline. Open a TV's diagnostic log to see why.` : `All ${rows.length} TV${rows.length === 1 ? " is" : "s are"} online.`} />
       <TvList rows={rows} showOrg={u.role === "platform_admin"} initial={show === "all" || (!show && down === 0) ? "all" : "offline"} />
     </>

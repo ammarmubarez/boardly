@@ -69,6 +69,10 @@ export interface ImageEl extends Base {
   blend?: "screen";
   /** 0-1; below 1 the picture is see-through, e.g. a drawing set faintly behind the prices */
   opacity?: number;
+  /** the brand's logo: a suggested look paints it in the look's title colour (`ink`) */
+  logo?: boolean;
+  /** paint the picture's own shape in one colour (a logo in gold on a black-and-gold look); "" or unset keeps its colours */
+  ink?: string;
 }
 export interface VideoEl extends Base {
   type: "video";

@@ -248,7 +248,12 @@ export function ElementContent({ el, playVideo = true }: { el: El; playVideo?: b
       return <div style={{ width: "100%", height: "100%", background: el.fill, borderRadius: el.radius, opacity: el.opacity }} />;
     case "image": {
       const src = assetUrl(el.assetId);
-      const img = (
+      const mask = `url("${src}") center / ${el.fit} no-repeat`;
+      // a logo painted in the look's colour: the picture's own shape, filled with one colour
+      const img = el.ink ? (
+        <div style={{ width: "100%", height: "100%", background: el.ink, WebkitMask: mask, mask,
+          ...(el.opacity !== undefined && el.opacity < 1 ? { opacity: el.opacity } : null) }} />
+      ) : (
         // eslint-disable-next-line @next/next/no-img-element
         <img src={src} alt="" draggable={false}
           style={{ width: "100%", height: "100%", objectFit: el.fit, borderRadius: el.radius, display: "block",
@@ -258,7 +263,6 @@ export function ElementContent({ el, playVideo = true }: { el: El; playVideo?: b
       );
       if (!el.shine) return img;
       // the band is masked by the image itself, so only the artwork's own pixels light up
-      const mask = `url("${src}") center / ${el.fit} no-repeat`;
       return (
         <div style={{ position: "relative", width: "100%", height: "100%" }}>
           {img}

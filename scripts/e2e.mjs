@@ -280,6 +280,25 @@ const badFd = new FormData();
 badFd.append("file", new Blob(["<script>"], { type: "text/html" }), "x.html");
 check("reject html upload", (await owner.req("POST", "/api/assets", badFd)).status === 400);
 
+// --- the franchise's logo screen: the store default of its stores, and of new ones ---
+{
+  const logoUrl = `/api/orgs/${org.id}/logo-screen`;
+  const before = (await owner.req("GET", "/api/locations")).data.filter((l) => l.org_id === org.id);
+  const pv = await owner.req("GET", `${logoUrl}?logo=${up.data.id}`);
+  check("logo: a preview from an uploaded picture", pv.status === 200 && pv.data.slides?.[0]?.elements?.[0]?.logo === true && !!pv.data.slides[0].elements[0].shine);
+  check("logo: a store manager can't set it", (await mgr.req("POST", logoUrl, { logo: up.data.id, everyStore: true })).status === 403);
+  check("logo: another franchise's picture is refused", (await other.req("GET", `/api/orgs/${org.id}/logo-screen?logo=${up.data.id}`)).status === 404);
+  const made = await owner.req("POST", logoUrl, { logo: up.data.id, art: null, everyStore: true });
+  const stores = (await owner.req("GET", "/api/locations")).data.filter((l) => l.org_id === org.id);
+  check("logo: made, and every store shows it by default", made.status === 200 && stores.length > 0 && stores.every((l) => l.default_menu_id === made.data.menuId), JSON.stringify(made.data));
+  const fresh = (await owner.req("POST", "/api/locations", { name: "Logo test store" })).data;
+  check("logo: a new store starts on it", fresh.default_menu_id === made.data.menuId);
+  const again = await owner.req("POST", logoUrl, { logo: up.data.id, everyStore: false });
+  check("logo: remaking it keeps the same menu", again.data.menuId === made.data.menuId);
+  await owner.req("DELETE", `/api/locations/${fresh.id}`);
+  for (const l of before) await owner.req("PATCH", `/api/locations/${l.id}`, { defaultMenuId: l.default_menu_id });
+}
+
 // --- removing a screen revokes the TV ---
 check("remove screen", (await owner.req("DELETE", `/api/screens/${enr.data.screenId}`)).status === 200);
 check("revoked TV gets 401", (await tv.req("GET", "/api/device/config", null, auth)).status === 401);
@@ -311,7 +330,7 @@ const pickB = await devB.req("POST", "/api/device/enroll", { code: multi.enroll_
 check("claimed screen is no longer offered", pickB.data.choose?.length === 1 && pickB.data.choose[0].id === tv2.id);
 const claimB = await devB.req("POST", "/api/device/enroll", { code: multi.enroll_code, screenId: tv2.id });
 const authB = { authorization: `Bearer ${claimB.data.token}` };
-check("second TV claims TV 2 (no menu yet)", claimB.status === 201 && (await devB.req("GET", "/api/device/config", null, authB)).data.design === null);
+check("second TV claims TV 2 (no menu of its own: the franchise's logo screen)", claimB.status === 201 && (await devB.req("GET", "/api/device/config", null, authB)).data.design?.slides?.[0]?.elements?.[0]?.logo === true);
 const extra = await new Client().req("POST", "/api/device/enroll", { code: multi.enroll_code });
 check("all screens taken -> a new screen is created", extra.status === 201 && extra.data.screenName === "Screen 3");
 

@@ -371,3 +371,4 @@ export function mokafeSuggestedHot(a: OriginalAssets & { cupSketch: string }): D
   d.slides[0].elements.unshift(image(a.cupSketch, 650, 0, 620, 1080, { opacity: 0.3 }));
   return d;
 }
+

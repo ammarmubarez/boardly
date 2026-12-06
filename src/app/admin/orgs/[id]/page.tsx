@@ -9,6 +9,9 @@ import { FranchiseTabs } from "@/components/FranchiseTabs";
 import { AddLoginButton, CreateLocationButton, CreateMenuButton, OrgActions } from "@/components/forms";
 import { PageHead, Section, Tile, Tiles } from "@/components/page";
 import { OfflineBanner } from "@/components/OfflineBanner";
+import { LogoScreenCard } from "@/components/LogoScreen";
+import { franchiseImages, guessPictures } from "@/lib/logo-screen";
+import type { Design } from "@/lib/design";
 
 /**
  * A franchise's own page, for platform admins and the franchise's owners: its stores and their TVs (each editable
@@ -18,7 +21,7 @@ export default async function OrgPage({ params }: { params: Promise<{ id: string
   const u = await requireUser();
   const { id } = await params;
   if (u.role === "location_manager" || (u.role === "org_owner" && u.org_id !== id)) notFound();
-  const org = await q1<{ id: string; name: string; created_at: string }>("select * from organizations where id = $1", [id]);
+  const org = await q1<{ id: string; name: string; created_at: string; logo_menu_id: string | null }>("select * from organizations where id = $1", [id]);
   if (!org) notFound();
   const admin = u.role === "platform_admin";
 
@@ -30,6 +33,9 @@ export default async function OrgPage({ params }: { params: Promise<{ id: string
     storeFormOrgs(u, id),
     treeMenus(u, id),
   ]);
+  const images = await franchiseImages(id);
+  const logoMenu = org.logo_menu_id ? await q1<{ id: string; design: Design }>("select id, design from menus where id = $1", [org.logo_menu_id]) : null;
+  const showingLogo = logoMenu ? locations.filter((l) => l.default_menu_id === logoMenu.id).length : 0;
   const here = `/admin/orgs/${id}`;
   const createMenu = <CreateMenuButton orgId={org.id} orgName={org.name} locations={locations.map((l) => ({ id: l.id, name: l.name }))} from={here} secondary />;
   const screens = locations.reduce((a, l) => a + l.screens, 0);
@@ -56,6 +62,10 @@ export default async function OrgPage({ params }: { params: Promise<{ id: string
       <Section title="Stores & TVs" sub="Use a row's ··· menu to edit a store, add or change its screens, or set up its AI assistant.">
         <StoreTree orgs={[{ id: org.id, name: org.name }]} stores={locations} screens={screensTree} showOrg={false}
           menus={allMenus} formOrgs={formOrgs} emptyAction={addStore(true)} />
+      </Section>
+
+      <Section title="Logo screen" sub="What a TV on “Store default” shows: your logo, with a shine passing over it.">
+        <LogoScreenCard orgId={org.id} images={images} guess={guessPictures(images)} menu={logoMenu} stores={locations.length} showing={showingLogo} />
       </Section>
 
       <Section title="Menus" sub="Franchise-wide menus can go on any store's screens."

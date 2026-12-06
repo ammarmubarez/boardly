@@ -1,4 +1,5 @@
 import { redirect } from "next/navigation";
+import { LiveRefresh } from "@/components/LiveRefresh";
 import { requireUser } from "@/lib/auth";
 import { listLocations, listScreensTree, storeFormOrgs, treeMenus } from "@/lib/queries";
 import { StoreTree } from "@/components/StoreTree";
@@ -18,6 +19,7 @@ export default async function LocationsPage() {
       <PageHead title="Stores"
         sub={`${admin ? `${orgs.length} franchise${orgs.length === 1 ? "" : "s"} · ` : ""}${rows.length} store${rows.length === 1 ? "" : "s"} · ${tvs} TV${tvs === 1 ? "" : "s"}`}
         actions={action} />
+      <LiveRefresh />
       <StoreTree orgs={orgs.map(({ id, name }) => ({ id, name }))} stores={rows} screens={screens} showOrg={admin} emptyAction={action} menus={menus} formOrgs={orgs} />
     </>
   );

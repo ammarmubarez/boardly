@@ -20,7 +20,7 @@ export type Action =
   | "prices.edit"
   | "store.create" | "store.edit" | "store.delete" | "store.code"
   | "screen.add" | "screen.edit" | "screen.delete" | "screen.swap" | "screen.disconnect"
-  | "franchise.create" | "franchise.rename" | "franchise.updates" | "franchise.alerts" | "store.hours"
+  | "franchise.create" | "franchise.rename" | "franchise.updates" | "franchise.alerts" | "franchise.logo" | "store.hours"
   | "team.add" | "team.edit" | "team.remove" | "team.password"
   | "ai.key" | "ai.remove";
 

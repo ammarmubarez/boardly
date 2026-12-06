@@ -363,6 +363,21 @@ the same name matching, picks, syncs every 10 minutes (Clover sends no webhook h
 (`pos_connections.provider = 'clover'`, its region in `environment`). `CLOVER_BASE_URL` replaces Clover's address,
 for tests only. Toast isn't supported yet: it only opens its API to approved partners.
 
+**Logo screen (the store default).** Franchise page → *Logo screen*. A TV on "Store default" shows the franchise's
+logo, with a picture beside it if it has one (Mokafé's sketched cup), on a dark board with a shine passing over both
+every 9 seconds. Boardly offers one made from the pictures already uploaded (the newest named like a logo, and a
+cup or sketch beside it); *Use at every store* makes it every store's default menu, and every new store starts on
+it (`organizations.logo_menu_id`; `src/lib/logo-screen.ts`, laid out from the pictures' own sizes read by
+`src/lib/image-size.ts`). It's an ordinary franchise-wide menu, so *Suggested looks* opens it in the editor's Looks
+tab: a look changes the background, the moving backdrop and the shine, and paints the logo in the look's title
+colour (`ImageEl.logo` / `ink`, drawn as the picture's shape filled with one colour). *Change pictures* remakes it
+and keeps the look it was given.
+
+**Live TV status.** The store page, the Stores tree, the TVs page and Home read the TVs' status again every 10
+seconds (20 on Home) while the tab is open, and when it comes back into view, so a TV that connects turns Online
+without reloading the page; it waits while someone is typing or has a dialog open. The store's Screens section and
+the TVs page also have a *Refresh* button (`src/components/LiveRefresh.tsx`).
+
 **Boardly Helper: set up TVs from the dashboard (best for several TVs).** A website can't reach the TVs on a
 store's Wi-Fi, so a small Windows program does it: *Boardly Helper* (`helper/boardly-helper.cjs`, built into
 `Boardly Helper.exe` by `helper/build.mjs` after `next build`, downloadable at `/helper`).

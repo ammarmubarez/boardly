@@ -76,6 +76,8 @@ export const POST = route(async (req) => {
       [orgId, loc.id, menuName, JSON.stringify(design)],
     ))[0].id;
   }
+  // no menu chosen: the store shows the franchise's logo screen, like its other stores
+  if (!defaultMenuId) defaultMenuId = (await q<{ m: string | null }>("select logo_menu_id as m from organizations where id = $1", [orgId]))[0]?.m ?? null;
   if (defaultMenuId) {
     await q("update locations set default_menu_id = $2 where id = $1", [loc.id, defaultMenuId]);
     loc.default_menu_id = defaultMenuId;

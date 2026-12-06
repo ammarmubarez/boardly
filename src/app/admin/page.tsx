@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { LiveRefresh } from "@/components/LiveRefresh";
 import { redirect } from "next/navigation";
 import { requireUser } from "@/lib/auth";
 import { q } from "@/lib/db";
@@ -45,6 +46,7 @@ export default async function Overview() {
         sub={admin ? "Every franchise and store on Boardly." : "Here's how your stores are doing."}
         actions={admin ? <><CreateLocationButton orgs={formOrgs} secondary /><CreateOrgButton /></> : <CreateLocationButton orgs={formOrgs} />} />
 
+      <LiveRefresh every={20} />
       <OfflineBanner scope={admin ? {} : { orgId: u.org_id! }} />
       <Tiles>
         {admin && <Tile label="Franchises" value={orgs.length} />}

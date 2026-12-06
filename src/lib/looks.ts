@@ -161,8 +161,11 @@ function recolor(e: El, l: Look): El {
       return { ...e, color: e.fontSize >= 60 ? l.title : l.text, ...(e.shine ? { shine: { ...e.shine, color: l.shine } } : {}) };
     case "shape":
       return thin(e) ? { ...e, fill: l.rule } : l.panel ? { ...e, fill: l.panel } : e;
-    case "image":
-      return e.shine ? { ...e, shine: { ...e.shine, color: l.shine } } : e;
+    case "image": {
+      // the brand's logo takes the look's title colour; other pictures keep their own colours
+      const inked = e.logo ? { ...e, ink: l.title } : e;
+      return e.shine ? { ...inked, shine: { ...e.shine, color: l.shine } } : inked;
+    }
     default:
       return e;
   }

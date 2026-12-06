@@ -26,6 +26,8 @@ interface Props {
   ai: string | null;
   /** where to set up the AI key for this menu (null if this user can't), and whose key it is */
   aiSetup: { href: string | null; scope: string; store: boolean };
+  /** open on this tab (the Suggested looks link opens on Looks) */
+  startTab?: "looks";
 }
 
 /**
@@ -97,7 +99,7 @@ function Looks({ slide, onPick, cv }: { slide: Slide; onPick: (l: Look) => void;
   );
 }
 
-export default function MenuEditor({ menu, scopeLabel, back, ai, aiSetup }: Props) {
+export default function MenuEditor({ menu, scopeLabel, back, ai, aiSetup, startTab }: Props) {
   const [design, setDesign] = useState<Design>(menu.design);
   const designRef = useRef(design);
   /** what's saved on the server, so undoing back to it counts as no change */
@@ -113,7 +115,7 @@ export default function MenuEditor({ menu, scopeLabel, back, ai, aiSetup }: Prop
   const [preview, setPreview] = useState(false);
   const [scale, setScale] = useState(0.5);
   const [editingId, setEditingId] = useState<string | null>(null);
-  const [tab, setTab] = useState<"assistant" | "looks" | "elements" | "uploads" | "canva">(ai ? "assistant" : "elements");
+  const [tab, setTab] = useState<"assistant" | "looks" | "elements" | "uploads" | "canva">(startTab ?? (ai ? "assistant" : "elements"));
   const [dropping, setDropping] = useState(false);
 
   const stageRef = useRef<HTMLDivElement>(null);

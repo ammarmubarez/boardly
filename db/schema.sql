@@ -330,6 +330,8 @@ alter table screens add column if not exists span_part smallint;
 alter table locations add column if not exists open_hours jsonb;
 alter table organizations add column if not exists offline_alerts boolean not null default true;
 alter table organizations add column if not exists offline_alert_minutes smallint not null default 10;
+-- The franchise's logo screen (src/lib/logo-screen.ts): a franchise-wide menu, the default of its stores.
+alter table organizations add column if not exists logo_menu_id uuid references menus(id) on delete set null;
 alter table users add column if not exists alert_emails boolean not null default true;  -- a person can turn them off
 alter table screens add column if not exists offline_alert_at timestamptz;              -- this outage was alerted
 create table if not exists offline_alerts (

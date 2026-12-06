@@ -8,10 +8,10 @@ import { PROVIDER_NAME } from "@/lib/ai-providers";
 
 export const dynamic = "force-dynamic";
 
-export default async function EditorPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ from?: string }> }) {
+export default async function EditorPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ from?: string; tab?: string }> }) {
   const u = await requireUser();
   const { id } = await params;
-  const { from } = await searchParams;
+  const { from, tab } = await searchParams;
   let menu: any;
   try { menu = await getMenuFor(u, id); } catch (e) { if (e instanceof HttpError) notFound(); throw e; }
   const org = await q1<{ name: string }>("select name from organizations where id = $1", [menu.org_id]);
@@ -41,6 +41,7 @@ export default async function EditorPage({ params, searchParams }: { params: Pro
       menu={{ id: menu.id, name: menu.name, version: menu.version, design: menu.design, orgId: menu.org_id }}
       scopeLabel={loc ? `${org?.name} · ${loc.name} only` : `${org?.name} · all stores`}
       back={back}
+      startTab={tab === "looks" ? "looks" : undefined}
       ai={ai ? PROVIDER_NAME[ai.provider] : null}
       aiSetup={{
         href: canManageAi(u, menu.org_id) ? (menu.location_id ? `/admin/locations/${menu.location_id}/ai` : `/admin/orgs/${menu.org_id}/ai`) : null,
