@@ -55,6 +55,14 @@
             </intent-filter>
         </receiver>
 
+        <!-- 0.8: a normal shutdown or restart, for the diagnostic log (to tell it from a power cut) -->
+        <receiver android:name=".ShutdownReceiver" android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.ACTION_SHUTDOWN" />
+                <action android:name="android.intent.action.REBOOT" />
+            </intent-filter>
+        </receiver>
+
         <receiver android:name=".Updater$InstallResult" android:exported="false" />
     </application>
 </manifest>

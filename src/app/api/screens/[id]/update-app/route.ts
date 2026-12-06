@@ -1,3 +1,4 @@
+import { logTv } from "@/lib/diagnostics";
 import { route, json } from "@/lib/api";
 import { q, q1 } from "@/lib/db";
 import { apiUser, getLocationFor, HttpError } from "@/lib/auth";
@@ -20,6 +21,7 @@ export const POST = route<{ params: Promise<{ id: string }> }>(async (req, { par
   }
   if (latest && s.app_code >= latest.versionCode) throw new HttpError(409, `This TV already has the newest app (Boardly ${s.app_version}).`);
   await q("update screens set update_requested_at = now(), auto_update_note = null where id = $1", [s.id]);
+  await logTv(s.id, "requested", `Update the TV app, by ${u.name || u.email}`);
   return json({ ok: true, latest });
 });
 

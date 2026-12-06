@@ -345,6 +345,19 @@ const img = pic?.image ? await fetch(BASE + pic.image, { headers: { cookie: owne
 check("see the screen: the picture is shown on the dashboard", !!img && img.status === 200 && img.headers.get("content-type") === "image/jpeg" && Buffer.from(await img.arrayBuffer()).equals(jpeg));
 check("see the screen: another franchise can't see the picture", (await other.req("GET", `/api/screens/${tv1.id}/snapshot/image`)).status === 404);
 
+// --- each TV's diagnostic log ---
+const evs = [{ id: "a-test-1", t: Date.now() - 60_000, k: "box_boot", m: "without shutting down first: a power cut, or it was unplugged", src: "app" },
+  { id: "p-test-1", t: Date.now() - 30_000, k: "checkin_failed", m: "no internet" }, { id: "bad", t: Date.now(), k: "Not A Kind!" }];
+check("diag: a TV needs its token", (await new Client().req("POST", "/api/device/diag", { events: evs })).status === 401);
+const sentDiag = await devA.req("POST", "/api/device/diag", { events: evs, vitals: { wifiDbm: -71, net: "wifi", app: "0.8.0", nested: { no: 1 } } }, authA);
+check("diag: the TV's events are kept (bad ones left out)", sentDiag.status === 200 && sentDiag.data.added === 2, JSON.stringify(sentDiag.data));
+check("diag: sent twice, kept once", (await devA.req("POST", "/api/device/diag", { events: evs }, authA)).data.added === 0);
+const dlog = await owner.req("GET", `/api/screens/${tv1.id}/diag`);
+check("diag: the dashboard reads the log and readings", dlog.status === 200 && dlog.data.events.some((e) => e.kind === "box_boot" && e.source === "app")
+  && dlog.data.vitals?.wifiDbm === -71 && !("nested" in dlog.data.vitals), JSON.stringify(dlog.data).slice(0, 300));
+check("diag: dashboard requests are in the log", dlog.data.events.some((e) => e.kind === "requested" && /Restart the TV/.test(e.message)));
+check("diag: another franchise can't read it", (await other.req("GET", `/api/screens/${tv1.id}/diag`)).status === 404);
+
 // --- portrait TVs and menus spread over several TVs ---
 const tall = await owner.req("POST", "/api/menus", { name: "Tall board", format: "portrait" });
 check("format: a portrait menu", tall.status === 201 && (await owner.req("GET", `/api/menus/${tall.data.id}`)).data.design?.screen?.orientation === "portrait");

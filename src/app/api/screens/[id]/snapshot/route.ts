@@ -1,3 +1,4 @@
+import { logTv } from "@/lib/diagnostics";
 import { route, json } from "@/lib/api";
 import { q, q1 } from "@/lib/db";
 import { apiUser } from "@/lib/auth";
@@ -10,8 +11,10 @@ import { dashboardScreen, designAsShown } from "@/lib/snapshots";
  * that menu's design so the dashboard can draw it.
  */
 export const POST = route<{ params: Promise<{ id: string }> }>(async (_req, { params }) => {
-  const s = await dashboardScreen(await apiUser(), (await params).id);
+  const u = await apiUser();
+  const s = await dashboardScreen(u, (await params).id);
   const r = await q1<{ at: string }>("update screens set snapshot_requested_at = now() where id = $1 returning snapshot_requested_at as at", [s.id]);
+  await logTv(s.id, "requested", `See the screen, by ${u.name || u.email}`);
   return json({ requestedAt: new Date(r!.at).toISOString() });
 });
 

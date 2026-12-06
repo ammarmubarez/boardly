@@ -5,7 +5,8 @@ import { sha256 } from "@/lib/crypto";
 import { applyPrices } from "@/lib/prices";
 import { moveTo } from "@/lib/cloud";
 import { PLAYER_VERSION } from "@/lib/player-version";
-import { appVersionOf, recordGap } from "@/lib/device";
+import { appVersionOf, OUTAGE_MIN_MS, recordGap } from "@/lib/device";
+import { logTv, minutesText } from "@/lib/diagnostics";
 import { latestTvApp } from "@/lib/tv-app";
 import { shouldAutoUpdate } from "@/lib/tv-updates";
 import { screenBack } from "@/lib/alerts";
@@ -20,7 +21,7 @@ export const GET = route(async (req) => {
   if (!token) throw new HttpError(401, "Missing device token");
 
   const row = await q1<any>(
-    `select s.id as screen_id, s.name as screen_name, s.last_seen_at, s.offline_alert_at, s.rotation, s.span_part, s.app_code, s.app_silent, s.auto_update_at, s.auto_update_code, s.auto_update_note,
+    `select s.id as screen_id, s.name as screen_name, s.last_seen_at, s.app_version, s.offline_alert_at, s.rotation, s.span_part, s.app_code, s.app_silent, s.auto_update_at, s.auto_update_code, s.auto_update_note,
             l.timezone, coalesce(l.tv_update_from, o.tv_update_from) as update_from, coalesce(l.tv_update_to, o.tv_update_to) as update_to, o.tv_auto_update,
             coalesce(s.device_info->>'ua', '') like '%BoardlySim%' as simulated, l.name as location_name, l.id as location_id,
             m.id as menu_id, m.version, m.design,
@@ -42,7 +43,21 @@ export const GET = route(async (req) => {
   // (not for the TV simulator: closing its page isn't an outage)
   if (!row.simulated) await recordGap({ id: row.screen_id, location_id: row.location_id, last_seen_at: row.last_seen_at }, Number(sp.get("offlineSince")) || null)
     .catch((e) => console.error("[outage]", e));
+  // the TV's diagnostic log: the gap in check-ins, and a new app version
+  if (!row.simulated && row.last_seen_at && Date.now() - new Date(row.last_seen_at).getTime() >= OUTAGE_MIN_MS) {
+    const gap = Date.now() - new Date(row.last_seen_at).getTime();
+    const since = Number(sp.get("offlineSince"));
+    const unreachable = since && since > new Date(row.last_seen_at).getTime() ? Date.now() - since : 0;
+    // the menu page notes when it can't reach Boardly; a gap it didn't note is a time it wasn't running at all
+    await logTv(row.screen_id, "offline", `for ${minutesText(gap)}${unreachable >= OUTAGE_MIN_MS
+      ? gap - unreachable >= OUTAGE_MIN_MS
+        ? ` (the menu wasn't running for ${minutesText(gap - unreachable)}, then the TV was on but couldn't reach Boardly for ${minutesText(unreachable)})`
+        : " (the TV was on but couldn't reach Boardly)"
+      : " (the menu wasn't running: the TV was off, in standby or unplugged, or the app was closed)"}`,
+      new Date(row.last_seen_at));
+  }
   const app = appVersionOf(req);
+  if (app && row.app_code && app.code !== row.app_code) await logTv(row.screen_id, "app_version", `${row.app_version ?? "?"} → ${app.name}`);
   if (app && (app.code !== row.app_code || app.silent !== row.app_silent)) {
     await q("update screens set last_seen_at = now(), app_code = $2, app_version = $3, app_silent = $4 where id = $1", [row.screen_id, app.code, app.name, app.silent]);
   } else {

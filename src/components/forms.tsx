@@ -11,6 +11,7 @@ import { ActionsMenu, Field, Kebab, Modal } from "./ui";
 import { HelperConnect } from "./HelperConnect";
 import { MenuPicker, type PickerMenu } from "./MenuPicker";
 import { ScreenPeek } from "./ScreenPeek";
+import { TvLog } from "./TvLog";
 import type { StoreFormOrg } from "@/lib/queries";
 import { TIMEZONES } from "@/lib/stores";
 import { MIN_PASSWORD, temporaryPassword } from "@/lib/passwords";
@@ -472,6 +473,7 @@ export function ScreenRow({ screen, menus, online, others }: {
   const [swapOpen, setSwapOpen] = useState(false);
   const [swapWith, setSwapWith] = useState("");
   const [peek, setPeek] = useState(false);
+  const [diag, setDiag] = useState(false);
   const [setup, setSetup] = useState(false);
   const [restarted, setRestarted] = useState(false);
   const nameRef = useRef<HTMLInputElement>(null);
@@ -484,6 +486,7 @@ export function ScreenRow({ screen, menus, online, others }: {
     ...(screen.claimed && others.length > 0 ? [{ label: "Swap with another TV…", onClick: () => { setSwapWith(""); setSwapOpen(true); } }] : []),
     ...(screen.claimed ? [
       { label: "See the screen", onClick: () => setPeek(true) },
+      { label: "Diagnostic log", onClick: () => setDiag(true) },
       { label: restarted ? "Restarting the TV ✓" : "Restart the TV", onClick: () => {
         if (!confirm(`Restart "${screen.name}"? Its menu goes off for a few seconds and comes back on its own, within 10 seconds of now. Use it if the TV looks stuck.`)) return;
         run(() => api("POST", `/api/screens/${screen.id}/restart`), () => { setRestarted(true); setTimeout(() => setRestarted(false), 20000); });
@@ -525,6 +528,7 @@ export function ScreenRow({ screen, menus, online, others }: {
       <td className="right">
         <Kebab items={items} />
         {setup && <ScreenSetup screen={screen} onClose={() => setSetup(false)} />}
+        {diag && <TvLog screenId={screen.id} name={screen.name} onClose={() => setDiag(false)} />}
         {peek && <ScreenPeek screenId={screen.id} name={screen.name} open={peek} onClose={() => setPeek(false)} />}
         <Modal open={swapOpen} onClose={() => setSwapOpen(false)} title="Swap with another TV">
           <form onSubmit={(e) => { e.preventDefault(); if (swapWith) run(() => api("POST", `/api/screens/${screen.id}/swap`, { with: swapWith }), () => setSwapOpen(false)); }}>

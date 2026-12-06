@@ -1,3 +1,4 @@
+import { logTv } from "@/lib/diagnostics";
 import { route, json, body, str } from "@/lib/api";
 import { q, q1 } from "@/lib/db";
 import { HttpError } from "@/lib/auth";
@@ -50,6 +51,7 @@ export const POST = route(async (req) => {
       )
     )[0];
     if (!claimed) throw new HttpError(409, "That screen was just taken by another TV. Enter the code again.");
+    await logTv(claimed.id, "connected", "with the store code");
     return json({ token, screenId: claimed.id, screenName: claimed.name, locationName: loc.name }, 201);
   }
 
@@ -60,5 +62,6 @@ export const POST = route(async (req) => {
       [loc.id, str(b.name, "name", 100, false) || `Screen ${n + 1}`, hash, info],
     )
   )[0];
+  await logTv(screen.id, "connected", "with the store code");
   return json({ token, screenId: screen.id, screenName: screen.name, locationName: loc.name }, 201);
 });

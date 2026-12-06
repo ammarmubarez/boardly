@@ -7,6 +7,7 @@ import { measure, serverNow } from "@/lib/clock";
 import { PLAYER_VERSION } from "@/lib/player-version";
 import { appHeader, followMove, ls, native } from "./native";
 import { TvStage } from "./TvStage";
+import { failReason, note, reloadBecause, sendDiag, watchPage } from "./diag";
 import { Home } from "./Home";
 
 const TOKEN_KEY = "boardly.token";
@@ -105,13 +106,17 @@ export default function Player() {
       }
       if (!res.ok) throw new Error(String(res.status));
       const data = await res.json();
-      if (since) ls.del(OFFLINE_SINCE_KEY);
+      if (since) {
+        ls.del(OFFLINE_SINCE_KEY);
+        note("checkin_back", `after ${Math.max(1, Math.round((Date.now() - Number(since)) / 60_000))} min`);
+      }
+      sendDiag(token, !!since);
       lastOk.current = Date.now();
       if (followMove(data.moveTo)) return;
       // the server has a newer player page: load it (at most once every 10 minutes, in case something is off)
       if (data.player && data.player !== PLAYER_VERSION) {
         const last = Number(ls.get(RELOADED_KEY) || 0);
-        if (Date.now() - last > 10 * 60_000) { ls.set(RELOADED_KEY, String(Date.now())); window.location.reload(); return; }
+        if (Date.now() - last > 10 * 60_000) { ls.set(RELOADED_KEY, String(Date.now())); reloadBecause("a newer menu page from Boardly"); window.location.reload(); return; }
       }
       if (measure(sent, received, Number(data.now))) setClockEpoch((n) => n + 1);
       if (data.unchanged && cached.current) {
@@ -138,6 +143,7 @@ export default function Player() {
       if (data.restartId && data.restartId !== ls.get(RESTART_KEY)) {
         ls.set(RESTART_KEY, data.restartId);
         const n = native();
+        reloadBecause("Restart the TV, from the dashboard");
         if (n?.restartApp) n.restartApp(); else window.location.reload();
         return;
       }
@@ -168,9 +174,9 @@ export default function Player() {
         if (data.unchanged && prev.kind === "running" && !prev.offline && prev.config.rotation === cached.current!.rotation && prev.config.part === cached.current!.part) return prev;
         return { kind: "running", config: cached.current!, offline: false };
       });
-    } catch {
+    } catch (e) {
       // network down: keep showing the last known menu, quietly (the outage is reported to Boardly once it's back)
-      if (!ls.get(OFFLINE_SINCE_KEY)) ls.set(OFFLINE_SINCE_KEY, String(Date.now()));
+      if (!ls.get(OFFLINE_SINCE_KEY)) { ls.set(OFFLINE_SINCE_KEY, String(Date.now())); failReason(e).then((why) => note("checkin_failed", why)); }
       if (cached.current) setState((prev) => (prev.kind === "running" && prev.offline ? prev : { kind: "running", config: cached.current!, offline: true }));
     }
   }, []);
@@ -184,6 +190,7 @@ export default function Player() {
       keepAssets(cached.current.design);
     }
     registerOffline();
+    watchPage();
     poll();
     const t = setInterval(poll, POLL_MS);
     return () => clearInterval(t);

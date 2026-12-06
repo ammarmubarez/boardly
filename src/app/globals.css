@@ -1262,3 +1262,27 @@ td.nowrap, .nowrap { white-space: nowrap; }
 .pos-log ul { margin: 4px 0 0; padding-left: 18px; }
 label.check { display: flex; align-items: center; gap: 8px; font-size: 13.5px; margin: 4px 0 8px; }
 .price-src { font-size: 11px; font-weight: 600; color: var(--muted); background: var(--soft); border-radius: 999px; padding: 1px 7px; margin-left: 6px; }
+
+/* a TV's diagnostic log */
+.tvlog { display: flex; flex-direction: column; gap: 14px; }
+.tvlog-status { border-radius: 10px; padding: 12px 14px; background: var(--soft); border-left: 3px solid var(--line-2); }
+.tvlog-status.ok { border-left-color: #2f9e5b; }
+.tvlog-status.bad { border-left-color: #d9534f; }
+.tvlog-status p { margin: 6px 0 0; font-size: 13.5px; color: var(--ink-2); }
+.tvlog-readings { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 10px 16px; }
+.tvlog-readings > div { display: flex; flex-direction: column; gap: 2px; }
+.tvlog-readings > div b { font-size: 13.5px; font-weight: 600; }
+.tvlog-readings p { grid-column: 1 / -1; margin: 0; }
+.tvlog-bar { display: flex; align-items: center; gap: 8px; }
+.tvlog-bar select { width: auto; }
+.tvlog-day h4 { margin: 4px 0 6px; font-size: 12px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
+.tvlog-day ul { list-style: none; margin: 0; padding: 0; }
+.tvlog-ev { display: grid; grid-template-columns: 92px 10px 1fr auto; align-items: baseline; gap: 10px; padding: 7px 0; border-bottom: 1px solid var(--line); font-size: 13px; }
+.tvlog-ev time { color: var(--muted); font-variant-numeric: tabular-nums; }
+.tvlog-ev i { width: 8px; height: 8px; border-radius: 50%; background: var(--faint); align-self: center; }
+.tvlog-ev.bad i { background: #d9534f; }
+.tvlog-ev.warn i { background: #e0a526; }
+.tvlog-ev.ok i { background: #2f9e5b; }
+.tvlog-ev span { color: var(--ink-2); }
+.tvlog-src { font-size: 11px; color: var(--muted) !important; white-space: nowrap; }
+@media (max-width: 600px) { .tvlog-ev { grid-template-columns: 70px 10px 1fr; } .tvlog-src { display: none; } }

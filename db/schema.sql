@@ -353,6 +353,26 @@ create table if not exists email_log (
 );
 create index if not exists email_log_at_idx on email_log(created_at desc);
 
+-- A diagnostic log for each TV (src/lib/diagnostics.ts): what the TV app (0.8+) and the player page noticed
+-- (power, Wi-Fi, standby, crashes, restarts; kept on the TV while it's offline and sent when it's back) and what the
+-- server saw (missed check-ins, alerts, requests from the dashboard). `eid` is the TV's own id for an event, so one
+-- sent twice is kept once. Kept 30 days.
+create table if not exists tv_events (
+  id         uuid primary key default gen_random_uuid(),
+  screen_id  uuid not null references screens(id) on delete cascade,
+  at         timestamptz not null,
+  kind       text not null,
+  message    text not null default '',
+  source     text not null check (source in ('app', 'player', 'server')),
+  eid        text,
+  created_at timestamptz not null default now()
+);
+create unique index if not exists tv_events_eid on tv_events(screen_id, eid);
+create index if not exists tv_events_screen_at on tv_events(screen_id, at desc);
+-- the TV's latest health readings (Wi-Fi signal, memory, uptime, …), from its last diagnostics report
+alter table screens add column if not exists vitals jsonb;
+alter table screens add column if not exists vitals_at timestamptz;
+
 -- Point of sale: a franchise's Square account(s). Prices on the boards follow Square's (src/lib/pos.ts).
 -- Tokens are encrypted with APP_SECRET. `catalog` and `pos_locations` are Square's items and locations as of the
 -- last sync, for the dashboard to show without asking Square on every page view.
@@ -405,7 +425,7 @@ begin
   foreach t in array array['organizations','locations','menus','screens','users','sessions','assets','price_overrides',
                            'ai_settings','store_ai_settings','ai_usage','pairing_requests','asset_blobs',
                            'helpers','helper_jobs','activity','screen_outages','ai_prices','ai_keys','screen_snapshots','offline_alerts','email_log',
-                           'pos_connections','pos_links','pos_syncs'] loop
+                           'pos_connections','pos_links','pos_syncs','tv_events'] loop
     execute format('alter table %I enable row level security', t);
   end loop;
   if exists (select 1 from pg_roles where rolname = 'anon') then

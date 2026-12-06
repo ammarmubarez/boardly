@@ -280,6 +280,32 @@ per store (unless they turned *TV offline emails* off in Profile & settings), th
 home, franchise and store pages, and when the TV checks in again a second email says it's back. Simulated TVs and
 platform admins are left out. Emails need `RESEND_API_KEY` (see the table above); every try is kept in `email_log`.
 
+**Diagnostic log (app 0.8 for power, Wi-Fi and standby).** A screen's ··· menu on the store page → *Diagnostic log*
+(`src/components/TvLog.tsx`, `GET /api/screens/[id]/diag`). It shows whether the TV is online, the **likely reason**
+for its current or latest outage, its latest readings (network and Wi-Fi signal, how long the box has been on, free
+memory and storage, screen on or in standby, software versions) and everything logged in the last 1, 7 or 30 days, in
+the store's time, with a *Download* as text. Three sources write to `tv_events` (`src/lib/diagnostics.ts`, kept 30 days):
+
+- **the TV app (0.8+)**, in a file on the TV that outlives power cuts (`android/.../Diag.kt`): the box starting up and
+  whether it shut down cleanly first (if not: a power cut or the plug, with about how long it was off), shutting down,
+  Wi-Fi lost / back and weak signal (below −75 dBm), standby (screen off / on), Boardly leaving the screen (Home
+  button, another app), the page crashing, low memory, and how Android last closed the app (crash, out of memory,
+  force stop, update);
+- **the menu page** (any TV or browser, `src/app/player/diag.ts`): why it started, each failed check-in and why (no
+  Wi-Fi; Wi-Fi but no internet, found by trying Google's always-on address; or internet fine and Boardly not answering
+  or erroring), reaching Boardly again, errors, going to the background;
+- **Boardly**: each gap in check-ins and what it means, alerts, *Restart* / *See the screen* / *Update* requests and
+  who asked, the app version changing, the TV connecting.
+
+The TV keeps what happens while it's offline and sends it (`POST /api/device/diag`) right after it's back, else every
+5 minutes. How a cause is read: a gap the menu page didn't note means the page wasn't running at all, so the TV was
+**switched off, in standby or unplugged** (or the app was closed), not the internet; a gap it noted is **the TV on but
+unable to reach Boardly**, split into the store's internet and Boardly. While a TV is still offline and said nothing,
+the store's other TVs help: if they're online the store's internet works, so this TV is off or lost its own Wi-Fi; if
+they all went quiet together it was the store's internet or power. Older apps (0.3–0.7) get the menu page's and
+Boardly's entries but can't tell a power cut from standby; app 0.8 reaches them in the quiet hours, or now with
+*Update the TV app*.
+
 **Portrait TVs and menus across several TVs.** Each menu is made for one shape (*Made for* when creating it, and in
 the editor's slide panel): one landscape TV (1920×1080), one portrait TV (1080×1920), or 2–3 TVs side by side, landscape
 or portrait (`design.screen = { orientation, across }`; `canvasOf()` in `src/lib/design.ts` gives the canvas, e.g.

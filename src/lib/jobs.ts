@@ -1,5 +1,6 @@
 import { checkOfflineAlerts } from "./alerts";
 import { syncAll } from "./pos";
+import { pruneTvEvents } from "./diagnostics";
 
 /** Boardly's background work, started once per server (src/instrumentation.ts). */
 export function startJobs() {
@@ -14,4 +15,6 @@ export function startJobs() {
   const pos = () => syncAll().catch((e) => console.error("[pos]", e?.message ?? e));
   setTimeout(pos, 90_000);
   setInterval(pos, 10 * 60_000).unref?.();
+  // TVs' diagnostic logs keep 30 days
+  setInterval(() => pruneTvEvents().catch(() => {}), 6 * 3600_000).unref?.();
 }

@@ -3,7 +3,13 @@ package com.boardly.player
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.app.AlertDialog
+import android.content.BroadcastReceiver
+import android.content.ComponentCallbacks2
 import android.content.Context
+import android.content.IntentFilter
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
 import android.content.Intent
 import android.graphics.Color
 import android.graphics.Bitmap
@@ -81,6 +87,82 @@ class MainActivity : Activity() {
 
     private val prefs by lazy { getSharedPreferences("boardly", Context.MODE_PRIVATE) }
 
+    // 0.8: the diagnostic log ([Diag]) — a sign of life every minute and the Wi-Fi signal every 5
+    private var beats = 0
+    private val heartbeat = object : Runnable {
+        override fun run() {
+            Diag.alive(this@MainActivity)
+            if (beats++ % 5 == 0) Thread { Diag.checkSignal(applicationContext) }.start()
+            handler.postDelayed(this, 60_000)
+        }
+    }
+    private var stopped = false
+    private var lowMemoryAt = 0L
+    private var lostNetworkAt = 0L
+    private val network = object : ConnectivityManager.NetworkCallback() {
+        override fun onLost(n: Network) {
+            lostNetworkAt = System.currentTimeMillis()
+            Diag.add(applicationContext, "network_lost", "the box lost its Wi-Fi or network connection")
+        }
+        override fun onAvailable(n: Network) {
+            if (lostNetworkAt == 0L) return
+            val off = System.currentTimeMillis() - lostNetworkAt
+            lostNetworkAt = 0L
+            Diag.add(applicationContext, "network_back", "after ${Diag.minutes(off)}")
+        }
+    }
+    private val screen = object : BroadcastReceiver() {
+        override fun onReceive(c: Context, i: Intent) {
+            if (i.action == Intent.ACTION_SCREEN_OFF) Diag.add(applicationContext, "screen_off", "the box went to standby (the TV turned off with its remote, or the box's sleep timer)")
+            else if (i.action == Intent.ACTION_SCREEN_ON) Diag.add(applicationContext, "screen_on", "")
+        }
+    }
+
+    private fun startDiagnostics(first: Boolean) {
+        if (first) {
+            val how = when (intent?.getStringExtra(EXTRA_FROM)) {
+                "boot" -> "after the box started"
+                "updated" -> "after an app update"
+                else -> "opened"
+            }
+            Thread { Diag.appStarted(applicationContext, how) }.start()
+        }
+        try { getSystemService(ConnectivityManager::class.java).registerDefaultNetworkCallback(network) } catch (_: Exception) { }
+        try { registerReceiver(screen, IntentFilter().apply { addAction(Intent.ACTION_SCREEN_OFF); addAction(Intent.ACTION_SCREEN_ON) }) } catch (_: Exception) { }
+        handler.post(heartbeat)
+    }
+
+    private fun stopDiagnostics() {
+        try { getSystemService(ConnectivityManager::class.java).unregisterNetworkCallback(network) } catch (_: Exception) { }
+        try { unregisterReceiver(screen) } catch (_: Exception) { }
+    }
+
+    override fun onStop() {
+        super.onStop()
+        if (!isFinishing && !isChangingConfigurations) {
+            stopped = true
+            Diag.add(applicationContext, "app_background", "Boardly isn't on the screen (Home button, another app, the screensaver or standby)")
+        }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        if (stopped) { stopped = false; Diag.add(applicationContext, "app_foreground", "") }
+    }
+
+    @Suppress("DEPRECATION")
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        val bad = level == ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW || level == ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL || level == ComponentCallbacks2.TRIM_MEMORY_COMPLETE
+        if (!bad || System.currentTimeMillis() - lowMemoryAt < 30 * 60_000) return
+        lowMemoryAt = System.currentTimeMillis()
+        Diag.add(applicationContext, "low_memory", when (level) {
+            ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL -> "the box is almost out of memory"
+            ComponentCallbacks2.TRIM_MEMORY_COMPLETE -> "the box is out of memory; Android may close Boardly"
+            else -> "the box is running low on memory"
+        })
+    }
+
     /** The player page to show: saved on the TV, else the address built into the app (if one was). */
     private fun playerUrl(): String? =
         prefs.getString(KEY_URL, null) ?: BuildConfig.PLAYER_URL.takeUnless { it.contains("CHANGE-ME") }
@@ -93,6 +175,7 @@ class MainActivity : Activity() {
         val url = playerUrl()
         if (url == null) searchForServer() else web?.loadUrl(url)
         handler.postDelayed({ askForAutoStart() }, 2_000)
+        startDiagnostics(savedInstanceState == null)
     }
 
     /** Android 10+ (Google TV / onn) only lets the app reopen itself after a power cut with "Display over other apps". */
@@ -262,6 +345,7 @@ class MainActivity : Activity() {
 
                 override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
                     if (!request.isForMainFrame) return
+                    if (failures == 0) Diag.add(applicationContext, "page_error", "${error.description} (${request.url.host})")
                     failed = true
                     // No network at boot / wifi dropped / server off: show what the cache has and try again soon.
                     view.settings.cacheMode = WebSettings.LOAD_CACHE_ELSE_NETWORK
@@ -277,6 +361,7 @@ class MainActivity : Activity() {
 
                 override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
                     // WebView renderer was killed (low memory). Rebuild the view instead of crashing the app.
+                    Diag.add(applicationContext, "renderer_gone", if (detail.didCrash()) "it crashed; the app rebuilt it" else "Android ended it to free memory; the app rebuilt it")
                     handler.post { recreateWebView() }
                     return true
                 }
@@ -341,6 +426,7 @@ class MainActivity : Activity() {
     }
 
     override fun onDestroy() {
+        stopDiagnostics()
         Updater.InstallResult.listener = null
         handler.removeCallbacksAndMessages(null)
         web?.destroy()
@@ -529,6 +615,9 @@ class MainActivity : Activity() {
         // 0.7: "Restart the TV" and "See the screen" on the dashboard
         @JavascriptInterface fun restartApp() = host.restartApp()
         @JavascriptInterface fun captureScreen() = host.captureScreen()
+        // 0.8: the diagnostic log (power, Wi-Fi, standby, crashes) and the TV's readings, for Boardly
+        @JavascriptInterface fun diagnostics(): String = Diag.report(context)
+        @JavascriptInterface fun diagnosticsSent(upTo: String) { upTo.toLongOrNull()?.let { Diag.dropUpTo(context, it) } }
 
         companion object { const val PREFS = "boardly_page" }
     }
@@ -540,6 +629,8 @@ class MainActivity : Activity() {
         private const val RETRY_MS = 10_000L
         private const val SIX_HOURS_MS = 6 * 60 * 60 * 1000L
         private const val SNAPSHOT_WIDTH = 960
+        /** how the app was opened, from [BootReceiver]: "boot" or "updated" */
+        const val EXTRA_FROM = "boardly_from"
 
         /** "192.168.1.23" -> "http://192.168.1.23:3000/player"; "menus.example.com" -> "https://menus.example.com/player". */
         fun normalize(raw: String): String? {

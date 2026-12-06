@@ -1,3 +1,4 @@
+import { logTv } from "./diagnostics";
 import { q, q1 } from "./db";
 import { emailReady, sendEmail, simpleHtml } from "./email";
 import { hoursOf, openNow } from "./store-hours";
@@ -72,6 +73,7 @@ export async function checkOfflineAlerts(now = new Date()) {
     for (const t of tvs) {
       await q("insert into offline_alerts (screen_id, location_id, offline_since, alerted_at, emailed) values ($1, $2, $3, $4, $5)",
         [t.id, locationId, t.last_seen_at, now.toISOString(), sent]);
+      await logTv(t.id, "alert", sent ? `Emailed ${sent} ${sent === 1 ? "person" : "people"}` : "Shown on the dashboard (no emails sent)");
     }
   }
   return due.map((d) => ({ id: d.id, name: d.name, store: d.store }));
