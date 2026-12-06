@@ -7,11 +7,11 @@ import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { api } from "@/lib/client";
 import { FORMATS, TEMPLATES, canvasOf, type ScreenFormat } from "@/lib/design";
-import { ActionsMenu, Field, Kebab, Modal } from "./ui";
+import { ActionsMenu, Field, Kebab, Modal, type MenuItem } from "./ui";
 import { HelperConnect } from "./HelperConnect";
 import { MenuPicker, type PickerMenu } from "./MenuPicker";
 import { ScreenPeek } from "./ScreenPeek";
-import { TvHardware, hardwareText } from "./TvHardware";
+import { TvHardware, randomMac } from "./TvHardware";
 import { TvLog } from "./TvLog";
 import type { StoreFormOrg } from "@/lib/queries";
 import { TIMEZONES } from "@/lib/stores";
@@ -459,16 +459,25 @@ function deviceName(info: any): string {
   return /;\s*([^;()]+?)\s+Build\//.exec(ua)?.[1]?.trim() ?? "";
 }
 
-export function ScreenRow({ screen, menus, online, others }: {
-  screen: { id: string; name: string; menu_id: string | null; last_seen_at: string | null; claimed: boolean; menu_name: string | null; device_info?: any; app_code?: number; app_version?: string;
-    rotation?: number; span_part?: number | null; menu_screen?: ScreenFormat | null; serial?: string | null; mac?: string | null; hw_source?: string | null };
-  menus: { id: string; name: string }[];
-  online: boolean;
-  /** the store's other screens, for "Make this TV a different screen" */
+export type ScreenForActions = {
+  id: string; name: string; claimed: boolean; device_info?: any; app_code?: number; app_version?: string;
+  rotation?: number; span_part?: number | null; menu_screen?: ScreenFormat | null; serial?: string | null; mac?: string | null; hw_source?: string | null;
+  menu_name?: string | null;
+};
+
+/**
+ * A TV's ··· menu with everything that can be done to it (see the screen, diagnostic log, restart, update the app,
+ * swap, disconnect, delete, …) and the dialogs those open. The store page and the Stores tree both use it.
+ */
+export function ScreenActions({ screen, others, lead = [], extra = [], label }: {
+  screen: ScreenForActions;
+  /** the store's other screens, for "Swap with another TV" */
   others: { id: string; name: string; claimed: boolean }[];
+  /** items before / after the TV's own (e.g. Rename, Edit screen, Open store page) */
+  lead?: MenuItem[]; extra?: MenuItem[];
+  label?: string;
 }) {
   const { busy, error, run } = useAction();
-  const [name, setName] = useState(screen.name);
   const [identified, setIdentified] = useState(false);
   const [updateSent, setUpdateSent] = useState(false);
   const [swapOpen, setSwapOpen] = useState(false);
@@ -478,12 +487,8 @@ export function ScreenRow({ screen, menus, online, others }: {
   const [hw, setHw] = useState(false);
   const [setup, setSetup] = useState(false);
   const [restarted, setRestarted] = useState(false);
-  const nameRef = useRef<HTMLInputElement>(null);
-  useEffect(() => setName(screen.name), [screen.name]);
-  const device = screen.claimed ? deviceName(screen.device_info) : "";
-  const status = !screen.claimed ? { cls: "wait", text: "Waiting for a TV" } : online ? { cls: "on", text: "Online" } : { cls: "off", text: "Offline" };
-  const items = [
-    { label: "Rename", onClick: () => { nameRef.current?.focus(); nameRef.current?.select(); } },
+  const items: MenuItem[] = [
+    ...lead,
     { label: "Portrait or several TVs…", onClick: () => setSetup(true) },
     ...(screen.claimed && others.length > 0 ? [{ label: "Swap with another TV…", onClick: () => { setSwapWith(""); setSwapOpen(true); } }] : []),
     ...(screen.claimed ? [
@@ -501,8 +506,51 @@ export function ScreenRow({ screen, menus, online, others }: {
       }) },
       { label: "Disconnect TV", onClick: () => { if (confirm(`Disconnect the TV from "${screen.name}"? The screen and its menu are kept; a new TV can take its place.`)) run(() => api("POST", `/api/screens/${screen.id}/disconnect`)); } },
     ] : []),
+    ...extra,
     { label: "Delete screen", danger: true, onClick: () => { if (confirm(`Delete "${screen.name}"?${screen.claimed ? " Its TV will return to the code-entry screen." : ""}`)) run(() => api("DELETE", `/api/screens/${screen.id}`)); } },
   ];
+  return (
+    <>
+      <Kebab items={items} label={label} />
+      {error && <div className="err small">{error}</div>}
+      {setup && <ScreenSetup screen={screen} onClose={() => setSetup(false)} />}
+      {diag && <TvLog screenId={screen.id} name={screen.name} onClose={() => setDiag(false)} />}
+      {hw && <TvHardware screen={screen} onClose={() => setHw(false)} />}
+      {peek && <ScreenPeek screenId={screen.id} name={screen.name} open={peek} onClose={() => setPeek(false)} />}
+      <Modal open={swapOpen} onClose={() => setSwapOpen(false)} title="Swap with another TV">
+        <form onSubmit={(e) => { e.preventDefault(); if (swapWith) run(() => api("POST", `/api/screens/${screen.id}/swap`, { with: swapWith }), () => setSwapOpen(false)); }}>
+          <p className="dialog-lead">“{screen.name}” and the one you pick trade names and menus, so each physical TV shows what the other did.
+            Use it if two TVs got mixed up. Nothing needs to be done on the TVs; they change within 10 seconds.</p>
+          <div className="radio-list">
+            {others.map((o) => (
+              <label key={o.id} className="radio-row">
+                <input type="radio" name={`swap-${screen.id}`} value={o.id} checked={swapWith === o.id} onChange={() => setSwapWith(o.id)} />
+                <span>{o.name}</span>
+                <span className="muted small">{o.claimed ? "connected" : "no TV connected yet"}</span>
+              </label>
+            ))}
+          </div>
+          {error && <div className="err">{error}</div>}
+          <div className="dialog-foot inner"><Footer busy={busy} onCancel={() => setSwapOpen(false)} submit="Swap" /></div>
+        </form>
+      </Modal>
+    </>
+  );
+}
+
+export function ScreenRow({ screen, menus, online, others }: {
+  screen: ScreenForActions & { menu_id: string | null; last_seen_at: string | null; menu_name: string | null };
+  menus: { id: string; name: string }[];
+  online: boolean;
+  /** the store's other screens, for "Make this TV a different screen" */
+  others: { id: string; name: string; claimed: boolean }[];
+}) {
+  const { busy, error, run } = useAction();
+  const [name, setName] = useState(screen.name);
+  const nameRef = useRef<HTMLInputElement>(null);
+  useEffect(() => setName(screen.name), [screen.name]);
+  const device = screen.claimed ? deviceName(screen.device_info) : "";
+  const status = !screen.claimed ? { cls: "wait", text: "Waiting for a TV" } : online ? { cls: "on", text: "Online" } : { cls: "off", text: "Offline" };
   return (
     <tr>
       <td>
@@ -519,7 +567,6 @@ export function ScreenRow({ screen, menus, online, others }: {
         {screen.claimed && /BoardlySim/.test(screen.device_info?.ua ?? "") && <span className="pill none" style={{ marginLeft: 6 }} title="A TV in the TV simulator, not a real one. Left out of Analytics.">Simulated</span>}
         {(device || (screen.claimed && screen.app_code !== undefined)) && <div className="muted small device">{[device, screen.claimed ? `app ${screen.app_version || "0.3"}` : ""].filter(Boolean).join(" · ")}</div>}
         {mountText(screen) && <div className="muted small">{mountText(screen)}</div>}
-        {screen.claimed && hardwareText(screen) && <div className="muted small">{hardwareText(screen)}</div>}
       </td>
       <td>
         <select className="ghost" value={screen.menu_id ?? ""} disabled={busy} aria-label="Menu shown on this screen"
@@ -528,32 +575,37 @@ export function ScreenRow({ screen, menus, online, others }: {
           {menus.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
         </select>
       </td>
+      <td>{screen.claimed ? <HardwareField screenId={screen.id} field="serial" value={screen.serial ?? null} name={screen.name} /> : <span className="muted">—</span>}</td>
+      <td>{screen.claimed ? <HardwareField screenId={screen.id} field="mac" value={screen.mac ?? null} name={screen.name} /> : <span className="muted">—</span>}</td>
       <td className="muted small">{screen.last_seen_at ? new Date(screen.last_seen_at).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) : "—"}</td>
       <td className="right">
-        <Kebab items={items} />
-        {setup && <ScreenSetup screen={screen} onClose={() => setSetup(false)} />}
-        {diag && <TvLog screenId={screen.id} name={screen.name} onClose={() => setDiag(false)} />}
-        {hw && <TvHardware screen={screen} onClose={() => setHw(false)} />}
-        {peek && <ScreenPeek screenId={screen.id} name={screen.name} open={peek} onClose={() => setPeek(false)} />}
-        <Modal open={swapOpen} onClose={() => setSwapOpen(false)} title="Swap with another TV">
-          <form onSubmit={(e) => { e.preventDefault(); if (swapWith) run(() => api("POST", `/api/screens/${screen.id}/swap`, { with: swapWith }), () => setSwapOpen(false)); }}>
-            <p className="dialog-lead">“{screen.name}” and the one you pick trade names and menus, so each physical TV shows what the other did.
-              Use it if two TVs got mixed up. Nothing needs to be done on the TVs; they change within 10 seconds.</p>
-            <div className="radio-list">
-              {others.map((o) => (
-                <label key={o.id} className="radio-row">
-                  <input type="radio" name={`swap-${screen.id}`} value={o.id} checked={swapWith === o.id} onChange={() => setSwapWith(o.id)} />
-                  <span>{o.name}</span>
-                  <span className="muted small">{o.claimed ? "connected" : "no TV connected yet"}</span>
-                </label>
-              ))}
-            </div>
-            {error && <div className="err">{error}</div>}
-            <div className="dialog-foot inner"><Footer busy={busy} onCancel={() => setSwapOpen(false)} submit="Swap" /></div>
-          </form>
-        </Modal>
+        <ScreenActions screen={screen} others={others}
+          lead={[{ label: "Rename", onClick: () => { nameRef.current?.focus(); nameRef.current?.select(); } }]} />
       </td>
     </tr>
+  );
+}
+
+/**
+ * A TV box's serial number or MAC address, typed straight into the store page's table (saved when you leave the
+ * field). Boardly Helper fills them in by itself; see TvHardware for where to find them.
+ */
+export function HardwareField({ screenId, field, value, name }: { screenId: string; field: "serial" | "mac"; value: string | null; name: string }) {
+  const { busy, error, run } = useAction();
+  const [v, setV] = useState(value ?? "");
+  useEffect(() => setV(value ?? ""), [value]);
+  const label = field === "serial" ? "Serial number" : "MAC address";
+  return (
+    <div className="hw-field">
+      <input className="ghost mono" value={v} disabled={busy} placeholder="Add" aria-label={`${label} of ${name}`} spellCheck={false} autoComplete="off"
+        maxLength={field === "serial" ? 40 : 20}
+        title={field === "serial" ? "On the label under the box, or the TV's Settings → System → About" : "In the TV's Settings → Network & Internet → your Wi-Fi, or the router's device list"}
+        onChange={(e) => setV(e.target.value)}
+        onKeyDown={(e) => { if (e.key === "Enter") (e.target as HTMLInputElement).blur(); if (e.key === "Escape") { setV(value ?? ""); setTimeout(() => (e.target as HTMLInputElement).blur()); } }}
+        onBlur={() => { if (v.trim() !== (value ?? "")) run(() => api("PATCH", `/api/screens/${screenId}`, { [field]: v.trim() })); }} />
+      {field === "mac" && randomMac(value) && <span className="muted small" title="A private Wi-Fi address Android made up for this network: it changes if the TV joins another network or is reset">private</span>}
+      {error && <div className="err small">{error}</div>}
+    </div>
   );
 }
 
@@ -569,7 +621,7 @@ function mountText(s: { rotation?: number; span_part?: number | null; menu_scree
  * them. The TV changes within 10 seconds.
  */
 function ScreenSetup({ screen, onClose }: {
-  screen: { id: string; name: string; rotation?: number; span_part?: number | null; menu_screen?: ScreenFormat | null; menu_name: string | null };
+  screen: { id: string; name: string; rotation?: number; span_part?: number | null; menu_screen?: ScreenFormat | null; menu_name?: string | null };
   onClose: () => void;
 }) {
   const { busy, error, run } = useAction();

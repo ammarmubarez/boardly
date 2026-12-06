@@ -629,6 +629,12 @@ ul.list li:last-child { border-bottom: 0; }
 .name-edit svg { color: var(--muted); opacity: .55; flex: none; margin-left: -4px; }
 .name-edit:hover svg { opacity: 1; }
 .name-edit:focus-within svg { display: none; }
+.hw-field { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.hw-field input.ghost { width: 15ch; max-width: 15ch; min-width: 0; padding-left: 6px; padding-right: 6px; font-size: 12px; letter-spacing: .2px; }
+.hw-field .err { max-width: 18ch; font-size: 12px; }
+.tbl td:has(> .name-edit) { min-width: 150px; }
+.tbl td:has(> select.ghost) { min-width: 160px; }
+.hw-field input.ghost::placeholder { font-family: inherit; letter-spacing: 0; }
 /* Connect a TV → install from this computer */
 .linkish { display: inline; height: auto; padding: 0; border: 0; background: none; color: var(--blue); font: inherit; font-weight: 500; cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }
 .linkish:hover { background: none; color: var(--blue); text-decoration-thickness: 2px; }

@@ -104,7 +104,7 @@ export default async function LocationPage({ params }: { params: Promise<{ id: s
             action={<>{connectTv(true)} <AddScreenButton locationId={loc.id} menus={menus} defaultMenuId={loc.default_menu_id} secondary /></>} />
         ) : (
           <table className="tbl">
-            <thead><tr><th>TV name</th><th>Status</th><th>Showing</th><th>Last seen</th><th className="right" /></tr></thead>
+            <thead><tr><th>TV name</th><th>Status</th><th>Showing</th><th>Serial number</th><th>MAC address</th><th>Last seen</th><th className="right" /></tr></thead>
             <tbody>{screens.map((s: any) => <ScreenRow key={s.id} screen={{ ...s, last_seen_at: s.last_seen_at && String(s.last_seen_at) }} menus={menus} online={!!s.online}
               others={screens.filter((o: any) => o.id !== s.id).map((o: any) => ({ id: o.id, name: o.name, claimed: !!o.claimed }))} />)}</tbody>
           </table>

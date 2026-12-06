@@ -4,7 +4,8 @@ import { useState } from "react";
 import type { TvRow } from "@/lib/tvs";
 import { Kebab } from "./ui";
 import { TvLog } from "./TvLog";
-import { TvHardware, hardwareText, randomMac } from "./TvHardware";
+import { TvHardware } from "./TvHardware";
+import { HardwareField } from "./forms";
 
 /**
  * Every TV in the user's stores: which are down (store, its address, which TV, since when), and each box's serial
@@ -44,7 +45,7 @@ export function TvList({ rows, showOrg, initial }: { rows: TvRow[]; showOrg: boo
       ) : (
         <table className="tbl tvs">
           <thead>
-            <tr><th>Store</th><th>TV</th><th>Status</th><th>Serial / MAC</th><th /></tr>
+            <tr><th>Store</th><th>TV</th><th>Status</th><th>Serial number</th><th>MAC address</th><th /></tr>
           </thead>
           <tbody>
             {shown.map((r) => (
@@ -62,14 +63,8 @@ export function TvList({ rows, showOrg, initial }: { rows: TvRow[]; showOrg: boo
                   {r.online ? <span className="pill on">Online</span> : <span className="pill off">Offline</span>}
                   {!r.online && <div className="muted small">{r.last_seen_at ? `since ${since(r)}` : since(r)}{r.alerted ? " · during opening hours" : ""}</div>}
                 </td>
-                <td className="small">
-                  {hardwareText(r) ? (
-                    <>
-                      {r.serial && <div className="mono">SN {r.serial}</div>}
-                      {r.mac && <div className="mono">MAC {r.mac}{randomMac(r.mac) && <span className="muted" title="A private Wi-Fi address the TV uses on this network"> (private)</span>}</div>}
-                    </>
-                  ) : <button type="button" className="link" onClick={() => setHw(r)}>Add</button>}
-                </td>
+                <td><HardwareField screenId={r.id} field="serial" value={r.serial} name={r.name} /></td>
+                <td><HardwareField screenId={r.id} field="mac" value={r.mac} name={r.name} /></td>
                 <td className="right">
                   <Kebab items={[
                     { label: "Diagnostic log", onClick: () => setDiag(r) },

@@ -7,10 +7,6 @@ import { Field, Modal } from "./ui";
 /** A private (randomized) Wi-Fi MAC: the "locally administered" bit is set. */
 export const randomMac = (mac: string | null | undefined) => !!mac && (parseInt(mac.slice(0, 2), 16) & 2) === 2;
 
-/** "SN R9ONN… · MAC 1C:3B:…" for a TV's row, or "" when neither is known. */
-export const hardwareText = (s: { serial?: string | null; mac?: string | null }) =>
-  [s.serial ? `SN ${s.serial}` : "", s.mac ? `MAC ${s.mac}` : ""].filter(Boolean).join(" · ");
-
 /**
  * Type in (or correct) a TV box's serial number and MAC address. Boardly Helper fills them in by itself when it sets
  * up a TV or finds one that already runs Boardly; Android doesn't let the Boardly app read them.

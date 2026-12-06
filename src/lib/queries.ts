@@ -35,6 +35,9 @@ export async function listLocations(u: User, orgId?: string): Promise<LocationRo
 
 export interface ScreenTreeRow {
   id: string; location_id: string; name: string; menu_id: string | null; menu_name: string | null; claimed: boolean; online: boolean; last_seen_at: string | null;
+  /** for the TV's ··· menu (src/components/forms.tsx ScreenActions) */
+  device_info: Record<string, unknown>; app_version: string; rotation: number; span_part: number | null; menu_screen: ScreenFormat | null;
+  serial: string | null; mac: string | null; hw_source: string | null;
 }
 
 /** Every screen in the stores the user may see (optionally one franchise's), for the Stores tree. */
@@ -44,8 +47,9 @@ export async function listScreensTree(u: User, orgId?: string): Promise<ScreenTr
   if (orgId) params.push(orgId);
   const rows = await q<ScreenTreeRow>(
     `select s.id, s.location_id, s.name, s.menu_id, m.name as menu_name, (s.token_hash is not null) as claimed,
-            (s.token_hash is not null and s.last_seen_at > now() - interval '${ONLINE_SECONDS} seconds') as online, s.last_seen_at
-       from screens s join locations l on l.id = s.location_id left join menus m on m.id = s.menu_id
+            (s.token_hash is not null and s.last_seen_at > now() - interval '${ONLINE_SECONDS} seconds') as online, s.last_seen_at,
+            s.device_info, s.app_version, s.rotation, s.span_part, coalesce(m.design, dm.design)->'screen' as menu_screen, s.serial, s.mac, s.hw_source
+       from screens s join locations l on l.id = s.location_id left join menus m on m.id = s.menu_id left join menus dm on dm.id = l.default_menu_id
       where ${scope.where}${orgId ? ` and l.org_id = $${params.length}` : ""}
       order by s.name`,
     params,

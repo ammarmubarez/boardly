@@ -5,7 +5,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { LocationRow, ScreenTreeRow, StoreFormOrg, TreeMenu } from "@/lib/queries";
 import { Empty } from "./page";
 import { Kebab } from "./ui";
-import { AddScreenDialog, CreateLocationDialog, EditLocationDialog, EditOrgDialog, EditScreenDialog } from "./forms";
+import { AddScreenDialog, CreateLocationDialog, EditLocationDialog, EditOrgDialog, EditScreenDialog, ScreenActions } from "./forms";
 import { AiDialog } from "./AiDialog";
 import type { ScreenFormat, Slide } from "@/lib/design";
 import { MenuThumb } from "./MenuThumb";
@@ -150,11 +150,12 @@ export function StoreTree({ orgs, stores, screens, showOrg, emptyAction, menus =
                       : l.menu_name ? <Showing name={l.menu_name} note="store default" slide={slides.get(l.default_menu_id ?? "")} />
                       : <span className="muted">—</span>}</td>
                     <td />
-                    <td className="right">
-                      <Kebab label={`${s.name} actions`} items={[
-                        { label: "Edit screen", onClick: () => setDialog({ k: "editScreen", screen: s, store: l }) },
-                        { label: "Open store page", onClick: () => router.push(href) },
-                      ]} />
+                    {/* the menu's dialogs live in this cell: clicks in them mustn't reach the row (which opens Edit screen) */}
+                    <td className="right" onClick={(e) => e.stopPropagation()}>
+                      <ScreenActions label={`${s.name} actions`} screen={s}
+                        others={screens.filter((x) => x.location_id === l.id && x.id !== s.id)}
+                        lead={[{ label: "Edit screen", onClick: () => setDialog({ k: "editScreen", screen: s, store: l }) }]}
+                        extra={[{ label: "Open store page", onClick: () => router.push(href) }]} />
                     </td>
                   </tr>,
                 );
