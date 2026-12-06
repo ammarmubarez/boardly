@@ -100,6 +100,10 @@ Any Node host (Fly, Render, Railway, a VPS) plus a Postgres database.
 | `APP_SECRET` | Encrypts the AI keys franchises save. **Set it in production** to a long random string and keep it: if it changes, saved keys can't be read and have to be pasted again. Locally a random one is kept in `.data/app-secret`. |
 | `ANTHROPIC_API_KEY` | Optional server-wide default AI for franchises that haven't added their own key (with `AI_MODEL`, default Claude Opus 5.5, and `AI_EFFORT`: `low`, `medium` (default), `high`, `xhigh`, `max`). |
 | `OPENAI_API_KEY` + `OPENAI_MODEL`, `GEMINI_API_KEY` + `GEMINI_MODEL` | The same server-wide default with OpenAI or Gemini instead (used only if `ANTHROPIC_API_KEY` isn't set). |
+| `RESEND_API_KEY`, `EMAIL_FROM` | Emails for offline alerts, through [Resend](https://resend.com). `EMAIL_FROM` is the sender, e.g. `Boardly <alerts@yourdomain.com>`, on a domain verified in Resend. Without a key, alerts show on the dashboard only. |
+| `BOARDLY_PUBLIC_URL` | The dashboard's address, for links in emails. On Render it isn't needed (Render's own `RENDER_EXTERNAL_URL` is used). |
+| `CRON_SECRET` | Optional: lets an outside scheduler run the offline check with `POST /api/alerts/check` and header `x-cron-secret`. The server already runs it every minute by itself. |
+| `BOARDLY_NO_JOBS` | `1` turns off the server's once-a-minute offline check. |
 
 `npm run build && npm start`. Serve it over **HTTPS** (session cookies are `Secure` in production, so the dashboard
 needs it; the TV app also accepts plain `http://` so it can reach a computer on the store's own network).
@@ -262,6 +266,16 @@ draws that slide from the menu (with the store's prices). Only the latest one is
 A playing video can come out black in the picture. *Restart the TV* (`restartId`, asked within the last 2 minutes)
 makes app 0.7 throw away its WebView and start the page afresh, without leaving the app; a browser or an older app
 reloads the page. Each request is answered once (`boardly.restartRequest` / `boardly.snapshotRequest`).
+
+**Offline alerts during opening hours.** Each store has opening hours (store page → *Opening hours*; 7 AM – 9 PM
+every day until someone sets them; a closing time before the opening time runs past midnight, the same time for both is
+open 24 hours). The franchise's **TVs** tab turns alerts on or off and sets how long a TV must be offline first (5, 10
+(default), 15, 30 or 60 minutes). Every minute the server (`src/instrumentation.ts` → `src/lib/alerts.ts`) looks for
+TVs that haven't checked in for that long, counting only time the store was open, so a TV switched on a few minutes
+after opening isn't news. Each outage is alerted once: the franchise's owners and that store's managers get one email
+per store (unless they turned *TV offline emails* off in Profile & settings), the dashboard shows a red banner on the
+home, franchise and store pages, and when the TV checks in again a second email says it's back. Simulated TVs and
+platform admins are left out. Emails need `RESEND_API_KEY` (see the table above); every try is kept in `email_log`.
 
 **Boardly Helper: set up TVs from the dashboard (best for several TVs).** A website can't reach the TVs on a
 store's Wi-Fi, so a small Windows program does it: *Boardly Helper* (`helper/boardly-helper.cjs`, built into

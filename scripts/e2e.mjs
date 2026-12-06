@@ -345,6 +345,26 @@ const img = pic?.image ? await fetch(BASE + pic.image, { headers: { cookie: owne
 check("see the screen: the picture is shown on the dashboard", !!img && img.status === 200 && img.headers.get("content-type") === "image/jpeg" && Buffer.from(await img.arrayBuffer()).equals(jpeg));
 check("see the screen: another franchise can't see the picture", (await other.req("GET", `/api/screens/${tv1.id}/snapshot/image`)).status === 404);
 
+// --- offline alerts: opening hours, the franchise's setting, people's own emails ---
+const week = [null, [420, 1260], [420, 1260], [420, 1260], [420, 1260], [420, 1320], [480, 1080]];
+check("hours: a store's manager sets its opening hours", (await mgr.req("PUT", `/api/locations/${locB.id}/hours`, { hours: week })).status === 200);
+check("hours: not another store's", (await mgr.req("PUT", `/api/locations/${locA.id}/hours`, { hours: week })).status === 404
+  && (await other.req("PUT", `/api/locations/${locB.id}/hours`, { hours: week })).status === 404);
+check("hours: nonsense refused", (await owner.req("PUT", `/api/locations/${locB.id}/hours`, { hours: [[0, 5000]] })).status === 400);
+const hist = (await owner.req("GET", `/api/activity?store=${locB.id}`)).data;
+check("hours: the change is in the store's history", JSON.stringify(hist).includes("store.hours"));
+check("alerts: a manager can't change the franchise's setting", (await mgr.req("PATCH", `/api/orgs/${org.id}/alerts`, { on: false, minutes: 10 })).status === 403);
+check("alerts: only the offered times", (await owner.req("PATCH", `/api/orgs/${org.id}/alerts`, { on: true, minutes: 7 })).status === 400);
+const al = await owner.req("PATCH", `/api/orgs/${org.id}/alerts`, { on: true, minutes: 15 });
+check("alerts: the owner sets them to 15 minutes", al.status === 200 && al.data.minutes === 15 && al.data.on === true);
+check("alerts: another franchise can't", (await other.req("PATCH", `/api/orgs/${org.id}/alerts`, { on: false, minutes: 10 })).status === 404);
+check("alerts: a person turns their emails off", (await mgr.req("PATCH", "/api/account", { alertEmails: false })).status === 200
+  && (await mgr.req("PATCH", "/api/account", { alertEmails: "no" })).status === 400);
+check("alerts: only the platform admin runs the check by hand", (await owner.req("POST", "/api/alerts/check")).status === 403
+  && (await admin.req("POST", "/api/alerts/check")).status === 200);
+const storeHtml = await (await fetch(`${BASE}/admin/locations/${locB.id}`, { headers: { cookie: owner.cookie } })).text();
+check("alerts: the store page shows its opening hours", storeHtml.includes("Opening hours") && storeHtml.includes("Mon–Thu 7:00 AM – 9:00 PM"));
+
 check("disconnect keeps the screen", (await owner.req("POST", `/api/screens/${tv1.id}/disconnect`)).status === 200);
 check("disconnected TV is signed out", (await devA.req("GET", "/api/device/config", null, authA)).status === 401);
 const again = await new Client().req("POST", "/api/device/enroll", { code: multi.enroll_code });

@@ -8,6 +8,7 @@ import { PLAYER_VERSION } from "@/lib/player-version";
 import { appVersionOf, recordGap } from "@/lib/device";
 import { latestTvApp } from "@/lib/tv-app";
 import { shouldAutoUpdate } from "@/lib/tv-updates";
+import { screenBack } from "@/lib/alerts";
 
 /**
  * The TV polls this every ~10s. It doubles as the heartbeat (updates last_seen_at).
@@ -19,7 +20,7 @@ export const GET = route(async (req) => {
   if (!token) throw new HttpError(401, "Missing device token");
 
   const row = await q1<any>(
-    `select s.id as screen_id, s.name as screen_name, s.last_seen_at, s.app_code, s.app_silent, s.auto_update_at, s.auto_update_code, s.auto_update_note,
+    `select s.id as screen_id, s.name as screen_name, s.last_seen_at, s.offline_alert_at, s.app_code, s.app_silent, s.auto_update_at, s.auto_update_code, s.auto_update_note,
             l.timezone, coalesce(l.tv_update_from, o.tv_update_from) as update_from, coalesce(l.tv_update_to, o.tv_update_to) as update_to, o.tv_auto_update,
             coalesce(s.device_info->>'ua', '') like '%BoardlySim%' as simulated, l.name as location_name, l.id as location_id,
             m.id as menu_id, m.version, m.design,
@@ -47,6 +48,9 @@ export const GET = route(async (req) => {
   } else {
     await q("update screens set last_seen_at = now() where id = $1", [row.screen_id]);
   }
+
+  // it was alerted as offline: close the alert and tell people it's back (without making the TV wait)
+  if (row.offline_alert_at) screenBack(row.screen_id).catch((e) => console.error("[alerts]", e));
 
   // the store's quiet hours and a newer TV app: tell this TV to update itself, quietly (see tv-updates.ts)
   const latest = latestTvApp();

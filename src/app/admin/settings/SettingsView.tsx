@@ -8,11 +8,12 @@ import { ACCENTS, APPEARANCE_COOKIE, DEFAULT_APPEARANCE, appearanceCookie, apply
 import { Field, Modal } from "@/components/ui";
 import { Footer, useAction } from "@/components/forms";
 import { useTheme } from "@/components/AccountMenu";
+import { AlertEmailsToggle } from "@/components/Alerts";
 
 interface Me { id: string; name: string; email: string; role: string; scope: string; color: string; chosenColor: string; theme: ThemeChoice; appearance: Appearance }
 
 /** Square-style settings: each row says what it is, with its action on the right; edits open a dialog. */
-export function SettingsView({ me, otherDevices }: { me: Me; otherDevices: number }) {
+export function SettingsView({ me, otherDevices, alertEmails }: { me: Me; otherDevices: number; alertEmails: boolean | null }) {
   const [dialog, setDialog] = useState<"" | "profile" | "email" | "password">("");
   const [theme, setTheme] = useTheme(me.theme);
   const { busy, error, run } = useAction();
@@ -43,6 +44,14 @@ export function SettingsView({ me, otherDevices }: { me: Me; otherDevices: numbe
             onClick={() => run(() => api("DELETE", "/api/account/sessions"), () => setSignedOut(true))}>Sign out other devices</button>} />
         {error && <div className="err">{error}</div>}
       </section>
+
+      {alertEmails !== null && (
+        <section className="set-card">
+          <h2 className="set-title">Notifications</h2>
+          <Row title="TV offline emails" text="An email when one of your TVs goes offline while its store is open, and another when it's back."
+            action={<AlertEmailsToggle initial={alertEmails} />} />
+        </section>
+      )}
 
       <section className="set-card">
         <h2 className="set-title">Appearance</h2>

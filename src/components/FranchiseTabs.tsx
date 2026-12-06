@@ -1,10 +1,10 @@
 import Link from "next/link";
 
-/** Stores & TVs | TV updates | AI assistant | History tabs under a franchise's page head. */
+/** Stores & TVs | TVs (alerts and updates) | AI assistant | History tabs under a franchise's page head. */
 export function FranchiseTabs({ id, on }: { id: string; on: "overview" | "tv" | "ai" | "history" }) {
   const tabs = [
     { key: "overview", label: "Stores & TVs", href: `/admin/orgs/${id}` },
-    { key: "tv", label: "TV updates", href: `/admin/orgs/${id}/tv` },
+    { key: "tv", label: "TVs", href: `/admin/orgs/${id}/tv` },
     { key: "ai", label: "AI assistant", href: `/admin/orgs/${id}/ai` },
     { key: "history", label: "History", href: `/admin/orgs/${id}/history` },
   ];

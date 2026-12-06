@@ -7,7 +7,7 @@ import { AVATAR_COLORS } from "@/lib/avatars";
 
 /**
  * PATCH /api/account — your own profile: { name?, avatarColor?, theme?, appearance?: {accent?, density?, width?, text?},
- * email? + currentPassword }.
+ * email? + currentPassword, alertEmails? (offline-TV emails, for owners and managers) }.
  * Changing the sign-in email needs the current password.
  */
 export const PATCH = route(async (req) => {
@@ -47,6 +47,10 @@ export const PATCH = route(async (req) => {
     `update users set name = $2, email = $3, theme = $4, avatar_color = $5, appearance = $6::jsonb where id = $1
      returning name, email, theme, avatar_color, appearance`,
     [u.id, next.name, next.email, next.theme, next.avatar_color, JSON.stringify(appearance)]);
+  if ("alertEmails" in b) {
+    if (typeof b.alertEmails !== "boolean") throw new HttpError(400, "alertEmails must be true or false");
+    await q("update users set alert_emails = $2 where id = $1", [u.id, b.alertEmails]);
+  }
   if ("theme" in b) await setThemeCookie(next.theme);
   if (b.appearance) await setAppearanceCookie(appearance);
   return json(saved);

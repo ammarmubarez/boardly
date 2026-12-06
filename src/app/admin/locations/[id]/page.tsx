@@ -9,6 +9,9 @@ import { AddLoginButton, AddScreenButton, ConnectTvButton, CreateMenuButton, Edi
 import { TIMEZONES } from "@/lib/stores";
 import { Empty, PageHead, Section } from "@/components/page";
 import { StoreTabs } from "@/components/StoreTabs";
+import { OfflineBanner } from "@/components/OfflineBanner";
+import { OpenHoursEditor } from "@/components/Alerts";
+import { hoursOf, parseHours } from "@/lib/store-hours";
 
 export default async function LocationPage({ params }: { params: Promise<{ id: string }> }) {
   const u = await requireUser();
@@ -73,6 +76,7 @@ export default async function LocationPage({ params }: { params: Promise<{ id: s
         </>}
       />
       <StoreTabs id={loc.id} on="overview" />
+      <OfflineBanner scope={{ locationId: loc.id }} links={false} />
 
       {stepsDone < steps.length && (
         <section className="setup" aria-label="Store setup">
@@ -103,6 +107,10 @@ export default async function LocationPage({ params }: { params: Promise<{ id: s
               others={screens.filter((o: any) => o.id !== s.id).map((o: any) => ({ id: o.id, name: o.name, claimed: !!o.claimed }))} />)}</tbody>
           </table>
         )}
+      </Section>
+
+      <Section title="Opening hours" sub="Boardly emails the franchise owner and this store's managers when a TV goes offline while the store is open.">
+        <OpenHoursEditor storeId={loc.id} name={loc.name} hours={hoursOf(loc.open_hours)} isDefault={!parseHours(loc.open_hours)} />
       </Section>
 
       <Section title="Menus" sub={`Menus made for ${loc.name}, plus ${org.name}'s franchise-wide menus.`} aside={menuRows.length > 0 && createMenu(true)}>

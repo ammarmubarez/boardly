@@ -6,6 +6,7 @@ import { listLocations, listMenus, storeFormOrgs } from "@/lib/queries";
 import { CreateLocationButton, CreateOrgButton } from "@/components/forms";
 import { LocationsTable } from "@/components/LocationsTable";
 import { Empty, PageHead, Section, Tile, Tiles } from "@/components/page";
+import { OfflineBanner } from "@/components/OfflineBanner";
 
 export default async function Overview() {
   const u = await requireUser();
@@ -40,6 +41,7 @@ export default async function Overview() {
         sub={admin ? "Every franchise and store on Boardly." : "Here's how your stores are doing."}
         actions={admin ? <><CreateLocationButton orgs={formOrgs} secondary /><CreateOrgButton /></> : <CreateLocationButton orgs={formOrgs} />} />
 
+      <OfflineBanner scope={admin ? {} : { orgId: u.org_id! }} />
       <Tiles>
         {admin && <Tile label="Franchises" value={orgs.length} />}
         <Tile label="Stores" value={locations.length} />

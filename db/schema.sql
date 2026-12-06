@@ -318,6 +318,36 @@ create table if not exists ai_prices (
   updated_at    timestamptz not null default now()
 );
 
+-- Offline alerts: when a TV stops checking in while its store is open, the franchise's owners and that store's
+-- managers get an email (and the dashboard shows it) once it has been offline for offline_alert_minutes; another email
+-- says when it's back. Opening hours: 7 entries, Sunday first, each null (closed) or [from, to] in minutes after
+-- midnight, where to <= from runs past midnight and from = to is open all day. No hours set: 7 AM – 9 PM every day.
+alter table locations add column if not exists open_hours jsonb;
+alter table organizations add column if not exists offline_alerts boolean not null default true;
+alter table organizations add column if not exists offline_alert_minutes smallint not null default 10;
+alter table users add column if not exists alert_emails boolean not null default true;  -- a person can turn them off
+alter table screens add column if not exists offline_alert_at timestamptz;              -- this outage was alerted
+create table if not exists offline_alerts (
+  id            uuid primary key default gen_random_uuid(),
+  screen_id     uuid not null references screens(id) on delete cascade,
+  location_id   uuid not null references locations(id) on delete cascade,
+  offline_since timestamptz not null,   -- the TV's last check-in
+  alerted_at    timestamptz not null default now(),
+  back_at       timestamptz,
+  emailed       integer not null default 0  -- how many people the alert was emailed to
+);
+create index if not exists offline_alerts_loc_idx on offline_alerts(location_id, alerted_at desc);
+-- Every email Boardly tried to send (RESEND_API_KEY), for checking that alerts went out
+create table if not exists email_log (
+  id         uuid primary key default gen_random_uuid(),
+  created_at timestamptz not null default now(),
+  to_addr    text not null,
+  subject    text not null,
+  status     text not null check (status in ('sent', 'failed', 'skipped')),
+  error      text
+);
+create index if not exists email_log_at_idx on email_log(created_at desc);
+
 -- Hosted databases such as Supabase publish every table in the public schema through a web API for their
 -- browser roles (anon, authenticated). Boardly never uses that API: row level security with no policies shuts it,
 -- and those roles lose their grants. Boardly itself connects as the tables' owner, which RLS doesn't apply to.
@@ -326,7 +356,7 @@ declare t text;
 begin
   foreach t in array array['organizations','locations','menus','screens','users','sessions','assets','price_overrides',
                            'ai_settings','store_ai_settings','ai_usage','pairing_requests','asset_blobs',
-                           'helpers','helper_jobs','activity','screen_outages','ai_prices','ai_keys','screen_snapshots'] loop
+                           'helpers','helper_jobs','activity','screen_outages','ai_prices','ai_keys','screen_snapshots','offline_alerts','email_log'] loop
     execute format('alter table %I enable row level security', t);
   end loop;
   if exists (select 1 from pg_roles where rolname = 'anon') then

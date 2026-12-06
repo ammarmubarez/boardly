@@ -1,4 +1,5 @@
 import { q, q1 } from "./db";
+import { hoursOf, hoursSummary } from "./store-hours";
 import { hoursText } from "./tv-updates";
 import { getLocationFor, getMenuFor, HttpError, type User } from "./auth";
 import { assertMenuAssignable } from "./locations";
@@ -19,7 +20,7 @@ export type Action =
   | "prices.edit"
   | "store.create" | "store.edit" | "store.delete" | "store.code"
   | "screen.add" | "screen.edit" | "screen.delete" | "screen.swap" | "screen.disconnect"
-  | "franchise.create" | "franchise.rename" | "franchise.updates"
+  | "franchise.create" | "franchise.rename" | "franchise.updates" | "franchise.alerts" | "store.hours"
   | "team.add" | "team.edit" | "team.remove" | "team.password"
   | "ai.key" | "ai.remove";
 
@@ -170,6 +171,12 @@ export function describe(action: Action | string, before: any, after: any): Chan
       const t = (x: any) => !x ? "" : x.auto === false ? "Off" : x.from == null ? "The franchise's hours" : hoursText(x.from, x.to);
       return [{ label: "TV app updates", from: t(before), to: t(after) }];
     }
+    case "franchise.alerts": {
+      const t = (x: any) => !x ? "" : x.on === false ? "Off" : `After ${x.minutes} minutes`;
+      return [{ label: "Offline alerts", from: t(before), to: t(after) }];
+    }
+    case "store.hours":
+      return [{ label: "Opening hours", from: hoursSummary(hoursOf(before?.hours)), to: hoursSummary(hoursOf(after?.hours)) }];
     default:
       return [];
   }

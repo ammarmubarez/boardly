@@ -37,3 +37,9 @@ export function slugify(s: string): string {
   // "Mokafé" -> "mokafe": split accented letters into letter + accent, then drop the accent
   return s.normalize("NFKD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") || "org";
 }
+
+/** Compare two secrets without the time taken giving away how much of them matched. */
+export function safeEqual(a: string, b: string): boolean {
+  const x = Buffer.from(sha256(a), "hex"), y = Buffer.from(sha256(b), "hex");
+  return crypto.timingSafeEqual(x, y);
+}

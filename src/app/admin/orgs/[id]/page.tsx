@@ -8,6 +8,7 @@ import { StoreTree } from "@/components/StoreTree";
 import { FranchiseTabs } from "@/components/FranchiseTabs";
 import { AddLoginButton, CreateLocationButton, CreateMenuButton, OrgActions } from "@/components/forms";
 import { PageHead, Section, Tile, Tiles } from "@/components/page";
+import { OfflineBanner } from "@/components/OfflineBanner";
 
 /**
  * A franchise's own page, for platform admins and the franchise's owners: its stores and their TVs (each editable
@@ -44,6 +45,7 @@ export default async function OrgPage({ params }: { params: Promise<{ id: string
         actions={<><OrgActions org={org} canDelete={admin} />{addStore()}</>}
       />
       <FranchiseTabs id={org.id} on="overview" />
+      <OfflineBanner scope={{ orgId: org.id }} />
       <Tiles>
         <Tile label="Stores" value={locations.length} />
         <Tile label="TVs connected" value={screens} />
