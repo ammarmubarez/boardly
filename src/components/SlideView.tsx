@@ -238,6 +238,8 @@ function HtmlBlock({ el }: { el: HtmlEl }) {
  * that comes on halfway through shows the same moment as the TVs beside it.
  */
 export const SlideClock = createContext<{ began: number; now: () => number } | null>(null);
+/** This slide is next, loading out of sight (Slideshow.tsx): its videos load and wait on their first picture. */
+export const SlidePrepare = createContext(false);
 
 /**
  * A see-through background. "screen" drops the black (the extra contrast pushes an almost-black backdrop to true
@@ -249,6 +251,12 @@ const blendStyle = (b: "screen" | "multiply" | undefined): CSSProperties | null 
 function Video({ el }: { el: Extract<El, { type: "video" }> }) {
   const clock = useContext(SlideClock);
   const ref = useRef<HTMLVideoElement>(null);
+  // the next slide, loading out of sight: wait on the first picture, and play from the start once it's on screen
+  const preparing = useContext(SlidePrepare);
+  useEffect(() => {
+    const v = ref.current;
+    if (v && !preparing && v.paused && !v.ended) v.play().catch(() => {});
+  }, [preparing]);
   // hidden until it has a picture: until then an Android TV draws a grey box with a play icon in its place (also what
   // "See the screen" would show); the slide's background shows instead while the video loads
   const [shown, setShown] = useState(false);
@@ -258,8 +266,12 @@ function Video({ el }: { el: Extract<El, { type: "video" }> }) {
     if (v.readyState >= 2) return setShown(true);
     setShown(false);
     const on = () => setShown(true);
+    // a video that didn't load (the connection dropped, Boardly was busy): try again rather than stay blank
+    let tries = 0, t: ReturnType<typeof setTimeout> | undefined;
+    const retry = () => { if (tries++ < 5) t = setTimeout(() => v.load(), 2000 * tries); };
     v.addEventListener("loadeddata", on);
-    return () => v.removeEventListener("loadeddata", on);
+    v.addEventListener("error", retry);
+    return () => { clearTimeout(t); v.removeEventListener("loadeddata", on); v.removeEventListener("error", retry); };
   }, [el.assetId]);
   useEffect(() => {
     const v = ref.current;
@@ -267,14 +279,15 @@ function Video({ el }: { el: Extract<El, { type: "video" }> }) {
     const seek = () => {
       const into = (clock.now() - clock.began) / 1000;
       if (!(v.duration > 0) || into < 0.5) return;
-      v.currentTime = el.once ? Math.min(into, Math.max(0, v.duration - 0.05)) : into % v.duration;
+      const want = el.once ? Math.min(into, Math.max(0, v.duration - 0.05)) : into % v.duration;
+      if (Math.abs(v.currentTime - want) > 0.4) v.currentTime = want; // a seek makes the picture stop for a moment
     };
     if (v.readyState >= 1) seek(); else v.addEventListener("loadedmetadata", seek, { once: true });
     return () => v.removeEventListener("loadedmetadata", seek);
   }, [clock, el.once]);
   // "once": the video plays to its end and holds its last frame until the slide changes
   // without a clock (the editor) it loops, so it keeps playing while you work
-  return <video ref={ref} src={assetUrl(el.assetId)} autoPlay muted loop={!el.once || !clock} playsInline preload="auto"
+  return <video ref={ref} src={assetUrl(el.assetId)} autoPlay={!preparing} muted loop={!el.once || !clock} playsInline preload="auto"
     style={{ width: "100%", height: "100%", objectFit: el.fit, display: "block", borderRadius: el.radius ?? 0, opacity: shown ? 1 : 0,
       ...(el.framed && !el.blend ? { boxShadow: "0 24px 70px rgba(0,0,0,.45)", background: "#000" } : null), ...blendStyle(el.blend) }} />;
 }

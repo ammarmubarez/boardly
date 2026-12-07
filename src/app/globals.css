@@ -1345,6 +1345,11 @@ label.check { display: flex; align-items: center; gap: 8px; font-size: 13.5px; m
 .tr-layer { grid-area: 1 / 1; will-change: opacity, transform; }
 .tr-in { z-index: 1; animation-duration: var(--tr, .8s); animation-timing-function: cubic-bezier(.4, 0, .2, 1); animation-fill-mode: both; }
 .tr-out { z-index: 0; animation-duration: var(--tr, .8s); animation-timing-function: cubic-bezier(.4, 0, .2, 1); animation-fill-mode: both; }
+/* the next slide's video is loading: the slide that's leaving stays on top, still, until it has a picture (Slideshow.tsx) */
+.tr-hold { z-index: 2; }
+.tr-wait { z-index: 1; }
+/* the next slide, loading its videos out of sight */
+.tr-prep { z-index: -1; opacity: 0; pointer-events: none; }
 .tr-in.tr-fade { animation-name: tr-fade-in; }
 .tr-in.tr-fade-black { animation-name: tr-black-in; }
 .tr-out.tr-fade-black { animation-name: tr-black-out; }
