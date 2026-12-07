@@ -249,6 +249,18 @@ const blendStyle = (b: "screen" | "multiply" | undefined): CSSProperties | null 
 function Video({ el }: { el: Extract<El, { type: "video" }> }) {
   const clock = useContext(SlideClock);
   const ref = useRef<HTMLVideoElement>(null);
+  // hidden until it has a picture: until then an Android TV draws a grey box with a play icon in its place (also what
+  // "See the screen" would show); the slide's background shows instead while the video loads
+  const [shown, setShown] = useState(false);
+  useEffect(() => {
+    const v = ref.current;
+    if (!v) return;
+    if (v.readyState >= 2) return setShown(true);
+    setShown(false);
+    const on = () => setShown(true);
+    v.addEventListener("loadeddata", on);
+    return () => v.removeEventListener("loadeddata", on);
+  }, [el.assetId]);
   useEffect(() => {
     const v = ref.current;
     if (!v || !clock) return;
@@ -263,7 +275,7 @@ function Video({ el }: { el: Extract<El, { type: "video" }> }) {
   // "once": the video plays to its end and holds its last frame until the slide changes
   // without a clock (the editor) it loops, so it keeps playing while you work
   return <video ref={ref} src={assetUrl(el.assetId)} autoPlay muted loop={!el.once || !clock} playsInline preload="auto"
-    style={{ width: "100%", height: "100%", objectFit: el.fit, display: "block", borderRadius: el.radius ?? 0,
+    style={{ width: "100%", height: "100%", objectFit: el.fit, display: "block", borderRadius: el.radius ?? 0, opacity: shown ? 1 : 0,
       ...(el.framed && !el.blend ? { boxShadow: "0 24px 70px rgba(0,0,0,.45)", background: "#000" } : null), ...blendStyle(el.blend) }} />;
 }
 

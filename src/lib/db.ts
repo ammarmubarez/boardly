@@ -13,6 +13,8 @@ export interface Db {
   query<T = any>(sql: string, params?: unknown[]): Promise<T[]>;
   /** runs several statements (the schema) */
   exec(sql: string): Promise<void>;
+  /** statements on one connection, all kept or none (others see the result only once it's kept) */
+  tx<T>(fn: (query: Db["query"]) => Promise<T>): Promise<T>;
 }
 
 const g = globalThis as unknown as { __boardlyDb?: Promise<Db>; __boardlySchemaAt?: number };
@@ -39,14 +41,33 @@ async function create(): Promise<Db> {
     }
     // a dropped connection (the host restarted, a network blip) mustn't crash the server; the pool reconnects
     pool.on("error", (e) => console.warn("[boardly] database connection dropped:", e.message));
-    db = { query: async (sql, params) => (await pool.query(sql, params as any[])).rows, exec: async (sql) => { await pool.query(sql); } };
+    db = {
+      query: async (sql, params) => (await pool.query(sql, params as any[])).rows,
+      exec: async (sql) => { await pool.query(sql); },
+      tx: async (fn) => {
+        const c = await pool.connect();
+        try {
+          await c.query("begin");
+          const r = await fn(async (sql, params) => (await c.query(sql, params as any[])).rows);
+          await c.query("commit");
+          return r;
+        } catch (e) {
+          await c.query("rollback").catch(() => {});
+          throw e;
+        } finally { c.release(); }
+      },
+    };
   } else {
     const { PGlite } = await import("@electric-sql/pglite");
     const dir = process.env.PGLITE_DIR || path.join(process.cwd(), ".data", "pg");
     fs.mkdirSync(dir, { recursive: true });
     const pg = new PGlite(dir);
     await pg.exec(schema);
-    db = { query: async (sql, params) => (await pg.query(sql, params as any[])).rows as any[], exec: async (sql) => { await pg.exec(sql); } };
+    db = {
+      query: async (sql, params) => (await pg.query(sql, params as any[])).rows as any[],
+      exec: async (sql) => { await pg.exec(sql); },
+      tx: (fn) => pg.transaction((t) => fn(async (sql, params) => (await t.query(sql, params as any[])).rows as any[])),
+    };
   }
 
   await bootstrapAdmin(db);
@@ -85,6 +106,11 @@ export function getDb(): Promise<Db> {
 
 export async function q<T = any>(sql: string, params: unknown[] = []): Promise<T[]> {
   return (await getDb()).query<T>(sql, params);
+}
+
+/** Several statements kept together or not at all (src/lib/storage.ts uses it to rewrite a file in one go). */
+export async function tx<T>(fn: (query: Db["query"]) => Promise<T>): Promise<T> {
+  return (await getDb()).tx(fn);
 }
 
 export async function q1<T = any>(sql: string, params: unknown[] = []): Promise<T | null> {

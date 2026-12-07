@@ -6,6 +6,8 @@
  * exports) or HEVC on TVs that decode it (onn 4K, Chromecast, Fire TV). Before adding one, the dashboard checks it
  * really plays (`videoInfo`); a video that doesn't (e.g. ProRes) is refused with a note to export it as MP4.
  */
+import { fastStartFile } from "./faststart";
+
 export const MEDIA_ACCEPT = "image/png,image/jpeg,image/webp,image/gif,video/mp4,video/webm,video/quicktime,video/x-m4v,.mov,.m4v";
 export const MEDIA_NAMES = "PNG, JPG, WebP, GIF, MP4, MOV or WebM";
 
@@ -69,6 +71,9 @@ function put(url: string, body: Blob, onBytes: (n: number) => void): Promise<{ o
  */
 export async function uploadFile(file: File, orgId: string, onProgress?: (pct: number) => void, locationId?: string | null): Promise<{ id: string; url: string; mime: string }> {
   if (file.size > MAX_UPLOAD) throw new Error(`“${file.name}” is ${Math.round(file.size / 1048576)} MB. Files can be up to ${MAX_UPLOAD / 1048576} MB: export a shorter or smaller (1080p) version.`);
+  // a video saved with its index at the end (a .mov from a Mac, often) can't start until it's all downloaded: put the
+  // index first, so TVs start playing it straight away (same size, nothing re-encoded; src/lib/faststart.ts)
+  const data = mediaKind(file) === "video" ? await fastStartFile(file) : file;
   const res = await fetch("/api/assets", {
     method: "POST", headers: { "content-type": "application/json" },
     // locationId: the store it's for (an upload from a store's menu), so the store's share of the room is known
@@ -78,7 +83,7 @@ export async function uploadFile(file: File, orgId: string, onProgress?: (pct: n
   if (!res.ok) throw new Error(s.error || `Couldn't upload “${file.name}”`);
   const parts = Math.max(1, Math.ceil(file.size / PART));
   for (let n = 0; n < parts; n++) {
-    const body = file.slice(n * PART, (n + 1) * PART);
+    const body = data.slice(n * PART, (n + 1) * PART);
     let r: Awaited<ReturnType<typeof put>> = { ok: false, status: 0 };
     for (let tries = 0; tries < 4; tries++) {
       r = await put(`/api/assets/${s.id}?n=${n}`, body, (b) => onProgress?.(Math.min(99, Math.round(((n * PART + b) / Math.max(file.size, 1)) * 100))));
@@ -88,7 +93,7 @@ export async function uploadFile(file: File, orgId: string, onProgress?: (pct: n
     if (!r.ok) throw new Error(`Couldn't upload “${file.name}”: ${r.error || "Boardly didn't answer"}. Try again.`);
   }
   onProgress?.(100);
-  try { local.set(s.id, URL.createObjectURL(file)); } catch {}
+  try { local.set(s.id, URL.createObjectURL(data)); } catch {}
   return { id: s.id, url: `/api/assets/${s.id}`, mime: s.mime };
 }
 

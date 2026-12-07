@@ -309,7 +309,12 @@ check("reject html upload", (await owner.req("POST", "/api/assets", badFd)).stat
     const ab = new Uint8Array(await across.arrayBuffer());
     check("a range across two pieces is right", across.status === 206 && ab.length === 20 && ab.every((b, i) => b === bytes[PART - 10 + i]));
     const open = await fetch(`${BASE}/api/assets/${id}`, { headers: { range: "bytes=100-" } });
-    check("an open range gets at most one piece", open.status === 206 && open.headers.get("content-range") === `bytes 100-${PART + 99}/${size}` && (await open.arrayBuffer()).byteLength === PART);
+    check("an open range gets at most the rest of its piece", open.status === 206 && open.headers.get("content-range") === `bytes 100-${PART - 1}/${size}` && (await open.arrayBuffer()).byteLength === PART - 100);
+    const next = await fetch(`${BASE}/api/assets/${id}`, { headers: { range: `bytes=${PART}-` } });
+    const nb = new Uint8Array(await next.arrayBuffer());
+    check("the next ask gets the next whole piece", next.status === 206 && nb.length === PART && nb.every((b, i) => b === bytes[PART + i]));
+    const again = new Uint8Array(await (await fetch(`${BASE}/api/assets/${id}`, { headers: { range: `bytes=${PART + 5}-${PART + 14}` } })).arrayBuffer());
+    check("a part of a piece kept in memory is right", again.length === 10 && again.every((b, i) => b === bytes[PART + 5 + i]));
     check("a finished upload can't be changed", (await put(0, bytes.subarray(0, PART))).status === 409);
     const lib = await owner.req("GET", `/api/assets?orgId=${org.id}`);
     check("the franchise's files list it", lib.status === 200 && lib.data[0]?.id === id && lib.data[0].filename === "Loop 3.mov");

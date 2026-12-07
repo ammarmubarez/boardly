@@ -9,8 +9,9 @@ const ID = /^[0-9a-f-]{36}$/;
 /**
  * Serves uploaded media. Public by design (ids are random UUIDs) so TVs can fetch them without
  * credentials. Supports HTTP Range, which Android TV's video player requires for MP4 seeking. A range is answered
- * with at most one piece (4 MB): players ask for "bytes=0-" and then carry on from where the answer ended, so the
- * server never reads a whole video into memory. A request for the whole file is streamed a piece at a time.
+ * with at most the rest of one stored piece (4 MB): players ask for "bytes=0-" and then carry on from where the answer
+ * ended, so the server never reads a whole video into memory, and the next ask starts on a piece, which the server
+ * keeps in memory for the next TV (src/lib/storage.ts). A request for the whole file is streamed a piece at a time.
  */
 export async function GET(req: Request, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -35,7 +36,9 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
       start = Math.max(0, size - parseInt(range[2], 10));
       end = size - 1;
     }
-    end = Math.min(end, size - 1, start + PART - 1);
+    // an open range ("bytes=X-", what players send) ends with its piece; a small closed one is answered as asked
+    const pieceEnd = (Math.floor(start / PART) + 1) * PART - 1;
+    end = Math.min(end, size - 1, range[2] && end - start < PART ? start + PART - 1 : pieceEnd);
     if (start > end || start >= size) {
       return new Response(null, { status: 416, headers: { "Content-Range": `bytes */${size}` } });
     }
