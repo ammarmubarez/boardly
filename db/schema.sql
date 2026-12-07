@@ -420,6 +420,8 @@ alter table locations add column if not exists pos_connection_id uuid references
 alter table locations add column if not exists pos_location_id text;
 -- a card surcharge (percent) that the point of sale's prices include; Boardly takes it off so the boards show cash prices
 alter table pos_connections add column if not exists card_fee numeric(5,2) not null default 0;
+-- how often Boardly checks the point of sale for new prices, in minutes (null: Clover 2, Square 10, as Square also tells Boardly at once)
+alter table pos_connections add column if not exists sync_minutes int;
 -- a price on the boards ("category|item|size", see src/lib/prices.ts) and the Square item variation it follows.
 -- No row: matched by name. A row with no variation: never synced.
 create table if not exists pos_links (

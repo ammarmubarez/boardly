@@ -2,6 +2,7 @@ import { q, q1 } from "./db";
 import { decrypt, encrypt } from "./secrets";
 import { applyPrices, cashCents, extractPrices, type PriceEntry } from "./prices";
 export { cashCents, MAX_CARD_FEE } from "./prices";
+import { syncEvery } from "./prices";
 import type { Design } from "./design";
 import * as sq from "./square";
 import * as clover from "./clover";
@@ -26,6 +27,8 @@ export interface Connection {
   catalog: sq.SqItem[]; pos_locations: sq.SqLocation[]; last_sync_at: string | null; last_sync_error: string | null;
   /** the card surcharge (percent) its prices include, taken off for the boards; 0: none (Postgres numeric, so a string) */
   card_fee: string | number;
+  /** how often it's checked, in minutes; null: the provider's default (syncEvery in src/lib/prices.ts) */
+  sync_minutes: number | null;
 }
 export interface PriceChange { store: string; menu: string; item: string; from: string; to: string; key?: string }
 
@@ -310,14 +313,33 @@ async function applySquarePrices(c: Connection, items: sq.SqItem[]): Promise<Pri
   return changed;
 }
 
-/** Every Square and Clover account, one after another (the server's job every 10 minutes). */
+/** Every Square and Clover account, one after another. */
 export async function syncAll() {
   const all = await q<{ id: string }>("select id from pos_connections order by last_sync_at nulls first");
   for (const c of all) await sync(c.id);
 }
 
+/**
+ * The accounts whose turn it is (the server looks every minute): each is checked every sync_minutes, by default
+ * Clover every 2 minutes and Square every 10 (Square also says at once when its catalog changes; Clover can't, for a
+ * store connected with an API token). A Clover check is two requests, far within Clover's limits.
+ */
+export async function syncDue() {
+  const due = await q<{ id: string }>(
+    `select id from pos_connections
+      where last_sync_at is null
+         or last_sync_at < now() - make_interval(mins => coalesce(sync_minutes, case when provider = 'square' then 10 else 2 end)) + interval '20 seconds'
+      order by last_sync_at nulls first`);
+  for (const c of due) await sync(c.id);
+}
+
+/** How often Boardly checks this account (minutes, one of SYNC_CHOICES). */
+export async function setSyncMinutes(c: Connection, minutes: number) {
+  await q("update pos_connections set sync_minutes = $2 where id = $1", [c.id, minutes]);
+}
+
 /** Which board prices at a store come from Square (for its Prices page). */
-export async function squareKeys(storeId: string): Promise<{ merchant: string; provider: string; keys: Set<string> } | null> {
+export async function squareKeys(storeId: string): Promise<{ merchant: string; provider: string; every: number; keys: Set<string> } | null> {
   const s = await q1<{ org_id: string; pos_connection_id: string | null; pos_location_id: string | null }>(
     "select org_id, pos_connection_id, pos_location_id from locations where id = $1", [storeId]);
   if (!s?.pos_connection_id || !s.pos_location_id) return null;
@@ -330,7 +352,7 @@ export async function squareKeys(storeId: string): Promise<{ merchant: string; p
     const hit = l.variation ? byId.get(l.variation) : undefined;
     if (hit && sq.priceAt(hit.item, hit.v, s.pos_location_id) != null) keys.add(key);
   }
-  return { merchant: c.merchant_name || providerName(c), provider: providerName(c), keys };
+  return { merchant: c.merchant_name || providerName(c), provider: providerName(c), every: syncEvery(c), keys };
 }
 
 // ------------------------------------------------------------------ who may

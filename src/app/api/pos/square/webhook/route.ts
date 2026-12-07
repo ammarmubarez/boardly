@@ -5,7 +5,7 @@ import { sync } from "@/lib/pos";
 
 /**
  * POST /api/pos/square/webhook — Square says a seller's catalog changed (event catalog.version.updated); their
- * prices sync right away instead of within 10 minutes. Signed with SQUARE_WEBHOOK_SIGNATURE_KEY over the
+ * prices sync right away instead of at the next check. Signed with SQUARE_WEBHOOK_SIGNATURE_KEY over the
  * notification URL (SQUARE_WEBHOOK_URL, or <site>/api/pos/square/webhook) and the body.
  */
 export async function POST(req: Request) {

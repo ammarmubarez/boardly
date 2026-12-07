@@ -115,3 +115,7 @@ export function cashCents(cents: number, fee: number | string | null | undefined
   return f > 0 ? Math.round((cents * 100) / (100 + f)) : cents;
 }
 export const MAX_CARD_FEE = 10;
+
+/** How often Boardly can check a point of sale for new prices (minutes), and how often it does unless told. */
+export const SYNC_CHOICES = [1, 2, 5, 10, 15, 30] as const;
+export const syncEvery = (c: { provider?: string; sync_minutes?: number | null }) => c.sync_minutes ?? (c.provider === "square" ? 10 : 2);

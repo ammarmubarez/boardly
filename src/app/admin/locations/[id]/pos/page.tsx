@@ -4,12 +4,12 @@ import { requireUser, getLocationFor, HttpError } from "@/lib/auth";
 import { q, q1 } from "@/lib/db";
 import { cashCents, connectionsOf, linksFor, providerName, type PriceChange } from "@/lib/pos";
 import { priceAt } from "@/lib/square";
-import { extractPrices, type PriceEntry } from "@/lib/prices";
+import { extractPrices, syncEvery, type PriceEntry } from "@/lib/prices";
 import type { Design } from "@/lib/design";
 import { oauthReady } from "@/lib/square";
 import { PageHead, Section, StatusPill } from "@/components/page";
 import { StoreTabs } from "@/components/StoreTabs";
-import { CashPrices, ConnectClover, ConnectSquare, PosAccountActions, PosItems, StoreLocationSelect, type ItemRow, type LocOption } from "@/components/Pos";
+import { CashPrices, ConnectClover, SyncEvery, ConnectSquare, PosAccountActions, PosItems, StoreLocationSelect, type ItemRow, type LocOption } from "@/components/Pos";
 
 const money = (c: number | null) => (c == null ? "price set at the register" : `$${(c / 100).toFixed(2)}`);
 const ago = (iso: string | null) => {
@@ -50,6 +50,7 @@ export default async function StorePosPage({ params, searchParams }: { params: P
   // the prices on this store's boards: franchise-wide menus and its own
   let rows: ItemRow[] = [], options: { id: string; label: string }[] = [], followed: { label: string; cents: number }[] = [];
   const fee = Number(mine?.card_fee) || 0;
+  const every = mine ? syncEvery(mine) : 10;
   let syncs: { id: string; created_at: string; error: string | null; who: string | null; details: PriceChange[] }[] = [];
   if (mine) {
     const menus = await q<{ id: string; design: Design }>("select id, design from menus where org_id = $1 and (location_id is null or location_id = $2) order by location_id nulls first, name", [loc.org_id, loc.id]);
@@ -94,7 +95,7 @@ export default async function StorePosPage({ params, searchParams }: { params: P
 
       {mine ? (
         <>
-          <Section title={`Connected to ${name}`} sub={`Boardly checks ${name} every 10 minutes${mine.provider === "square" ? " (right away when Square says the catalog changed)" : ""}. It never changes anything in ${name}.`}>
+          <Section title={`Connected to ${name}`} sub={`Boardly checks ${name} for new prices every ${every === 1 ? "minute" : `${every} minutes`}${mine.provider === "square" ? " (right away when Square says the catalog changed)" : ""}. It never changes anything in ${name}.`}>
             <div className="pos-store">
               <div>
                 <div className="pos-store-name"><b>{mine.merchant_name || name}</b>{mine.environment === "sandbox" && <StatusPill tone="wait">Sandbox</StatusPill>}</div>
@@ -106,6 +107,7 @@ export default async function StorePosPage({ params, searchParams }: { params: P
               </div>
               {canManage && <PosAccountActions id={mine.id} name={mine.merchant_name || name} provider={name} store={{ id: loc.id, name: loc.name }} />}
             </div>
+            {canManage && <div className="pos-store-loc"><SyncEvery id={mine.id} minutes={every} provider={name} /></div>}
             {canManage && mine.provider === "square" && mine.pos_locations.length > 1 && (
               <div className="pos-store-loc">
                 <span className="muted small">Square location for {loc.name}</span>

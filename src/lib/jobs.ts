@@ -1,5 +1,5 @@
 import { checkOfflineAlerts } from "./alerts";
-import { syncAll } from "./pos";
+import { syncDue } from "./pos";
 import { pruneTvEvents } from "./diagnostics";
 import { fastStartVideos } from "./storage";
 
@@ -12,10 +12,16 @@ export function startJobs() {
   const run = () => checkOfflineAlerts().catch((e) => console.error("[alerts]", e?.message ?? e));
   setTimeout(run, 30_000); // let the server and the database start first
   setInterval(run, 60_000).unref?.();
-  // prices from Square, for franchises that connected it (a Square webhook makes it sooner)
-  const pos = () => syncAll().catch((e) => console.error("[pos]", e?.message ?? e));
+  // prices from Square and Clover: each account when its turn comes (every few minutes, set per account; a Square
+  // webhook makes it sooner). One round at a time, in case a slow point of sale takes over a minute.
+  let posBusy = false;
+  const pos = async () => {
+    if (posBusy) return;
+    posBusy = true;
+    try { await syncDue(); } catch (e) { console.error("[pos]", (e as Error)?.message ?? e); } finally { posBusy = false; }
+  };
   setTimeout(pos, 90_000);
-  setInterval(pos, 10 * 60_000).unref?.();
+  setInterval(pos, 60_000).unref?.();
   // videos uploaded with their index at the end start slowly on TVs: move it to the front once
   setTimeout(() => fastStartVideos().catch((e) => console.error("[storage]", e?.message ?? e)), 60_000);
   // TVs' diagnostic logs keep 30 days

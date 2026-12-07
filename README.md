@@ -106,7 +106,7 @@ Any Node host (Fly, Render, Railway, a VPS) plus a Postgres database.
 | `BOARDLY_NO_JOBS` | `1` turns off the server's background work (the once-a-minute offline check and the 10-minute Square and Clover sync). |
 | `SQUARE_APPLICATION_ID`, `SQUARE_APPLICATION_SECRET` | Boardly's Square app (Square Developer dashboard → your app → OAuth), so franchises can *Connect Square* by signing in. Without them, a franchise can still connect with an access token from its own Square app. |
 | `SQUARE_ENVIRONMENT` | `sandbox` while testing with Square's test accounts; `production` (default) for real sellers. |
-| `SQUARE_WEBHOOK_SIGNATURE_KEY` | Optional: the signature key of a Square webhook subscription to `catalog.version.updated` at `<site>/api/pos/square/webhook`, so a price changed in Square syncs at once instead of within 10 minutes. `SQUARE_WEBHOOK_URL` if the subscription's URL differs. |
+| `SQUARE_WEBHOOK_SIGNATURE_KEY` | Optional: the signature key of a Square webhook subscription to `catalog.version.updated` at `<site>/api/pos/square/webhook`, so a price changed in Square syncs at once instead of at the next check (every 10 minutes for Square unless the store changes it). `SQUARE_WEBHOOK_URL` if the subscription's URL differs. |
 
 `npm run build && npm start`. Serve it over **HTTPS** (session cookies are `Secure` in production, so the dashboard
 needs it; the TV app also accepts plain `http://` so it can reach a computer on the store's own network).
@@ -345,7 +345,7 @@ stores: another store's tab offers *Use {franchise}'s Square account* and a loca
 a Square location (`locations.pos_connection_id`, `pos_location_id`; matched by name when connecting, changed on the
 store's tab). *Disconnect* on a store unlinks only that store; the account is removed once no store uses it, and each price on the boards (`category|item|size`) follows a Square item
 variation: matched by name (and size, e.g. "HOT 12 oz" ↔ "12 oz"), or picked by hand, or *Don't sync*
-(`pos_links`). A sync (every 10 minutes, *Sync now*, or a Square webhook) reads Square's catalog and writes each
+(`pos_links`). A sync (every few minutes, set per account on the Point of sale page: Clover every 2 and Square every 10 by default, choices 1–30; *Sync now*; or a Square webhook) reads Square's catalog and writes each
 store's price where it differs, in the board's own style ("$4.50" stays "$X.XX"): a store's own price on a
 franchise-wide menu, or the price in the store's own menu. Square's location price wins over its default. TVs get it
 at their next check-in. The changes are listed under *Recent price changes* (`pos_syncs`), and a store's Prices
@@ -359,7 +359,7 @@ Latin America, or Sandbox). `src/lib/clover.ts` reads
 `/v3/merchants/{id}` and `/v3/merchants/{id}/items?expand=categories,itemGroup,options` (and `item_groups`): an item
 group ("Latte") with its variants becomes one item with a variation per variant, named by its options ("12 oz");
 a single item has one; a price set at the register (`VARIABLE`) is never synced. From there it's the same as Square:
-the same name matching, picks, syncs every 10 minutes (Clover sends no webhook here) and price marks
+the same name matching, picks, syncs every 2 minutes by default (Clover sends no webhook to a store connected with an API token; the store can choose 1–30 minutes) and price marks
 (`pos_connections.provider = 'clover'`, its region in `environment`). `CLOVER_BASE_URL` replaces Clover's address,
 for tests only. Toast isn't supported yet: it only opens its API to approved partners.
 

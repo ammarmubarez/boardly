@@ -2,7 +2,7 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { api } from "@/lib/client";
-import { cashCents, MAX_CARD_FEE } from "@/lib/prices";
+import { cashCents, MAX_CARD_FEE, SYNC_CHOICES } from "@/lib/prices";
 import { Field, Kebab, Modal } from "./ui";
 
 /** Connect a Square account: sign in with Square, or paste an access token from the seller's own Square app. */
@@ -149,6 +149,31 @@ const dollars = (c: number) => `$${(c / 100).toFixed(2)}`;
  * Fresh Mozz $8.84 for $8.50 cash at 4%), so Boardly takes the surcharge off before it writes prices to the boards.
  * `items` are the point-of-sale prices this store's boards follow, for the example and the check for odd results.
  */
+/** How often Boardly checks the point of sale for new prices. */
+export function SyncEvery({ id, minutes, provider }: { id: string; minutes: number; provider: string }) {
+  const router = useRouter();
+  const [value, setValue] = useState(minutes);
+  const [note, setNote] = useState<{ ok: boolean; text: string } | null>(null);
+  async function change(m: number) {
+    const before = value;
+    setValue(m); setNote(null);
+    try {
+      await api("PATCH", `/api/pos/${id}`, { syncMinutes: m });
+      setNote({ ok: true, text: "Saved" });
+      router.refresh();
+    } catch (e: any) { setValue(before); setNote({ ok: false, text: e.message }); }
+  }
+  return (
+    <label className="pos-every">
+      <span className="muted small">Check {provider} for new prices every</span>
+      <select value={value} onChange={(e) => change(Number(e.target.value))} aria-label={`How often Boardly checks ${provider}`}>
+        {SYNC_CHOICES.map((m) => <option key={m} value={m}>{m === 1 ? "minute" : `${m} minutes`}</option>)}
+      </select>
+      {note && <span className={`small ${note.ok ? "muted" : "err-text"}`}>{note.text}</span>}
+    </label>
+  );
+}
+
 export function CashPrices({ id, fee, provider, items, canManage }: { id: string; fee: number; provider: string; items: { label: string; cents: number }[]; canManage: boolean }) {
   const router = useRouter();
   const [on, setOn] = useState(fee > 0);
