@@ -684,7 +684,7 @@ on each franchise's **History** tab and on each store's **History** tab; filter 
   versions in use, and the **platform**: database size against its limit, uploads, the running version.
 - **AI prices** (dollars per million tokens) are typed in on the page (`ai_prices` table), since providers change them;
   each store pays its provider with its own key, so these are estimates.
-- The database limit defaults to Supabase's free 500 MB; set `DB_LIMIT_MB` (e.g. 8192 on Pro) on Render to change it. **Data out** on the Analytics page (Platform) counts what Boardly reads from the database each day (table `db_reads`) against Supabase's free 5 GB a month, with a forecast for the month; set `DB_EGRESS_LIMIT_GB` (250 on Pro) after upgrading. Each TV checks in every 30 s and reads the full menu only when it changed, about 0.05 GB a month per TV.
+- The database limit defaults to Supabase's free 500 MB; set `DB_LIMIT_MB` (e.g. 8192 on Pro) on Render to change it. **Data out** on the Analytics page (Platform) counts what Boardly reads from the database each day (table `db_reads`) against Supabase's free 5 GB a month, with a forecast for the month; set `DB_EGRESS_LIMIT_GB` (250 on Pro) after upgrading. Each TV checks in every 30 s and reads the full menu only when it changed. A point-of-sale sync reads only what changed since the last one (designs are kept in memory by menu version, and the account row is read without its catalog).
 - Code: `src/lib/analytics.ts`, `src/app/admin/analytics/page.tsx`.
 
 ## AI assistant

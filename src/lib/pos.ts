@@ -1,4 +1,5 @@
 import { q, q1 } from "./db";
+import { sha256 } from "./crypto";
 import { decrypt, encrypt } from "./secrets";
 import { applyPrices, cashCents, extractPrices, type PriceEntry } from "./prices";
 export { cashCents, MAX_CARD_FEE } from "./prices";
@@ -143,6 +144,29 @@ export function guessLocation(storeName: string, locs: sq.SqLocation[]): string 
 // ------------------------------------------------------------------ connections
 
 export const getConnection = (id: string) => q1<Connection>("select * from pos_connections where id = $1", [id]);
+/** The account without its stored catalog (most of the row), for a sync, which reads the catalog afresh anyway. */
+const getConnectionForSync = (id: string) => q1<Connection>(
+  "select c.*, '[]'::jsonb as catalog from (select id, org_id, provider, environment, merchant_id, merchant_name, access_enc, refresh_enc, expires_at, pos_locations, last_sync_at, last_sync_error, created_at, card_fee, sync_minutes from pos_connections where id = $1) c",
+  [id]);
+
+/**
+ * The franchise's menus with their designs. A sync runs every few minutes, so the designs are kept here and only
+ * a menu whose version changed is read again: reading every design every time was most of the database's data out.
+ */
+const designs = new Map<string, { version: number; design: Design }>();
+async function orgMenus(orgId: string): Promise<{ id: string; name: string; location_id: string | null; version: number; design: Design }[]> {
+  const rows = await q<{ id: string; name: string; location_id: string | null; version: number }>(
+    "select id, name, location_id, version from menus where org_id = $1 order by location_id nulls first, name", [orgId]);
+  const stale = rows.filter((r) => designs.get(r.id)?.version !== r.version).map((r) => r.id);
+  if (stale.length) {
+    for (const d of await q<{ id: string; version: number; design: Design }>("select id, version, design from menus where id = any($1::uuid[])", [stale])) {
+      designs.set(d.id, { version: d.version, design: d.design });
+    }
+  }
+  return rows.flatMap((r) => { const d = designs.get(r.id); return d ? [{ ...r, version: d.version, design: d.design }] : []; });
+}
+/** what the account's catalog was at its last sync, so an unchanged one isn't written again */
+const lastCatalog = new Map<string, string>();
 export const connectionsOf = (orgId: string) => q<Connection>("select * from pos_connections where org_id = $1 order by created_at", [orgId]);
 
 /**
@@ -255,7 +279,7 @@ export function sync(connectionId: string, byUser: string | null = null): Promis
 }
 
 async function doSync(connectionId: string, byUser: string | null): Promise<SyncResult> {
-  const c = await getConnection(connectionId);
+  const c = await getConnectionForSync(connectionId);
   if (!c) return { changed: [], error: "Not connected" };
   try {
     const token = await accessToken(c);
@@ -265,7 +289,11 @@ async function doSync(connectionId: string, byUser: string | null): Promise<Sync
         return Promise.all([clover.catalog(region, c.merchant_id, token), clover.merchant(region, c.merchant_id, token).then((m) => [m])]);
       })()
       : await Promise.all([sq.catalog(c.environment as sq.SquareEnv, token), sq.locations(c.environment as sq.SquareEnv, token)]);
-    await q("update pos_connections set catalog = $2, pos_locations = $3 where id = $1", [c.id, JSON.stringify(items), JSON.stringify(locs)]);
+    const stored = sha256(JSON.stringify([items, locs]));
+    if (lastCatalog.get(c.id) !== stored) {
+      await q("update pos_connections set catalog = $2, pos_locations = $3 where id = $1", [c.id, JSON.stringify(items), JSON.stringify(locs)]);
+      lastCatalog.set(c.id, stored);
+    }
     const changed = await applySquarePrices(c, items);
     await q("update pos_connections set last_sync_at = now(), last_sync_error = null where id = $1", [c.id]);
     if (changed.length) {
@@ -301,7 +329,7 @@ export async function applyNow(connectionId: string, byUser: string | null): Pro
 
 /** Every price on the franchise's boards, once each (for the dashboard's list of items to link). */
 export async function boardPrices(orgId: string): Promise<PriceEntry[]> {
-  const menus = await q<{ design: Design }>("select design from menus where org_id = $1 order by location_id nulls first, name", [orgId]);
+  const menus = await orgMenus(orgId);
   const seen = new Map<string, PriceEntry>();
   for (const m of menus) for (const e of extractPrices(m.design)) if (!seen.has(e.key)) seen.set(e.key, e);
   return [...seen.values()];
@@ -340,8 +368,7 @@ async function applySquarePrices(c: Connection, items: sq.SqItem[]): Promise<Pri
     "select id, name, pos_location_id from locations where org_id = $1 and pos_connection_id = $2 and pos_location_id is not null", [c.org_id, c.id]);
   if (!stores.length) return [];
   const byId = new Map(items.flatMap((i) => i.variations.map((v) => [v.id, { item: i, v }] as const)));
-  const menus = await q<{ id: string; name: string; location_id: string | null; version: number; design: Design }>(
-    "select id, name, location_id, version, design from menus where org_id = $1", [c.org_id]);
+  const menus = await orgMenus(c.org_id);
   const links = await linksFor(c, await boardPrices(c.org_id), items);
   const label = (e: PriceEntry) => [e.name, e.size].filter(Boolean).join(" · ");
   const changed: PriceChange[] = [];
