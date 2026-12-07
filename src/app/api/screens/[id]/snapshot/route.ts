@@ -6,7 +6,7 @@ import { dashboardScreen, designAsShown } from "@/lib/snapshots";
 
 /**
  * "See the screen" in the screen's ··· menu.
- * POST asks the TV for a picture of what it shows; it answers at its next check-in (within 10 seconds).
+ * POST asks the TV for a picture of what it shows; it answers at its next check-in (within 30 seconds).
  * GET is what came back: a real picture (TV app 0.7+), or which slide of which menu it was showing (older apps), with
  * that menu's design so the dashboard can draw it.
  */

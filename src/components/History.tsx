@@ -198,7 +198,7 @@ function whatUndoDoes(action: string) {
   if (/\.(add|create)$/.test(action)) return "Undo deletes it again.";
   if (action === "screen.delete") return "Undo brings the screen back with its name and menu. Its TV will need connecting again.";
   if (action === "menu.delete") return "Undo brings the menu back, on the screens and stores that showed it.";
-  const tv = /^(menu|prices|screen)\./.test(action) ? " TVs showing it update within 10 seconds." : "";
+  const tv = /^(menu|prices|screen)\./.test(action) ? " TVs showing it update within 30 seconds." : "";
   return `Undo puts it back the way it was before.${tv}`;
 }
 

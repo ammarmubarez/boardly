@@ -693,7 +693,7 @@ function DoneStep({ store, pos, tvs, made }: {
             setError(""); setSaved("");
             try {
               for (const t of tvs) if (shown[t.id]) await api("PATCH", `/api/screens/${t.id}`, { menuId: shown[t.id] });
-              setSaved("Saved. The TVs change within 10 seconds.");
+              setSaved("Saved. The TVs change within 30 seconds.");
             } catch (e: any) { setError(e.message); }
           }}>Put them on the TVs</button> {saved && <span className="ok-note">{saved}</span>}
         </>

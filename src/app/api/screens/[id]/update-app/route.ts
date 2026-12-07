@@ -5,7 +5,7 @@ import { apiUser, getLocationFor, HttpError } from "@/lib/auth";
 import { latestTvApp } from "@/lib/tv-app";
 
 /**
- * "Update the TV app" in the screen's menu on the website: the TV sees it on its next check-in (within 10 seconds),
+ * "Update the TV app" in the screen's menu on the website: the TV sees it on its next check-in (within 30 seconds),
  * downloads the newest app and opens Android's Install screen, where someone at the store presses OK once.
  * Only TV app 0.4 and newer can do this; older ones need the new app installed once with Downloader.
  */

@@ -5,7 +5,7 @@ import { apiUser } from "@/lib/auth";
 import { dashboardScreen } from "@/lib/snapshots";
 
 /**
- * "Restart the TV" in the screen's ··· menu: at its next check-in (within 10 seconds) the TV starts Boardly afresh
+ * "Restart the TV" in the screen's ··· menu: at its next check-in (within 30 seconds) the TV starts Boardly afresh
  * (app 0.7+ rebuilds the whole app screen; older apps reload the menu page). Fixes most frozen or odd screens without
  * a visit to the store. The TV is back on its menu a few seconds later.
  */

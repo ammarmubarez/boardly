@@ -13,8 +13,8 @@ export async function deviceScreen(req: Request) {
   return s;
 }
 
-/** A gap longer than this between check-ins (every 10 s) counts as the TV having been offline. */
-export const OUTAGE_MIN_MS = 90_000;
+/** A gap longer than this between check-ins (every 30 s) counts as the TV having been offline. */
+export const OUTAGE_MIN_MS = 120_000;
 
 /**
  * Called on each check-in, before last_seen_at moves on. A long gap since the last one is recorded: the part the TV

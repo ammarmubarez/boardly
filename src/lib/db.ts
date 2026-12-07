@@ -105,13 +105,55 @@ export function getDb(): Promise<Db> {
 }
 
 export async function q<T = any>(sql: string, params: unknown[] = []): Promise<T[]> {
-  return (await getDb()).query<T>(sql, params);
+  return counted(await (await getDb()).query<T>(sql, params));
 }
 
 /** Several statements kept together or not at all (src/lib/storage.ts uses it to rewrite a file in one go). */
 export async function tx<T>(fn: (query: Db["query"]) => Promise<T>): Promise<T> {
-  return (await getDb()).tx(fn);
+  return (await getDb()).tx((query) => fn(async (sql, params) => counted(await query(sql, params))));
 }
+
+/**
+ * Data out: about how many bytes Boardly reads from the database, counted per day in db_reads. A hosted database
+ * bills for what leaves it (Supabase's free plan includes 5 GB a month), and nearly all of it is these reads.
+ * It is an estimate from the rows themselves (a few bytes per row and field for the wire format on top).
+ */
+const reads = globalThis as unknown as { __boardlyReads?: { bytes: number; timer?: ReturnType<typeof setInterval> } };
+function counted<T>(rows: T[]): T[] {
+  if (!rows.length) return rows;
+  let n = 0;
+  for (const row of rows as any[]) {
+    n += 7;
+    if (row && typeof row === "object") for (const k in row) n += 4 + sizeOf(row[k]);
+  }
+  const r = (reads.__boardlyReads ??= { bytes: 0 });
+  r.bytes += n;
+  if (!r.timer) { r.timer = setInterval(() => { flushReads().catch(() => {}); }, 60_000); r.timer.unref?.(); }
+  return rows;
+}
+function sizeOf(v: unknown): number {
+  if (v == null) return 0;
+  if (typeof v === "string") return v.length;
+  if (typeof v === "number" || typeof v === "boolean" || typeof v === "bigint" || v instanceof Date) return 8;
+  if (v instanceof Uint8Array) return v.byteLength;
+  try { return JSON.stringify(v).length; } catch { return 0; }
+}
+/** Adds what was read since the last time to today's count (every minute, and before the count is shown). */
+export async function flushReads() {
+  const r = reads.__boardlyReads;
+  if (!r || r.bytes < 1) return;
+  const n = Math.round(r.bytes);
+  r.bytes -= n;
+  try {
+    await (await getDb()).query(
+      "insert into db_reads (day, bytes) values ((now() at time zone 'utc')::date, $1) on conflict (day) do update set bytes = db_reads.bytes + excluded.bytes", [n]);
+  } catch (e) { r.bytes += n; throw e; }
+}
+
+/** The database plan's size limit, in MB: Supabase's free plan holds 500 MB (Pro: 8192). */
+export const DB_LIMIT_MB = Number(process.env.DB_LIMIT_MB || process.env.BOARDLY_DB_LIMIT_MB) || 500;
+/** Data out included each month, in GB: Supabase's free plan includes 5 GB (Pro: 250). */
+export const DB_EGRESS_LIMIT_GB = Number(process.env.DB_EGRESS_LIMIT_GB) || 5;
 
 export async function q1<T = any>(sql: string, params: unknown[] = []): Promise<T | null> {
   return (await q<T>(sql, params))[0] ?? null;

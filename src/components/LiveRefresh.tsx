@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState, useTransition } from "react";
 
 /**
  * Keeps a page's TV status current without reloading: it re-reads the page from the server every `every` seconds
- * while the tab is open (TVs check in every 10 seconds), and again when the tab comes back into view. It waits
+ * while the tab is open (TVs check in every 30 seconds), and again when the tab comes back into view. It waits
  * while someone is typing in a field or has a dialog open, so nothing they are doing is disturbed.
  * With `button`, it also shows a Refresh button that does it at once.
  */

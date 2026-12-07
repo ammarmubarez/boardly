@@ -29,6 +29,10 @@ export default async function AnalyticsPage() {
   const noMenu = a.stores.filter((s) => !s.has_menu);
   const attention = a.offline.length + (oldApps ? 1 : 0) + noMenu.length + (t.unpaired ? 1 : 0) + (unpricedModels ? 1 : 0);
   const dbPct = Math.min(100, (a.platform.dbBytes / (a.platform.dbLimitMb * 1048576)) * 100);
+  const out = a.platform.dataOut, outLimit = out.limitGb * 1073741824;
+  const outPct = Math.min(100, (out.month / outLimit) * 100);
+  const nowUtc = new Date(), monthDays = new Date(Date.UTC(nowUtc.getUTCFullYear(), nowUtc.getUTCMonth() + 1, 0)).getUTCDate();
+  const outEnd = out.month + out.perDay * (monthDays - nowUtc.getUTCDate() + 1 - (nowUtc.getUTCHours() * 60 + nowUtc.getUTCMinutes()) / 1440);
 
   return (
     <>
@@ -155,12 +159,16 @@ export default async function AnalyticsPage() {
         <ul className="kv">
           <li><span>Database</span><b>{bytes(a.platform.dbBytes)} of {a.platform.dbLimitMb >= 1024 ? `${a.platform.dbLimitMb / 1024} GB` : `${a.platform.dbLimitMb} MB`}
             <span className="meter" aria-hidden><i style={{ width: `${dbPct}%` }} className={dbPct > 80 ? "hot" : ""} /></span></b></li>
+          <li><span>Data out this month</span><b>{bytes(out.month)} of {out.limitGb} GB
+            <span className="meter" aria-hidden><i style={{ width: `${outPct}%` }} className={outEnd > outLimit * 0.8 ? "hot" : ""} /></span></b></li>
+          <li><span>Data out lately</span><b>{out.perDay ? `about ${bytes(out.perDay)} a day · ${bytes(outEnd)} by the month's end` : "nothing counted yet"}</b></li>
           <li><span>Uploaded pictures and videos</span><b>{a.platform.uploads.files} files · {bytes(a.platform.uploads.bytes)}</b></li>
           <li><span>Menus · logins</span><b>{t.menus} · {t.logins}</b></li>
           <li><span>Running version</span><b>{a.platform.commit || "local"} · player {a.platform.player}</b></li>
           <li><span>Where it runs</span><b>{a.platform.hosted ? "Render (online)" : "This computer"} · {a.platform.database}</b></li>
         </ul>
-        <p className="muted small">The database limit is Supabase&apos;s free plan (500 MB); set <code>DB_LIMIT_MB</code> on Render after upgrading (Pro: 8192).</p>
+        <p className="muted small">The limits are Supabase&apos;s free plan: 500 MB of database and 5 GB of data out a month. After upgrading, set <code>DB_LIMIT_MB</code> (Pro: 8192) and <code>DB_EGRESS_LIMIT_GB</code> (Pro: 250) on Render.
+          Data out is what Boardly reads from the database (TV check-ins, menus, pictures and videos), counted by Boardly{out.since ? ` since ${out.since}` : ""}; Supabase&apos;s own count also includes a little for the connection itself. Months start on the 1st (UTC).</p>
       </Section>
     </>
   );

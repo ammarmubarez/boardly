@@ -15,7 +15,7 @@ const TOKEN_KEY = "boardly.token";
 const PENDING_KEY = "boardly.pendingToken";
 const PAIR_POLL_MS = 3_000;
 const CACHE_KEY = "boardly.config";
-const POLL_MS = 10_000;
+const POLL_MS = 30_000;
 /** the last "Identify" request this TV showed, so each click shows the banner once */
 const IDENTIFIED_KEY = "boardly.identified";
 const UPDATE_KEY = "boardly.updateRequest";

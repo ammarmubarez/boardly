@@ -1,4 +1,4 @@
-import { q, q1 } from "./db";
+import { DB_LIMIT_MB, q, q1 } from "./db";
 import { deleteAsset } from "./storage";
 import { logActivity } from "./activity";
 import { HttpError, type User } from "./auth";
@@ -20,7 +20,7 @@ export interface FileRow {
 }
 
 /** What the database holds now, from the database itself. Supabase's free plan holds 500 MB. */
-export const DB_LIMIT = (Number(process.env.BOARDLY_DB_LIMIT_MB) || 500) * 1024 * 1024;
+export const DB_LIMIT = DB_LIMIT_MB * 1024 * 1024;
 
 const mentions = (designText: string, id: string) => designText.includes(id);
 

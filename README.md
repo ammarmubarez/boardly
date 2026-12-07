@@ -53,9 +53,9 @@ A store has a *default menu*; any single screen can override it.
    - **On the TV with the remote:** type the store's 8-digit code. If the store has unpaired screens, the TV asks **"Which screen is this?"** (or *Add as a new screen*). With no screens defined, the TV just appears as "Screen N".
 
    The TV's setup screens are drawn on a 1920×1080 canvas scaled to the TV, so they fit the 960×540 viewport many 1080p Android TV boxes report.
-5. Assign a menu per screen (screens without one show the store default). Edits go live on the TVs within ~10 seconds.
+5. Assign a menu per screen (screens without one show the store default). Edits go live on the TVs within ~30 seconds.
 
-Everything after pairing is done from the dashboard, on the store's page. Each row is a TV: click its name to rename it (or ⋯ → *Rename*), and the **Showing** dropdown sets its menu. **Swap with another TV…** (⋯ menu) trades names and menus between two TVs if they got mixed up. TVs check in every 10 s, so changes show within ~10 s. Rows also show the TV model (from its browser), e.g. *onn. 4K Streaming Box*. A store's **Menus** tab (or **All menus** next to the store's default on the Stores page) shows every menu that store can use, its own and the franchise-wide ones, as cards with a preview, the TVs showing each, and a **New menu** card that creates one and opens the editor.
+Everything after pairing is done from the dashboard, on the store's page. Each row is a TV: click its name to rename it (or ⋯ → *Rename*), and the **Showing** dropdown sets its menu. **Swap with another TV…** (⋯ menu) trades names and menus between two TVs if they got mixed up. TVs check in every 30 s, so changes show within ~30 s; a check-in reads the full menu only when it changed. Rows also show the TV model (from its browser), e.g. *onn. 4K Streaming Box*. A store's **Menus** tab (or **All menus** next to the store's default on the Stores page) shows every menu that store can use, its own and the franchise-wide ones, as cards with a preview, the TVs showing each, and a **New menu** card that creates one and opens the editor.
 
 Each row has **Identify on TV** (a small banner with the TV's name in the top corner for 5 s, shown once per click), **Disconnect TV** (keeps the screen and its menu, so a replacement TV can claim it with the same code) and **Delete**. Deleting a screen disconnects its TV, which falls back to the code-entry screen.
 *Generate new code* invalidates the old code for new screens; connected screens keep working.
@@ -170,12 +170,12 @@ TVs that are switched on keep it awake. For a server that never sleeps, change t
    BOARDLY_CLOUD_URL=https://boardly-x1y2.onrender.com
    ```
 
-2. Start Boardly on the laptop (`npm run dev`) on the store's Wi-Fi. Within about 10 seconds each TV switches to the
+2. Start Boardly on the laptop (`npm run dev`) on the store's Wi-Fi. Within about 30 seconds each TV switches to the
    online Boardly by itself.
 3. On the online Boardly, check the store's screens show **Online**.
 
 From then on the laptop isn't needed at the store: change menus on the online Boardly from anywhere and the TVs pick
-it up within 10 seconds. With `BOARDLY_CLOUD_URL` set, the laptop's own dashboard shows a reminder to use the online one.
+it up within 30 seconds. With `BOARDLY_CLOUD_URL` set, the laptop's own dashboard shows a reminder to use the online one.
 New TVs need no laptop: they install the app from the online Boardly with the free Downloader app (see below).
 
 Updates: every push to this repository's branch makes Render build and restart the online Boardly by itself.
@@ -188,9 +188,9 @@ network drops (showing the last menu it had meanwhile), reloads every 6 h, and r
 **When the internet or Boardly is down.** A TV that loses its connection keeps showing its menu. A TV that is
 *switched on* while the store's internet (or Boardly) is down also shows its last menu: the player page keeps a copy of
 itself, its code, its fonts and every picture and video of the current menu on the TV (a service worker,
-`public/player-sw.js`). Nothing appears on the screen; changes made meanwhile arrive within 10 seconds of the connection
+`public/player-sw.js`). Nothing appears on the screen; changes made meanwhile arrive within 30 seconds of the connection
 coming back. The TV tells Boardly how long it was cut off, and **Analytics** lists it (*No internet* if it was on but
-couldn't connect, *Switched off* if it went quiet). Gaps under 90 seconds aren't recorded. This is part of the player
+couldn't connect, *Switched off* if it went quiet). Gaps under 2 minutes aren't recorded. This is part of the player
 page, so TVs get it without an app update. It needs the online (https) Boardly; a laptop on the store's Wi-Fi (plain
 http) can't use it.
 
@@ -241,7 +241,7 @@ uses Back for its own server dialog, so install 0.4 once on older TVs (below).
 is Boardly and newer (`android/.../Updater.kt`), and hands it to Android, which asks once to confirm (**Install**,
 OK on the remote). The first time, Android also asks to allow Boardly to install apps (*Allow from this source*).
 The app restarts by itself afterwards, still paired.
-**From the website:** the screen's ⋯ menu on the store page → **Update the TV app**; within 10 seconds the TV opens
+**From the website:** the screen's ⋯ menu on the store page → **Update the TV app**; within 30 seconds the TV opens
 Home on *Update the app* and starts by itself, and someone at the store presses OK on Android's Install screen. The
 store page shows each TV's app version under its status. TVs on 0.3 are told to install 0.4 once with Downloader. Menus and the player page never need this; only changes to the
 app itself (`android/`) do. After building a new app, copy the APK to `android/dist/boardly-player.apk` and update
@@ -263,7 +263,7 @@ TVs must be switched on during the hours.
 
 **See the screen and Restart the TV (app 0.7 for the picture).** In a screen's ··· menu on the store page.
 *See the screen* asks the TV what it shows (`snapshot_requested_at`, sent as `snapshotId` at its next check-in, so
-within 10 seconds): app 0.7 copies its window (Android `PixelCopy`, at most 960 pixels wide, JPEG) and the player posts
+within 30 seconds): app 0.7 copies its window (Android `PixelCopy`, at most 960 pixels wide, JPEG) and the player posts
 it to `/api/device/snapshot`; a browser or an older app posts which slide of which menu it shows, and the dashboard
 draws that slide from the menu (with the store's prices). Only the latest one is kept per screen (`screen_snapshots`).
 A playing video can come out black in the picture. *Restart the TV* (`restartId`, asked within the last 2 minutes)
@@ -422,7 +422,7 @@ file goes), so no TV is left with a blank space; only owners and Boardly's team 
 `DELETE /api/assets/{id}`). A file uploaded from a store's own menu is that store's (`assets.location_id`).
 
 **Storage (home page, Boardly's team).** How full the database is (`pg_database_size`, against the plan's 500 MB;
-`BOARDLY_DB_LIMIT_MB` changes it), what fills it (pictures and videos, TV screenshots, history, the rest), and each
+`DB_LIMIT_MB` or `BOARDLY_DB_LIMIT_MB` changes it), what fills it (pictures and videos, TV screenshots, history, the rest), and each
 franchise's files with its stores' share: a file counts toward the store it was uploaded for, or the only store whose
 menus show it, else it's shared by the franchise (`storageReport()`).
 
@@ -684,7 +684,7 @@ on each franchise's **History** tab and on each store's **History** tab; filter 
   versions in use, and the **platform**: database size against its limit, uploads, the running version.
 - **AI prices** (dollars per million tokens) are typed in on the page (`ai_prices` table), since providers change them;
   each store pays its provider with its own key, so these are estimates.
-- The database limit defaults to Supabase's free 500 MB; set `DB_LIMIT_MB` (e.g. 8192 on Pro) on Render to change it.
+- The database limit defaults to Supabase's free 500 MB; set `DB_LIMIT_MB` (e.g. 8192 on Pro) on Render to change it. **Data out** on the Analytics page (Platform) counts what Boardly reads from the database each day (table `db_reads`) against Supabase's free 5 GB a month, with a forecast for the month; set `DB_EGRESS_LIMIT_GB` (250 on Pro) after upgrading. Each TV checks in every 30 s and reads the full menu only when it changed, about 0.05 GB a month per TV.
 - Code: `src/lib/analytics.ts`, `src/app/admin/analytics/page.tsx`.
 
 ## AI assistant

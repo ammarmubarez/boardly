@@ -99,7 +99,7 @@ export default async function LocationPage({ params }: { params: Promise<{ id: s
         </section>
       )}
 
-      <Section title="Screens" aside={screens.length > 0 && <><LiveRefresh button />{connectTv(true)}</>} sub={screens.length === 0 ? undefined : `${claimed} TV${claimed === 1 ? "" : "s"} connected · ${online} online · Click a name to rename it; choose what it shows under “Showing”. TVs update within 10 seconds, and this list on its own.`}>
+      <Section title="Screens" aside={screens.length > 0 && <><LiveRefresh button />{connectTv(true)}</>} sub={screens.length === 0 ? undefined : `${claimed} TV${claimed === 1 ? "" : "s"} connected · ${online} online · Click a name to rename it; choose what it shows under “Showing”. TVs update within 30 seconds, and this list on its own.`}>
         {screens.length === 0 ? (
           <Empty icon="screen" title="No screens yet" text="Open the Boardly app on the TV and connect it with the code it shows, or add the screens first."
             action={<>{connectTv(true)} <AddScreenButton locationId={loc.id} menus={menus} defaultMenuId={loc.default_menu_id} secondary /></>} />

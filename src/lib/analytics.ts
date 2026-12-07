@@ -1,4 +1,4 @@
-import { q, q1 } from "./db";
+import { DB_EGRESS_LIMIT_GB, DB_LIMIT_MB, flushReads, q, q1 } from "./db";
 import { serverAi } from "./ai-config";
 import { creditFor } from "./ai-credits";
 import { ONLINE_SECONDS } from "./queries";
@@ -74,7 +74,21 @@ export async function analytics() {
   // the platform: database size against the hosting plan, uploads, versions
   const dbBytes = Number((await q1<{ n: string }>("select pg_database_size(current_database())::bigint as n").catch(() => null))?.n ?? 0);
   const uploads = (await q1<{ files: number; bytes: string }>("select count(*)::int as files, coalesce(sum(size), 0)::bigint as bytes from assets"))!;
-  const dbLimitMb = Number(process.env.DB_LIMIT_MB) || 500;
+  const dbLimitMb = DB_LIMIT_MB;
+  // data out this month (UTC, since the 1st) and the last 7 days, read from db_reads (see db.ts)
+  await flushReads().catch(() => {});
+  const egress = (await q1<{ month: string; week: string; days: number; first: string | null }>(
+    `select coalesce(sum(bytes) filter (where day >= date_trunc('month', now() at time zone 'utc')::date), 0)::bigint as month,
+            coalesce(sum(bytes) filter (where day > (now() at time zone 'utc')::date - 7), 0)::bigint as week,
+            count(*) filter (where day > (now() at time zone 'utc')::date - 7)::int as days,
+            min(day)::text as first
+       from db_reads`).catch(() => null));
+  const dataOut = {
+    month: Number(egress?.month ?? 0), limitGb: DB_EGRESS_LIMIT_GB,
+    // a day's average over the last week (today counts as part of a day), and where that ends the month
+    perDay: egress && egress.days ? Number(egress.week) / Math.max(1, Math.min(7, egress.days)) : 0,
+    since: egress?.first ?? null,
+  };
 
   // Boardly AI (AI credits): what's included this month for stores (and franchise pools) without their own key,
   // against what they used on Boardly's key
@@ -102,6 +116,7 @@ export async function analytics() {
     ai: aiRows,
     apps, latestApp: latestTvApp(),
     platform: {
+      dataOut,
       dbBytes, dbLimitMb, uploads: { files: uploads.files, bytes: Number(uploads.bytes) },
       commit: (process.env.RENDER_GIT_COMMIT || "").slice(0, 7), player: PLAYER_VERSION,
       hosted: !!process.env.RENDER, database: process.env.DATABASE_URL ? "Postgres" : "Built-in (this computer)",

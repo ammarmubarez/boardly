@@ -11,7 +11,7 @@ interface Snapshot {
 }
 
 const POLL_MS = 1_500;
-const GIVE_UP_MS = 25_000;
+const GIVE_UP_MS = 70_000;
 const VIEW_W = 640; // the picture's width in the dialog
 
 /**
@@ -61,7 +61,7 @@ export function ScreenPeek({ screenId, name, open, onClose }: { screenId: string
     <Modal open={open} onClose={onClose} title={`What “${name}” shows`} width={VIEW_W + 48}>
       <div className={`peek${old && snap ? " stale" : ""}`}>
         {!snap ? (
-          <div className="peek-empty">{phase === "asking" ? "Asking the TV… it answers within 10 seconds." : phase === "error" ? error : "The TV didn't answer. It may be off or without internet."}</div>
+          <div className="peek-empty">{phase === "asking" ? "Asking the TV… it answers within 30 seconds." : phase === "error" ? error : "The TV didn't answer. It may be off or without internet."}</div>
         ) : snap.image ? (
           // eslint-disable-next-line @next/next/no-img-element
           <img src={snap.image} alt={`What ${name} showed at ${when}`} width={VIEW_W} />

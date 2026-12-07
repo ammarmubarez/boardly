@@ -3,7 +3,7 @@ import { locationScope, type User } from "./auth";
 import type { Design, ScreenFormat, Slide } from "./design";
 import { extractPrices, type PriceEntry } from "./prices";
 
-export const ONLINE_SECONDS = 45; // TVs poll every 10s
+export const ONLINE_SECONDS = 100; // TVs check in every 30s, so 100s allows two missed check-ins
 
 export interface LocationRow {
   id: string; org_id: string; org_name: string; name: string; address: string; city: string; state: string;

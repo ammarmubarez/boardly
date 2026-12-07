@@ -12,7 +12,7 @@ import { shouldAutoUpdate } from "@/lib/tv-updates";
 import { screenBack } from "@/lib/alerts";
 
 /**
- * The TV polls this every ~10s. It doubles as the heartbeat (updates last_seen_at).
+ * The TV polls this every ~30s. It doubles as the heartbeat (updates last_seen_at).
  * `?etag=` lets the TV skip re-downloading a design it already has.
  * 401 means the screen was removed in the dashboard -> the TV returns to the "enter code" screen.
  */
@@ -24,11 +24,11 @@ export const GET = route(async (req) => {
     `select s.id as screen_id, s.name as screen_name, s.last_seen_at, s.app_version, s.offline_alert_at, s.rotation, s.span_part, s.app_code, s.app_silent, s.auto_update_at, s.auto_update_code, s.auto_update_note,
             l.timezone, coalesce(l.tv_update_from, o.tv_update_from) as update_from, coalesce(l.tv_update_to, o.tv_update_to) as update_to, o.tv_auto_update,
             coalesce(s.device_info->>'ua', '') like '%BoardlySim%' as simulated, l.name as location_name, l.id as location_id,
-            m.id as menu_id, m.version, m.design,
+            m.id as menu_id, m.version,
             case when s.identify_until > now() then (extract(epoch from s.identify_until) * 1000)::bigint::text end as identify_id,
             case when s.update_requested_at > now() - interval '10 minutes' then (extract(epoch from s.update_requested_at) * 1000)::bigint::text end as update_id,
             case when s.restart_requested_at > now() - interval '2 minutes' then (extract(epoch from s.restart_requested_at) * 1000)::bigint::text end as restart_id,
-            case when s.snapshot_requested_at > now() - interval '1 minute' then (extract(epoch from s.snapshot_requested_at) * 1000)::bigint::text end as snapshot_id
+            case when s.snapshot_requested_at > now() - interval '2 minutes' then (extract(epoch from s.snapshot_requested_at) * 1000)::bigint::text end as snapshot_id
        from screens s
        join locations l on l.id = s.location_id
        join organizations o on o.id = l.org_id
@@ -90,9 +90,11 @@ export const GET = route(async (req) => {
     // the TV keeps its shines on this clock, and reloads when its player page is older than this server
     now: Date.now(), player: PLAYER_VERSION };
   if (sp.get("etag") === etag) return json({ ...base, unchanged: true });
-  const design = row.design && overrides.length
-    ? applyPrices(row.design, Object.fromEntries(overrides.map((o) => [o.key, o.price]))).design
-    : row.design;
+  // the menu itself is read only when the TV doesn't have this version yet (it is most of what a check-in reads)
+  const menu = row.menu_id ? await q1<{ design: any }>("select design from menus where id = $1", [row.menu_id]) : null;
+  const design = menu?.design && overrides.length
+    ? applyPrices(menu.design, Object.fromEntries(overrides.map((o) => [o.key, o.price]))).design
+    : menu?.design;
   return json({ ...base, design: design ?? null });
 });
 

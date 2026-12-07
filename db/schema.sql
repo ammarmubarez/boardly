@@ -447,6 +447,12 @@ alter table pos_connections add constraint pos_connections_provider_check check 
 alter table pos_connections drop constraint if exists pos_connections_environment_check;
 alter table pos_connections add constraint pos_connections_environment_check check (environment in ('production', 'sandbox', 'na', 'eu', 'la'));
 
+-- data out: about how many bytes Boardly read from the database each day (UTC), for the Analytics page's meter
+create table if not exists db_reads (
+  day date primary key,
+  bytes bigint not null default 0
+);
+
 -- Hosted databases such as Supabase publish every table in the public schema through a web API for their
 -- browser roles (anon, authenticated). Boardly never uses that API: row level security with no policies shuts it,
 -- and those roles lose their grants. Boardly itself connects as the tables' owner, which RLS doesn't apply to.
@@ -456,7 +462,7 @@ begin
   foreach t in array array['organizations','locations','menus','screens','users','sessions','assets','price_overrides',
                            'ai_settings','store_ai_settings','ai_usage','pairing_requests','asset_blobs','asset_parts',
                            'helpers','helper_jobs','activity','screen_outages','ai_prices','ai_keys','screen_snapshots','offline_alerts','email_log',
-                           'pos_connections','pos_links','pos_syncs','tv_events'] loop
+                           'pos_connections','pos_links','pos_syncs','tv_events','db_reads'] loop
     execute format('alter table %I enable row level security', t);
   end loop;
   if exists (select 1 from pg_roles where rolname = 'anon') then

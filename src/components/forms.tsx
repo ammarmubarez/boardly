@@ -497,13 +497,13 @@ export function ScreenActions({ screen, others, lead = [], extra = [], label }: 
       { label: "Diagnostic log", onClick: () => setDiag(true) },
       { label: "Serial number and MAC…", onClick: () => setHw(true) },
       { label: restarted ? "Restarting the TV ✓" : "Restart the TV", onClick: () => {
-        if (!confirm(`Restart "${screen.name}"? Its menu goes off for a few seconds and comes back on its own, within 10 seconds of now. Use it if the TV looks stuck.`)) return;
+        if (!confirm(`Restart "${screen.name}"? Its menu goes off for a few seconds and comes back on its own, within 30 seconds of now. Use it if the TV looks stuck.`)) return;
         run(() => api("POST", `/api/screens/${screen.id}/restart`), () => { setRestarted(true); setTimeout(() => setRestarted(false), 20000); });
       } },
       { label: identified ? "Name shown on the TV ✓" : "Identify on TV", onClick: () => run(() => api("POST", `/api/screens/${screen.id}/identify`), () => { setIdentified(true); setTimeout(() => setIdentified(false), 12000); }) },
       { label: updateSent ? "Update sent to the TV ✓" : "Update the TV app", onClick: () => run(() => api("POST", `/api/screens/${screen.id}/update-app`), () => {
         setUpdateSent(true); setTimeout(() => setUpdateSent(false), 15000);
-        alert(`"${screen.name}" will download the newest Boardly app within 10 seconds. Android then shows an Install screen on the TV: someone at the store presses OK on the remote. The first time, it also asks to allow Boardly to install apps — turn on "Allow from this source", press Back, and choose Update again on the TV.`);
+        alert(`"${screen.name}" will download the newest Boardly app within 30 seconds. Android then shows an Install screen on the TV: someone at the store presses OK on the remote. The first time, it also asks to allow Boardly to install apps — turn on "Allow from this source", press Back, and choose Update again on the TV.`);
       }) },
       { label: "Disconnect TV", onClick: () => { if (confirm(`Disconnect the TV from "${screen.name}"? The screen and its menu are kept; a new TV can take its place.`)) run(() => api("POST", `/api/screens/${screen.id}/disconnect`)); } },
     ] : []),
@@ -521,7 +521,7 @@ export function ScreenActions({ screen, others, lead = [], extra = [], label }: 
       <Modal open={swapOpen} onClose={() => setSwapOpen(false)} title="Swap with another TV">
         <form onSubmit={(e) => { e.preventDefault(); if (swapWith) run(() => api("POST", `/api/screens/${screen.id}/swap`, { with: swapWith }), () => setSwapOpen(false)); }}>
           <p className="dialog-lead">“{screen.name}” and the one you pick trade names and menus, so each physical TV shows what the other did.
-            Use it if two TVs got mixed up. Nothing needs to be done on the TVs; they change within 10 seconds.</p>
+            Use it if two TVs got mixed up. Nothing needs to be done on the TVs; they change within 30 seconds.</p>
           <div className="radio-list">
             {others.map((o) => (
               <label key={o.id} className="radio-row">
@@ -619,7 +619,7 @@ function mountText(s: { rotation?: number; span_part?: number | null; menu_scree
 
 /**
  * A TV turned on its side for a portrait menu, or one of several TVs side by side that show one wide menu between
- * them. The TV changes within 10 seconds.
+ * them. The TV changes within 30 seconds.
  */
 function ScreenSetup({ screen, onClose }: {
   screen: { id: string; name: string; rotation?: number; span_part?: number | null; menu_screen?: ScreenFormat | null; menu_name?: string | null };
@@ -852,7 +852,7 @@ export function EditScreenDialog({ screen, menus, defaultMenuId, onClose }: {
         <Field label="Screen name"><input value={name} onChange={(e) => setName(e.target.value)} required maxLength={100} autoFocus /></Field>
         <div className="fld-wrap"><div className="mpick-label">Shows</div>
           <MenuPicker menus={menus} value={menuId} onChange={setMenuId} defaultMenuId={defaultMenuId} />
-          {screen.claimed && <div className="fld-hint">The TV changes within 10 seconds.</div>}
+          {screen.claimed && <div className="fld-hint">The TV changes within 30 seconds.</div>}
         </div>
         {error && <div className="err">{error}</div>}
         <div className="dialog-foot inner">
