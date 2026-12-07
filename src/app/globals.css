@@ -1315,6 +1315,7 @@ label.check { display: flex; align-items: center; gap: 8px; font-size: 13.5px; m
 .pos-choices + p { margin-top: 12px; }
 .pos-store { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; border: 1px solid var(--line); border-radius: 12px; padding: 16px 18px; }
 .pos-store > div:first-child { display: flex; flex-direction: column; gap: 4px; }
+.pos-store-name { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .pos-store-loc { display: flex; flex-direction: column; gap: 6px; margin-top: 14px; max-width: 420px; }
 
 /* Live TV status: "Updated … ago" + Refresh (LiveRefresh.tsx) */

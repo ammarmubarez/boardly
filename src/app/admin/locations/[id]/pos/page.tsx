@@ -97,7 +97,7 @@ export default async function StorePosPage({ params, searchParams }: { params: P
           <Section title={`Connected to ${name}`} sub={`Boardly checks ${name} every 10 minutes${mine.provider === "square" ? " (right away when Square says the catalog changed)" : ""}. It never changes anything in ${name}.`}>
             <div className="pos-store">
               <div>
-                <b>{mine.merchant_name || name}</b>{mine.environment === "sandbox" && <> <StatusPill tone="wait">Sandbox</StatusPill></>}
+                <div className="pos-store-name"><b>{mine.merchant_name || name}</b>{mine.environment === "sandbox" && <StatusPill tone="wait">Sandbox</StatusPill>}</div>
                 <div className="muted small">
                   {name}{mine.provider === "clover" ? ` · merchant ${mine.merchant_id}` : where ? ` · location: ${where.name}${where.address ? `, ${where.address}` : ""}` : " · no location chosen"}
                   {" · "}{mine.catalog.length} items · last sync {mine.last_sync_error ? <span className="bad-text">{mine.last_sync_error}</span> : ago(mine.last_sync_at)}
