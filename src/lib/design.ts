@@ -93,6 +93,60 @@ export interface VideoEl extends Base {
   framed?: boolean;
   /** a see-through background, as for pictures (ImageEl.blend) */
   blend?: "screen" | "multiply";
+  // ----- the video editor (src/app/editor/[id]/VideoEditor.tsx): how the TV plays the file; the file isn't changed
+  /** Trim: play only seconds start..end of the file (unset: from its start / to its end) */
+  start?: number;
+  end?: number;
+  /** playback speed, 0.5 to 2 (unset: 1) */
+  speed?: number;
+  /** colour, 1 = as it is: 0.5 to 1.5 (brightness, contrast), 0 to 2 (saturation; 0 is black and white) */
+  brightness?: number;
+  contrast?: number;
+  saturate?: number;
+  /** 0-1; below 1 the video is see-through */
+  opacity?: number;
+  /** Cover: the frame (seconds into the file) shown while the video loads and in thumbnails, and that frame as a
+   *  picture (an upload's id) */
+  coverAt?: number;
+  poster?: string;
+}
+
+export const VIDEO_SPEEDS = [0.5, 0.75, 1, 1.25, 1.5, 2] as const;
+const clampN = (v: unknown, lo: number, hi: number, d: number) => (typeof v === "number" && Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : d);
+
+/** The part of the file a video plays, its speed, and how long that takes (seconds; `length`: the file's, if known). */
+export function videoPlan(el: VideoEl, length?: number): { start: number; end: number | null; speed: number; seconds: number | null } {
+  const full = length ?? el.seconds ?? null;
+  const start = clampN(el.start, 0, full ?? 86_400, 0);
+  let end = typeof el.end === "number" && Number.isFinite(el.end) ? el.end : null;
+  if (end != null && full != null) end = Math.min(end, full);
+  if (end != null && end <= start + 0.1) end = null;
+  const speed = clampN(el.speed, 0.25, 4, 1);
+  const stop = end ?? full;
+  return { start, end, speed, seconds: stop == null ? null : Math.max(0.1, (stop - start) / speed) };
+}
+
+/** The CSS filter for a video's colour settings (undefined: none). */
+export function videoLook(el: VideoEl): string | undefined {
+  const b = clampN(el.brightness, 0.2, 2, 1), c = clampN(el.contrast, 0.2, 2, 1), s = clampN(el.saturate, 0, 3, 1);
+  const parts = [b !== 1 ? `brightness(${b})` : "", c !== 1 ? `contrast(${c})` : "", s !== 1 ? `saturate(${s})` : ""].filter(Boolean);
+  return parts.length ? parts.join(" ") : undefined;
+}
+
+/** The video editor's settings from untrusted input (the AI's tools), checked; anything else is left out. */
+export function videoEdits(raw: Record<string, unknown>): Partial<VideoEl> {
+  const out: Partial<VideoEl> = {};
+  const n = (k: keyof VideoEl, lo: number, hi: number) => {
+    const v = raw[k];
+    if (typeof v === "number" && Number.isFinite(v)) (out as Record<string, number>)[k] = Math.min(hi, Math.max(lo, v));
+  };
+  n("start", 0, 86_400); n("end", 0, 86_400); n("speed", 0.25, 4); n("brightness", 0.2, 2); n("contrast", 0.2, 2);
+  n("saturate", 0, 3); n("opacity", 0.02, 1); n("coverAt", 0, 86_400); n("radius", 0, 2000); n("seconds", 0, 86_400);
+  if (typeof raw.poster === "string" && /^[0-9a-f-]{36}$/.test(raw.poster)) out.poster = raw.poster;
+  if (typeof raw.once === "boolean") out.once = raw.once;
+  if (raw.blend === "screen" || raw.blend === "multiply") out.blend = raw.blend;
+  if (typeof raw.framed === "boolean") out.framed = raw.framed;
+  return out;
 }
 export interface MenuItem {
   name: string;

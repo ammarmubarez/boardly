@@ -61,7 +61,9 @@ export async function deleteFile(u: User, id: string) {
     const design = JSON.parse(m.d) as Design;
     const slides = design.slides
       .map((s) => {
-        const elements = s.elements.filter((e) => !("assetId" in e && e.assetId === id));
+        const elements = s.elements.filter((e) => !("assetId" in e && e.assetId === id))
+          // a video whose cover picture this was keeps playing, without the cover
+          .map((e) => (e.type === "video" && e.poster === id ? { ...e, poster: undefined, coverAt: undefined } : e));
         // a slide that was this file alone goes; one with other things keeps them
         return elements.length === 0 && s.elements.length > 0 ? null : { ...s, elements };
       })

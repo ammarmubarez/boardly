@@ -381,6 +381,22 @@ one that doesn't (ProRes, say) with a note to export it as MP4. A suggested look
 video or picture frames it: set in from the edges with rounded corners and a shadow, on the look's background and
 moving backdrop (`frame()` in `src/lib/looks.ts`).
 
+**Video editor.** Select a video and choose *✂ Edit video* (right panel or the floating bar). *Trim* sets a start
+and end on a filmstrip (drag the handles, or *Start here* / *End here* at the playhead), plays the part once or on a
+loop, and sets the speed (0.5× to 2×); a once-video's slide is resized to the trimmed length. *Look* sets brightness,
+contrast, colour, opacity and corners. *Cover* picks the frame shown before the video starts and in thumbnails (saved
+as a small JPEG, `VideoEl.poster`). These are settings on the element, not a new file, so they can be changed or reset
+at any time (`videoPlan()` / `videoLook()` in `src/lib/design.ts`, played by `Video` in `SlideView.tsx`). *Crop &
+export* makes a new MP4 in the browser (Mediabunny, WebCodecs): the trimmed part, cropped to Free / Slide / 16:9 / 9:16
+/ Square, colour baked in, at most 1920×1080, H.264 with its index at the front and no sound; it is saved to Uploads
+as *name (edited)* and the element switches to it, the original stays in Uploads.
+
+**Videos start fast.** Uploaded videos are rewritten so their index (`moov`) comes first (`src/lib/faststart.ts`, in
+the browser before upload and once on the server for older files), so a TV can show a frame after the first piece
+instead of the whole file. Files are served in 4 MB pieces with a small in-memory cache (`ASSET_CACHE_MB`, default
+48). On a TV the next slide is loaded, hidden, in the last six seconds of the one before, and the old slide stays up
+until the new video has a frame (at most eight seconds), so there is no grey play icon between slides.
+
 **Uploads.** Everything uploaded goes into the franchise's files, kept in the database: the editor's *Uploads* tab
 lists them all (newest first) to put on a slide, or *+ New slide* to give one a full-screen slide of its own. Files go
 up a piece (4 MB) at a time with a progress %, a failed piece is retried, and a file is shown in the editor straight

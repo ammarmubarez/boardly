@@ -55,8 +55,8 @@ function registerOffline() {
 function keepAssets(design: Design | null) {
   try {
     if (process.env.NODE_ENV !== "production" || !("serviceWorker" in navigator)) return;
-    // pictures are kept as assetId (elements), {{asset:ID}} (custom boards) or a full /api/assets/ID address
-    const ids = [...JSON.stringify(design ?? {}).matchAll(/(?:assetId\\?":\\?"|asset:|\/api\/assets\/)([0-9a-f]{8}-[0-9a-f-]{27})/g)].map((m) => m[1]);
+    // pictures are kept as assetId (elements), poster (a video's cover), {{asset:ID}} (custom boards) or a full /api/assets/ID address
+    const ids = [...JSON.stringify(design ?? {}).matchAll(/(?:(?:assetId|poster)\\?":\\?"|asset:|\/api\/assets\/)([0-9a-f]{8}-[0-9a-f-]{27})/g)].map((m) => m[1]);
     const urls = [...new Set(ids)].map((id) => `/api/assets/${id}`);
     const send = (sw: ServiceWorker | null | undefined) => sw?.postMessage({ type: "keep-assets", urls });
     navigator.serviceWorker.ready.then((r) => send(r.active)).catch(() => {});

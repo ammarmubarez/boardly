@@ -5,7 +5,7 @@ import { Sparkles } from "./Sparkles";
 import { Seasonal } from "./Seasonal";
 import { serverNow } from "@/lib/clock";
 import { localUrl } from "@/lib/media";
-import { CANVAS_H, CANVAS_W, noteLines, shineTiming, tableMetrics, type El, type HtmlEl, type MenuEl, type Shine, type Slide, type TableEl } from "@/lib/design";
+import { CANVAS_H, CANVAS_W, noteLines, shineTiming, tableMetrics, type El, type HtmlEl, type VideoEl, videoLook, videoPlan, type MenuEl, type Shine, type Slide, type TableEl } from "@/lib/design";
 
 const useIsoLayoutEffect = typeof window !== "undefined" ? useLayoutEffect : useEffect;
 
@@ -248,17 +248,33 @@ export const SlidePrepare = createContext(false);
 const blendStyle = (b: "screen" | "multiply" | undefined): CSSProperties | null =>
   b === "screen" ? { mixBlendMode: "screen", filter: "contrast(1.3)" } : b === "multiply" ? { mixBlendMode: "multiply", filter: "contrast(1.15) brightness(1.05)" } : null;
 
-function Video({ el }: { el: Extract<El, { type: "video" }> }) {
+/** A video's look on screen: fit, corners, frame, see-through background and the video editor's colour and opacity. */
+function videoStyle(el: VideoEl, visible = true): CSSProperties {
+  const blend = blendStyle(el.blend);
+  const filter = [blend?.filter, videoLook(el)].filter(Boolean).join(" ") || undefined;
+  return {
+    width: "100%", height: "100%", objectFit: el.fit, display: "block", borderRadius: el.radius ?? 0,
+    opacity: visible ? el.opacity ?? 1 : 0,
+    ...(el.framed && !el.blend ? { boxShadow: "0 24px 70px rgba(0,0,0,.45)", background: "#000" } : null),
+    ...blend, filter,
+  };
+}
+
+function Video({ el }: { el: VideoEl }) {
   const clock = useContext(SlideClock);
   const ref = useRef<HTMLVideoElement>(null);
+  const { start, end, speed } = videoPlan(el);
+  const trimmed = start > 0 || end != null;
+  // without a clock (the editor) it loops, so it keeps playing while you work
+  const looping = !el.once || !clock;
   // the next slide, loading out of sight: wait on the first picture, and play from the start once it's on screen
   const preparing = useContext(SlidePrepare);
   useEffect(() => {
     const v = ref.current;
-    if (v && !preparing && v.paused && !v.ended) v.play().catch(() => {});
-  }, [preparing]);
+    if (v && !preparing && v.paused && !v.ended && !(end != null && v.currentTime >= end - 0.05)) v.play().catch(() => {});
+  }, [preparing]); // eslint-disable-line react-hooks/exhaustive-deps
   // hidden until it has a picture: until then an Android TV draws a grey box with a play icon in its place (also what
-  // "See the screen" would show); the slide's background shows instead while the video loads
+  // "See the screen" would show); the slide's background, or the video's cover picture, shows instead while it loads
   const [shown, setShown] = useState(false);
   useEffect(() => {
     const v = ref.current;
@@ -273,23 +289,63 @@ function Video({ el }: { el: Extract<El, { type: "video" }> }) {
     v.addEventListener("error", retry);
     return () => { clearTimeout(t); v.removeEventListener("loadeddata", on); v.removeEventListener("error", retry); };
   }, [el.assetId]);
+  // Trim and speed: start at `start`, and at `end` go round again (or stop on that frame when it plays once).
+  // Checked on every frame where the browser can (requestVideoFrameCallback), else a few times a second.
+  useEffect(() => {
+    const v = ref.current as (HTMLVideoElement & { requestVideoFrameCallback?: (cb: () => void) => number; cancelVideoFrameCallback?: (h: number) => void }) | null;
+    if (!v) return;
+    const meta = () => {
+      v.defaultPlaybackRate = speed; v.playbackRate = speed;
+      if (start > 0 && v.currentTime < start - 0.05) v.currentTime = start;
+    };
+    const check = () => {
+      if (!trimmed) return;
+      if (v.currentTime < start - 0.25 && !v.seeking) { v.currentTime = start; return; }
+      if (end != null && v.currentTime >= end - 0.04) {
+        if (looping) v.currentTime = start;
+        else if (!v.paused) v.pause();
+      }
+    };
+    const ended = () => { if (looping && trimmed) { v.currentTime = start; v.play().catch(() => {}); } };
+    let handle = 0, alive = true;
+    const frame = () => { if (!alive) return; check(); handle = v.requestVideoFrameCallback!(frame); };
+    if (trimmed && v.requestVideoFrameCallback) handle = v.requestVideoFrameCallback(frame);
+    v.addEventListener("loadedmetadata", meta);
+    v.addEventListener("timeupdate", check);
+    v.addEventListener("ended", ended);
+    if (v.readyState >= 1) meta();
+    return () => {
+      alive = false;
+      if (handle) v.cancelVideoFrameCallback?.(handle);
+      v.removeEventListener("loadedmetadata", meta); v.removeEventListener("timeupdate", check); v.removeEventListener("ended", ended);
+    };
+  }, [start, end, speed, looping, trimmed]);
+  // in step with the slide's clock (every TV showing the menu is at the same point of the video)
   useEffect(() => {
     const v = ref.current;
     if (!v || !clock) return;
     const seek = () => {
       const into = (clock.now() - clock.began) / 1000;
       if (!(v.duration > 0) || into < 0.5) return;
-      const want = el.once ? Math.min(into, Math.max(0, v.duration - 0.05)) : into % v.duration;
+      const len = Math.max(0.1, (end ?? v.duration) - start);
+      const at = into * speed;
+      const want = start + (el.once ? Math.min(at, Math.max(0, len - 0.05)) : at % len);
       if (Math.abs(v.currentTime - want) > 0.4) v.currentTime = want; // a seek makes the picture stop for a moment
     };
     if (v.readyState >= 1) seek(); else v.addEventListener("loadedmetadata", seek, { once: true });
     return () => v.removeEventListener("loadedmetadata", seek);
-  }, [clock, el.once]);
-  // "once": the video plays to its end and holds its last frame until the slide changes
-  // without a clock (the editor) it loops, so it keeps playing while you work
-  return <video ref={ref} src={assetUrl(el.assetId)} autoPlay={!preparing} muted loop={!el.once || !clock} playsInline preload="auto"
-    style={{ width: "100%", height: "100%", objectFit: el.fit, display: "block", borderRadius: el.radius ?? 0, opacity: shown ? 1 : 0,
-      ...(el.framed && !el.blend ? { boxShadow: "0 24px 70px rgba(0,0,0,.45)", background: "#000" } : null), ...blendStyle(el.blend) }} />;
+  }, [clock, el.once, start, end, speed]);
+  // "once": the video plays to its end (or its trimmed end) and holds that frame until the slide changes
+  return <video ref={ref} src={assetUrl(el.assetId)} poster={el.poster ? assetUrl(el.poster) : undefined}
+    autoPlay={!preparing} muted loop={looping && !trimmed} playsInline preload="auto" style={videoStyle(el, shown || !!el.poster)} />;
+}
+
+/** A still of a video (the editor's slides and thumbnails): its cover picture, else the frame it starts on. */
+function VideoStill({ el }: { el: VideoEl }) {
+  // eslint-disable-next-line @next/next/no-img-element
+  if (el.poster) return <img src={assetUrl(el.poster)} alt="" draggable={false} style={videoStyle(el)} />;
+  const at = el.coverAt ?? (el.start ? el.start : 0.1);
+  return <video src={`${assetUrl(el.assetId)}#t=${Math.round(at * 100) / 100}`} muted playsInline preload="metadata" style={videoStyle(el)} />;
 }
 
 export function ElementContent({ el, playVideo = true }: { el: El; playVideo?: boolean }) {
@@ -332,9 +388,7 @@ export function ElementContent({ el, playVideo = true }: { el: El; playVideo?: b
       );
     }
     case "video":
-      return playVideo ? <Video el={el} /> : (
-        <video src={assetUrl(el.assetId) + "#t=0.1"} muted playsInline preload="metadata" style={{ width: "100%", height: "100%", objectFit: el.fit, display: "block", borderRadius: el.radius ?? 0, ...blendStyle(el.blend) }} />
-      );
+      return playVideo ? <Video el={el} /> : <VideoStill el={el} />;
     case "menu":
       return <MenuBlock el={el} />;
     case "table":

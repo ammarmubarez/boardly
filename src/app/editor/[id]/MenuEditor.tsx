@@ -2,13 +2,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { fitDesign } from "@/lib/fit";
-import { FORMATS, TRANSITIONS, DEFAULT_TRANSITION, type TransitionStyle, mediaSlide, canvasOf, formatKey, type Canvas, DEFAULT_SHINE, EFFECTS, EFFECT_NAMES, type EffectType, shineTiming, FONTS, blankSlide, tableHeight, uid, type Design, type El, type HtmlEl, type ImageEl, type MenuEl, type Slide, type TableEl, type TextEl } from "@/lib/design";
+import { FORMATS, TRANSITIONS, DEFAULT_TRANSITION, type TransitionStyle, mediaSlide, canvasOf, formatKey, type Canvas, DEFAULT_SHINE, EFFECTS, EFFECT_NAMES, type EffectType, shineTiming, FONTS, blankSlide, tableHeight, uid, type Design, type El, type HtmlEl, type ImageEl, type MenuEl, type Slide, type TableEl, type TextEl, type VideoEl, videoPlan } from "@/lib/design";
 import { SlideView, assetUrl } from "@/components/SlideView";
 import { MediaThumb } from "@/components/MediaThumb";
 import { MAX_UPLOAD, MEDIA_ACCEPT, MEDIA_NAMES, cantPlay, mediaKind, videoInfo, uploadFile } from "@/lib/media";
 import { Slideshow } from "@/components/Slideshow";
 import { EditableMenu, EditableTable, EditableText } from "@/components/InlineEdit";
 import { Assistant } from "./Assistant";
+import { VideoEditor } from "./VideoEditor";
 import { applyLook, applyLookToSlide, currentLook, suggestedLooks, syncStyle, type Look } from "@/lib/looks";
 import type { Upload } from "@/lib/logo-screen";
 import { api } from "@/lib/client";
@@ -130,6 +131,8 @@ export default function MenuEditor({ menu, scopeLabel, back, ai, aiSetup, startT
   const [libKind, setLibKind] = useState<"all" | "image" | "video">("all");
   const [scale, setScale] = useState(0.5);
   const [editingId, setEditingId] = useState<string | null>(null);
+  // the video being edited in the video editor (its element id)
+  const [videoEditId, setVideoEditId] = useState<string | null>(null);
   const [tab, setTab] = useState<"assistant" | "looks" | "elements" | "uploads" | "canva">(startTab ?? (ai ? "assistant" : "elements"));
   const [dropping, setDropping] = useState(false);
 
@@ -184,6 +187,16 @@ export default function MenuEditor({ menu, scopeLabel, back, ai, aiSetup, startT
       slides: d.slides.map((s, i) => i !== slideIdx ? s : { ...s, elements: s.elements.map((e) => (e.id === id ? ({ ...e, ...p } as El) : e)) }),
     }), key);
   }, [change, slideIdx]);
+
+  /** The video editor's changes: the video, and the slide's length when the video is the slide (one undo step). */
+  const applyVideo = (id: string, p: Partial<VideoEl>, seconds?: number) => {
+    change((d) => ({
+      slides: d.slides.map((s, i) => i !== slideIdx ? s : {
+        ...s, ...(seconds ? { duration: Math.max(1, Math.min(3600, seconds)) } : null),
+        elements: s.elements.map((e) => (e.id === id ? ({ ...e, ...p } as El) : e)),
+      }),
+    }));
+  };
 
   const addEl = (el: El) => {
     change((d) => ({ slides: d.slides.map((s, i) => (i === slideIdx ? { ...s, elements: [...s.elements, el] } : s)) }));
@@ -471,6 +484,7 @@ export default function MenuEditor({ menu, scopeLabel, back, ai, aiSetup, startT
   } as HtmlEl);
 
   const enterEdit = (el: El) => { if (textual(el)) { setSelectedId(el.id); setEditingId(el.id); } };
+  const videoEditing = videoEditId ? (slide.elements.find((e): e is VideoEl => e.id === videoEditId && e.type === "video") ?? null) : null;
   const patchSel = (p: Record<string, unknown>, k?: string) => selected && patchEl(selected.id, p, k ?? `f:${selected.id}:${Object.keys(p)[0]}`);
   // table edits re-fit the element's height to its content
   const commitTable = (t: TableEl) => (p: Partial<TableEl>, key: string) => patchEl(t.id, { ...p, h: tableHeight({ ...t, ...p }) }, key);
@@ -648,7 +662,7 @@ export default function MenuEditor({ menu, scopeLabel, back, ai, aiSetup, startT
           </SlideView>
           </div>
           {selected && (
-            <FloatingBar el={selected} cv={cv} scale={scale} editing={!!editing} patch={patchSel}
+            <FloatingBar el={selected} cv={cv} scale={scale} editing={!!editing} patch={patchSel} onVideo={() => setVideoEditId(selected.id)}
               onEdit={() => enterEdit(selected)} onDone={() => setEditingId(null)}
               onDuplicate={() => duplicateEl(selected.id)} onDelete={() => removeEl(selected.id)} onFront={() => reorder(selected.id, "front")} />
           )}
@@ -675,7 +689,7 @@ export default function MenuEditor({ menu, scopeLabel, back, ai, aiSetup, startT
           <ElementPanel el={selected} cv={cv} patch={(p, k) => patchEl(selected.id, p, k ?? `f:${selected.id}:${Object.keys(p)[0]}`)}
             onDelete={() => removeEl(selected.id)} onDuplicate={() => duplicateEl(selected.id)}
             onFront={() => reorder(selected.id, "front")} onBack={() => reorder(selected.id, "back")}
-            onReplace={() => fileRef.current?.click()} />
+            onReplace={() => fileRef.current?.click()} onVideo={() => setVideoEditId(selected.id)} />
         ) : (
           <>
             <h3>Made for</h3>
@@ -754,6 +768,14 @@ export default function MenuEditor({ menu, scopeLabel, back, ai, aiSetup, startT
         )}
       </div>
 
+      {videoEditing && (
+        <VideoEditor key={videoEditing.id + videoEditing.assetId} el={videoEditing} cv={cv} orgId={menu.orgId} locationId={menu.locationId ?? null}
+          fileName={library?.find((u) => u.id === videoEditing.assetId)?.filename}
+          sizesSlide={!!videoEditing.once && slide.elements.filter((e) => e.type === "video").length === 1}
+          onApply={(p, seconds) => { applyVideo(videoEditing.id, p, seconds); setVideoEditId(null); }}
+          onUploaded={(u) => setLibrary((l) => (l ? [u, ...l] : l))}
+          onClose={() => setVideoEditId(null)} />
+      )}
       {preview !== false && (
         <div style={{ position: "fixed", inset: 0, zIndex: 40 }}>
           <Slideshow design={design} start={Math.min(preview, design.slides.length - 1)} />
@@ -794,9 +816,9 @@ function AlignIcon({ kind }: { kind: "left" | "center" | "right" }) {
   );
 }
 
-function FloatingBar({ el, cv, scale, editing, patch, onEdit, onDone, onDuplicate, onDelete, onFront }: {
+function FloatingBar({ el, cv, scale, editing, patch, onEdit, onDone, onDuplicate, onDelete, onFront, onVideo }: {
   el: El; cv: Canvas; scale: number; editing: boolean; patch: (p: Record<string, unknown>, key?: string) => void;
-  onEdit: () => void; onDone: () => void; onDuplicate: () => void; onDelete: () => void; onFront: () => void;
+  onEdit: () => void; onDone: () => void; onDuplicate: () => void; onDelete: () => void; onFront: () => void; onVideo: () => void;
 }) {
   // always above the selection; the stage reserves headroom for it
   const top = el.y * scale - 54;
@@ -822,6 +844,7 @@ function FloatingBar({ el, cv, scale, editing, patch, onEdit, onDone, onDuplicat
       {textual(el) && (editing
         ? <button className="wide" onClick={onDone}>✓ Done</button>
         : <button className="wide" onClick={onEdit}>✎ Edit text</button>)}
+      {el.type === "video" && <button className="wide" onClick={onVideo}>✂ Edit video</button>}
       {(el.type === "image" || el.type === "video") && (
         <button className="wide" onClick={() => patch({ x: 0, y: 0, w: cv.w, h: cv.h, fit: "cover" }, "fill")}>Fill slide</button>
       )}
@@ -846,9 +869,9 @@ function Num({ label, value, onChange, step = 1, min }: { label: string; value: 
   );
 }
 
-function ElementPanel({ el, cv, patch, onDelete, onDuplicate, onFront, onBack, onReplace }: {
+function ElementPanel({ el, cv, patch, onDelete, onDuplicate, onFront, onBack, onReplace, onVideo }: {
   el: El; cv: Canvas; patch: (p: Record<string, unknown>, key?: string) => void;
-  onDelete: () => void; onDuplicate: () => void; onFront: () => void; onBack: () => void; onReplace: () => void;
+  onDelete: () => void; onDuplicate: () => void; onFront: () => void; onBack: () => void; onReplace: () => void; onVideo: () => void;
 }) {
   return (
     <>
@@ -870,6 +893,12 @@ function ElementPanel({ el, cv, patch, onDelete, onDuplicate, onFront, onBack, o
           <div className="stack"><label>Opacity</label>
             <input type="range" min={0.05} max={1} step={0.05} value={el.opacity} onChange={(e) => patch({ opacity: +e.target.value })} /></div>
         </>
+      )}
+      {el.type === "video" && (
+        <div className="ve-open">
+          <button type="button" className="primary wide" onClick={onVideo}>✂ Edit video</button>
+          <p className="hint">{videoSummary(el)}</p>
+        </div>
       )}
       {(el.type === "image" || el.type === "video") && (
         <>
@@ -1124,7 +1153,9 @@ function HtmlProps({ el, patch }: { el: HtmlEl; patch: (p: Record<string, unknow
 /** Seconds a video slide should last: the length of its video, read from the file. */
 function VideoLength({ slide, onSeconds }: { slide: Slide; onSeconds: (n: number) => void }) {
   const video = slide.elements.find((e): e is Extract<El, { type: "video" }> => e.type === "video");
-  const [secs, setSecs] = useState<number | null>(video?.seconds ?? null);
+  const [full, setSecs] = useState<number | null>(video?.seconds ?? null);
+  // what it plays: its trimmed part at its speed (the video editor)
+  const secs = video && full ? videoPlan(video, full).seconds : null;
   useEffect(() => {
     setSecs(video?.seconds ?? null);
     if (!video || video.seconds) return;
@@ -1136,6 +1167,19 @@ function VideoLength({ slide, onSeconds }: { slide: Slide; onSeconds: (n: number
   }, [video?.assetId, video?.seconds]); // eslint-disable-line react-hooks/exhaustive-deps
   if (!video || !secs) return null;
   const n = Math.max(1, Math.ceil(secs));
-  if (n === slide.duration) return <p className="hint">Lasts as long as its video ({n}s).</p>;
+  if (n === slide.duration) return <p className="hint">Lasts as long as its video ({n}s{video.start || video.end || (video.speed ?? 1) !== 1 ? ", as edited" : ""}).</p>;
   return <p className="hint">Its video is {n}s long. <button type="button" className="linkbtn" onClick={() => onSeconds(n)}>Match the video</button></p>;
 }
+
+/** What the video editor changed, in a line ("Trimmed to 0:02.0 – 0:09.5 · 1.5× · cover set"). */
+function videoSummary(el: VideoEl): string {
+  const bits: string[] = [];
+  if (el.start || el.end) bits.push(`Plays ${fmtSecs(el.start ?? 0)} – ${el.end != null ? fmtSecs(el.end) : "the end"}`);
+  if (el.speed && el.speed !== 1) bits.push(`${el.speed}× speed`);
+  if ((el.brightness ?? 1) !== 1 || (el.contrast ?? 1) !== 1 || (el.saturate ?? 1) !== 1) bits.push("colour changed");
+  if (el.opacity !== undefined && el.opacity < 1) bits.push(`${Math.round(el.opacity * 100)}% opacity`);
+  if (el.poster) bits.push("cover set");
+  bits.push(el.once ? "plays once" : "loops");
+  return bits.join(" · ") + ". Trim, colour, speed, cover, crop and a lighter copy are in the video editor.";
+}
+const fmtSecs = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}${s % 1 ? `.${Math.round((s % 1) * 10)}` : ""}`;

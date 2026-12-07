@@ -1499,3 +1499,66 @@ label.check { display: flex; align-items: center; gap: 8px; font-size: 13.5px; m
 .cash-odd li { break-inside: avoid; padding: 2px 0; }
 @media (max-width: 700px) { .cash-odd ul { columns: 1; } }
 .cash-foot { display: flex; align-items: center; justify-content: flex-end; gap: 12px; }
+
+/* ---------- video editor (src/app/editor/[id]/VideoEditor.tsx) ---------- */
+.ve-open { display: flex; flex-direction: column; gap: 6px; margin: 4px 0 12px; }
+.dialog.ve { width: min(1120px, 100%); display: flex; flex-direction: column; overflow: hidden; }
+.ve-body { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 0; min-height: 0; overflow: auto; }
+.ve-main { padding: 18px 20px 18px 24px; display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.ve-side { padding: 18px 24px 18px 20px; border-left: 1px solid var(--line); display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+.ve-stage { background: #0b0b0c; border-radius: 12px; display: grid; place-items: center; height: min(52vh, 440px); padding: 14px; overflow: hidden;
+  background-image: linear-gradient(45deg, #151517 25%, transparent 25%), linear-gradient(-45deg, #151517 25%, transparent 25%), linear-gradient(45deg, transparent 75%, #151517 75%), linear-gradient(-45deg, transparent 75%, #151517 75%);
+  background-size: 18px 18px; background-position: 0 0, 0 9px, 9px -9px, -9px 0; }
+.ve-frame { position: relative; max-width: 100%; max-height: 100%; height: 100%; }
+.ve-frame video { width: 100%; height: 100%; display: block; object-fit: contain; cursor: pointer; }
+.ve-controls { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.ve-play { width: 36px; height: 36px; padding: 0; border-radius: 999px; display: grid; place-items: center; background: var(--ink); color: var(--surface); border: 0; }
+.ve-play:hover { background: var(--ink-hover); }
+.ve-time { font-variant-numeric: tabular-nums; font-size: 13px; font-weight: 600; }
+.ve-time i { font-style: normal; color: var(--muted); font-weight: 500; }
+.ve-grow { flex: 1; }
+.ve-timeline { user-select: none; }
+.ve-track { position: relative; height: 58px; border-radius: 8px; background: var(--soft); cursor: pointer; touch-action: none; }
+.ve-strip { position: absolute; inset: 0; display: flex; overflow: hidden; border-radius: 8px; }
+.ve-strip img { flex: 1; min-width: 0; height: 100%; object-fit: cover; }
+.ve-out { position: absolute; top: 0; bottom: 0; background: #000000a6; pointer-events: none; }
+.ve-out:first-of-type { border-radius: 8px 0 0 8px; }
+.ve-keep { position: absolute; top: -2px; bottom: -2px; border: 3px solid var(--accent, #2f6fed); border-left-width: 0; border-right-width: 0; pointer-events: none; }
+.ve-handle { position: absolute; top: -2px; bottom: -2px; width: 14px; padding: 0; margin-left: -7px; border-radius: 5px; border: 0;
+  background: var(--accent, #2f6fed); cursor: ew-resize; display: grid; place-items: center; box-shadow: 0 1px 4px #0005; }
+.ve-handle::after { content: ""; width: 2px; height: 18px; border-radius: 2px; background: #ffffffcc; }
+.ve-handle:focus-visible { outline: 3px solid color-mix(in srgb, var(--accent, #2f6fed) 40%, transparent); outline-offset: 1px; }
+.ve-head { position: absolute; top: -6px; bottom: -6px; width: 2px; margin-left: -1px; background: #fff; box-shadow: 0 0 0 1px #0008; pointer-events: none; border-radius: 2px; }
+.ve-cover-mark { position: absolute; bottom: -9px; width: 10px; height: 10px; margin-left: -5px; background: #ffb020; transform: rotate(45deg); border-radius: 2px; box-shadow: 0 0 0 1.5px var(--surface); pointer-events: none; }
+.ve-ticks { display: flex; justify-content: space-between; font-size: 11.5px; color: var(--muted); margin-top: 8px; font-variant-numeric: tabular-nums; }
+.ve-tabs button { font-size: 12px; padding: 0 6px; }
+.ve-pane { display: flex; flex-direction: column; gap: 14px; }
+.ve-pane .hint { margin: 0; }
+.ve-two { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.ve-pane .stack { display: flex; flex-direction: column; gap: 6px; }
+.ve-pane label { font-size: 12.5px; font-weight: 600; color: var(--ink); }
+.ve-pane input[type=number] { width: 100%; }
+.ve-speeds button, .ve-aspects button { padding: 0 4px; }
+.ve-aspects { flex-wrap: wrap; border-radius: 14px; }
+.ve-slider label { display: flex; justify-content: space-between; }
+.ve-slider label i { font-style: normal; color: var(--muted); font-variant-numeric: tabular-nums; }
+.ve-len b { color: var(--ink); }
+.ve-cover { border-radius: 10px; background: var(--soft); min-height: 120px; display: grid; place-items: center; overflow: hidden; }
+.ve-cover img { width: 100%; display: block; }
+.ve-progress { height: 6px; border-radius: 6px; background: var(--soft); overflow: hidden; }
+.ve-progress i { display: block; height: 100%; background: var(--accent, #2f6fed); transition: width .2s; }
+.ve-foot { flex-wrap: wrap; }
+.ve-err { max-width: 60%; }
+.ve-crop { position: absolute; inset: 0; }
+.ve-crop-box { position: absolute; box-shadow: 0 0 0 9999px #000000a0; outline: 2px solid #fff; cursor: move; touch-action: none; }
+.ve-crop-k { position: absolute; width: 16px; height: 16px; background: #fff; border-radius: 3px; box-shadow: 0 1px 3px #0008; }
+.ve-crop-k.nw { left: -8px; top: -8px; cursor: nwse-resize; } .ve-crop-k.se { right: -8px; bottom: -8px; cursor: nwse-resize; }
+.ve-crop-k.ne { right: -8px; top: -8px; cursor: nesw-resize; } .ve-crop-k.sw { left: -8px; bottom: -8px; cursor: nesw-resize; }
+.ve-crop-size { position: absolute; left: 8px; top: 8px; font-size: 11.5px; color: #fff; background: #000a; padding: 2px 6px; border-radius: 4px; font-variant-numeric: tabular-nums; pointer-events: none; }
+.ve-frame { overflow: hidden; }
+@media (max-width: 860px) {
+  .ve-body { grid-template-columns: 1fr; }
+  .ve-side { border-left: 0; border-top: 1px solid var(--line); padding: 16px; }
+  .ve-main { padding: 16px; }
+  .ve-stage { height: 38vh; }
+}

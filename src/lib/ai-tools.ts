@@ -1,5 +1,5 @@
 import {
-  CANVAS_H, CANVAS_W, EFFECTS, FONTS, ELEMENT_TYPES, tableHeight, uid,
+  CANVAS_H, CANVAS_W, EFFECTS, FONTS, ELEMENT_TYPES, tableHeight, uid, videoEdits,
   type Design, type El, type PriceSlot, type Slide, type TableColumn, type TableRow,
 } from "./design";
 import { applyPrices, extractPrices } from "./prices";
@@ -49,7 +49,7 @@ export function normalizeElement(raw: Record<string, any>, assetIds: Set<string>
         ? { ...box, type, assetId: raw.assetId, fit, radius: num(raw.radius, 0, 0, 2000), ...(raw.blend === "screen" || raw.blend === "multiply" ? { blend: raw.blend as "screen" | "multiply" } : {}),
             ...(typeof raw.opacity === "number" && raw.opacity < 1 ? { opacity: num(raw.opacity, 1, 0.02, 1) } : {}),
             ...(isObj(raw.shine) ? { shine: shineFrom(raw.shine) } : {}) }
-        : { ...box, type, assetId: raw.assetId, fit };
+        : { ...box, type, assetId: raw.assetId, fit, ...videoEdits(raw) };
     }
     case "menu":
       return { ...box, type, title: s(raw.title, "", 200), fontFamily: font,
