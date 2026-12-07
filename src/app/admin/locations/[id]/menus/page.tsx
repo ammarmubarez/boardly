@@ -40,7 +40,7 @@ export default async function StoreMenusPage({ params }: { params: Promise<{ id:
         </>}
         title={loc.name}
         sub={`${menus.length} menu${menus.length === 1 ? "" : "s"}: ${own} made for this store, ${menus.length - own} from ${org.name} for every store`}
-        actions={create()}
+        actions={<><Link className="btn secondary" href={`/admin/locations/${loc.id}/import`}>Import their current menu</Link>{create()}</>}
       />
       <StoreTabs id={loc.id} on="menus" />
       <div className="mcards">

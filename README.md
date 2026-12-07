@@ -345,7 +345,11 @@ stores: another store's tab offers *Use {franchise}'s Square account* and a loca
 a Square location (`locations.pos_connection_id`, `pos_location_id`; matched by name when connecting, changed on the
 store's tab). *Disconnect* on a store unlinks only that store; the account is removed once no store uses it, and each price on the boards (`category|item|size`) follows a Square item
 variation: matched by name (and size, e.g. "HOT 12 oz" ↔ "12 oz"), or picked by hand, or *Don't sync*
-(`pos_links`). A sync (every few minutes, set per account on the Point of sale page: Clover every 2 and Square every 10 by default, choices 1–30; *Sync now*; or a Square webhook) reads Square's catalog and writes each
+(`pos_links`). When no name matches exactly, Boardly **suggests** the register item it probably is ("Iced Latte" ↔
+"Latte - Iced", "Wings (10)" ↔ "Wings - 10 pc", "White Pie" ↔ "White Pizza", "Fountain" ↔ "Fountain Soda";
+`suggestMatch` in `src/lib/pos.ts`). Only a clear best is suggested, and a suggestion is never followed until someone
+confirms it: the Point of sale page opens on *Suggested*, with *Confirm* per row and *Confirm all*
+(`POST /api/pos/{id}/links {confirm:"suggested"}`). `GET /api/pos/{id}/links` gives the "X of Y prices linked" count. A sync (every few minutes, set per account on the Point of sale page: Clover every 2 and Square every 10 by default, choices 1–30; *Sync now*; or a Square webhook) reads Square's catalog and writes each
 store's price where it differs, in the board's own style ("$4.50" stays "$X.XX"): a store's own price on a
 franchise-wide menu, or the price in the store's own menu. Square's location price wins over its default. TVs get it
 at their next check-in. The changes are listed under *Recent price changes* (`pos_syncs`), and a store's Prices
@@ -569,6 +573,41 @@ an uploaded image.
 **TVs draw text sharp.** The player lays each slide out at the screen's real size (CSS `zoom`) rather than shrinking a
 1920×1080 picture, and the editor offers a solid *title badge* instead of a glow (glows are blurs and look soft on a TV).
 
+## Importing a store's current menu
+
+So an agent can sign a store that already has a digital menu without anyone rebuilding it by hand: the store's
+**Menus** tab → **Import their current menu** (`/admin/locations/{id}/import`, `src/components/ImportWizard.tsx`).
+Four steps:
+
+1. **Bring in the menu**, one of four ways:
+   - **Files or photos of their TV.** The files off the TV's USB stick (JPG, PNG, WebP, PDF — every page is a
+     screen — or MP4/MOV), or a phone photo of each TV. Each screen is read by the store's AI
+     (`POST /api/import/read`, one structured-JSON call with the picture; it counts against the store's AI credit as
+     an *import* request). The read (`src/lib/menu-read.ts`) has the sections, size columns, items, notes and prices,
+     where things sit, the colours and font, the food photos and any text it couldn't read for sure. A photo of a TV
+     comes back with the screen's four corners: the browser straightens it to 1920×1080 and reads it again. Food photos
+     are cut out of the picture in the browser and uploaded when the menu is saved. A video stays a video slide
+     (or, unticked, a still frame of it is read). PDFs are drawn with pdfjs-dist (pinned exactly).
+     Without AI for the store the tab says so and points to the other three.
+   - **Paste a menu list.** Typed, or from the agent's own ChatGPT / Claude / Gemini: *Copy the prompt* gives a
+     prompt that turns photos of their menu into the list format (`# SECTION | Small | Large`, `Item | 11.99 | 17.99`,
+     `- note`, `! brand`, `!! slogan`, `~ small print`; `parseMenuText`). It becomes a native board with every feature.
+   - **Paste a design (HTML).** For an agent who designs the board in their own AI: the prompt kit asks for one
+     1920×1080 page with no scripts and each price marked `<span data-price data-section data-item data-size>`
+     (on the price or the row/section around it). Scripts, frames and event handlers are taken out; each price becomes
+     a slot that follows the prices page and the point of sale (`src/lib/html-import.ts`). Unmarked designs work too:
+     amounts are found in the text and named from the row, the heading above and the size labels over the column.
+     Pictures the page names (`<img src="pizza.jpg">`) are asked for and uploaded.
+   - **From the point of sale.** Pick categories from the store's Square or Clover items; sizes shared by a category
+     become columns (`fromCatalog`). Every price is linked from the start.
+2. **Check it.** Theirs and the rebuilt board side by side for every screen, with the read as editable rows: anything
+   the AI wasn't sure of is in red and has to be fixed before going on. *Laid out like theirs* or *Clean columns*.
+   Screens are named from their sections ("Pizzas, Sides & Drinks").
+3. **Pick a look.** *Their look* or any Suggested Look (seasonal and colour schemes), shown on their menu. One menu per
+   screen, or one menu whose slides take turns; optionally the store's default menu.
+4. **Put it on the TVs.** Links to each menu in the editor, the "X of Y prices linked" count with suggested matches to
+   confirm, and which TV shows which menu.
+
 ## Prices across stores
 
 Prices live with the store they're charged at, so the page stays the same size however many stores a franchise has.
@@ -780,9 +819,9 @@ best on a logo with a transparent background.
 
 ## What's tested
 
-- `npm run e2e`: 233 checks — login, one-step franchise creation (owner, first stores, shared menu), franchise page access, store creation, code pairing, tenant isolation between franchises,
+- `npm run e2e`: 348 checks — login, one-step franchise creation (owner, first stores, shared menu), franchise page access, store creation, code pairing, tenant isolation between franchises,
   store-manager limits, menu inheritance and per-screen override, optimistic-locking conflicts, uploads and HTTP Range,
-  screen revocation, code rotation, per-store prices reaching only that store's TVs, price permissions, custom boards, history visibility per role and undo (including later changes and redo), the TV Home screen's menu choices and choosing a menu from the TV (with undo), app version reporting, asking a TV to update from the website, the TV Editor (PIN, lockout, no-PIN mode, saving a shared menu as the store's copy, versions, History), Analytics access and AI prices, and the public privacy page. Passes on both the dev server and the production build.
+  screen revocation, code rotation, per-store prices reaching only that store's TVs, price permissions, custom boards, history visibility per role and undo (including later changes and redo), the TV Home screen's menu choices and choosing a menu from the TV (with undo), app version reporting, asking a TV to update from the website, the TV Editor (PIN, lockout, no-PIN mode, saving a shared menu as the store's copy, versions, History), Analytics access and AI prices, importing a store's menu (who may, the read's guards, the no-AI notice), and the public privacy page. Passes on both the dev server and the production build.
 - Browser walkthrough (Playwright): admin flows, editor drag/resize/undo/save, TV pairing with a wrong then right code,
   persistence across reload.
 

@@ -169,12 +169,16 @@ class ClaudeSession implements Session {
   }
 }
 
-async function claudeJson(cfg: AiConfig, system: string, user: string, schema: Record<string, unknown>): Promise<string | null> {
-  const msg = await anthropic(cfg).beta.messages.create({
-    model: cfg.model, max_tokens: 16_000, ...claudeExtras(cfg.model),
+async function claudeJson(cfg: AiConfig, system: string, user: string, schema: Record<string, unknown>, o: JsonOptions = {}): Promise<string | null> {
+  const content: Anthropic.Beta.BetaContentBlockParam[] = [];
+  if (o.image) content.push({ type: "image", source: { type: "base64", media_type: o.image.mediaType as "image/jpeg", data: o.image.data } });
+  content.push({ type: "text", text: user });
+  // streamed: a long answer (a whole menu read from a picture) would otherwise hit the SDK's non-streaming limit
+  const msg = await anthropic(cfg).beta.messages.stream({
+    model: cfg.model, max_tokens: o.maxTokens ?? 16_000, ...claudeExtras(cfg.model),
     output_config: { ...(modernClaude(cfg.model) ? { effort: EFFORT() } : {}), format: { type: "json_schema", schema } },
-    system, messages: [{ role: "user", content: user }],
-  });
+    system, messages: [{ role: "user", content }],
+  }).finalMessage();
   track(cfg, claudeIn(msg.usage), msg.usage?.output_tokens);
   if (msg.stop_reason === "refusal") return null;
   return msg.content.flatMap((b) => (b.type === "text" ? [b.text] : [])).join("");
@@ -221,15 +225,16 @@ class OpenAISession implements Session {
   }
 }
 
-async function openaiJson(cfg: AiConfig, system: string, user: string, schema: Record<string, unknown>): Promise<string | null> {
+async function openaiJson(cfg: AiConfig, system: string, user: string, schema: Record<string, unknown>, o: JsonOptions = {}): Promise<string | null> {
+  const content = o.image ? [{ type: "image_url", image_url: { url: `data:${o.image.mediaType};base64,${o.image.data}`, detail: "high" } }, { type: "text", text: user }] : user;
   const data = await call("openai", `${base.openai()}/v1/chat/completions`, {
     method: "POST", headers: openaiHeaders(cfg),
     body: JSON.stringify({
       model: cfg.model,
-      messages: [{ role: "system", content: system }, { role: "user", content: user }],
+      messages: [{ role: "system", content: system }, { role: "user", content }],
       response_format: { type: "json_schema", json_schema: { name: "answer", strict: true, schema } },
     }),
-  }, 120_000);
+  }, o.timeoutMs ?? 120_000);
   track(cfg, data?.usage?.prompt_tokens, data?.usage?.completion_tokens);
   const m = data?.choices?.[0]?.message;
   if (!m || m.refusal) return null;
@@ -297,11 +302,12 @@ class GeminiSession implements Session {
   }
 }
 
-async function geminiJson(cfg: AiConfig, system: string, user: string, schema: Record<string, unknown>): Promise<string | null> {
+async function geminiJson(cfg: AiConfig, system: string, user: string, schema: Record<string, unknown>, o: JsonOptions = {}): Promise<string | null> {
+  const parts: object[] = o.image ? [{ inlineData: { mimeType: o.image.mediaType, data: o.image.data } }, { text: user }] : [{ text: user }];
   const ask = (generationConfig: object, sys = system) => call("gemini", geminiUrl(cfg.model), {
     method: "POST", headers: geminiHeaders(cfg),
-    body: JSON.stringify({ systemInstruction: { parts: [{ text: sys }] }, contents: [{ role: "user", parts: [{ text: user }] }], generationConfig }),
-  }, 120_000);
+    body: JSON.stringify({ systemInstruction: { parts: [{ text: sys }] }, contents: [{ role: "user", parts }], generationConfig }),
+  }, o.timeoutMs ?? 120_000);
   let data: any;
   try {
     data = await ask({ responseMimeType: "application/json", responseJsonSchema: schema });
@@ -330,11 +336,14 @@ export function openSession(cfg: AiConfig, system: string, tools: ToolDef[]): Se
   return new ClaudeSession(cfg, system, tools);
 }
 
+/** A picture to look at with the question, a longer wait (reading a whole menu), a longer answer. */
+export interface JsonOptions { image?: Image; timeoutMs?: number; maxTokens?: number }
+
 /** One request whose answer is JSON matching `schema` (as text), or null if the model declined. */
-export function askJson(cfg: AiConfig, system: string, user: string, schema: Record<string, unknown>): Promise<string | null> {
-  if (cfg.provider === "openai") return openaiJson(cfg, system, user, schema);
-  if (cfg.provider === "gemini") return geminiJson(cfg, system, user, schema);
-  return claudeJson(cfg, system, user, schema);
+export function askJson(cfg: AiConfig, system: string, user: string, schema: Record<string, unknown>, o: JsonOptions = {}): Promise<string | null> {
+  if (cfg.provider === "openai") return openaiJson(cfg, system, user, schema, o);
+  if (cfg.provider === "gemini") return geminiJson(cfg, system, user, schema, o);
+  return claudeJson(cfg, system, user, schema, o);
 }
 
 // ---------------------------------------------------------------- keys and models

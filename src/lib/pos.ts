@@ -61,7 +61,12 @@ export function autoMatch(e: Pick<PriceEntry, "category" | "name" | "size">, ite
     const sameCategory = found.filter((i) => compact(i.category) === compact(e.category));
     if (sameCategory.length) found = sameCategory;
   }
-  if (found.length !== 1) return null;
+  if (found.length !== 1) {
+    // "Latte 12 oz" on the board (one row per size) and "Latte" with a "12 oz" variation at the register
+    const whole = compact(e.name + e.size);
+    const hits = items.flatMap((i) => i.variations.filter((v) => compact(i.name + v.name) === whole).map((v) => v.id));
+    return hits.length === 1 ? hits[0] : null;
+  }
   const vs = found[0].variations;
   const size = compact(e.size);
   if (!size) {
@@ -74,6 +79,55 @@ export function autoMatch(e: Pick<PriceEntry, "category" | "name" | "size">, ite
   // "Hot 12 oz" on the board (a column group and label) and "12 oz" in Square, or the other way round
   const near = vs.filter((v) => { const n = compact(v.name); return n.length >= 2 && (size.endsWith(n) || size.startsWith(n) || n.endsWith(size) || n.startsWith(size)); });
   return near.length === 1 ? near[0].id : null;
+}
+
+/** Words of a name, for likeness: lower case, no accents, common shorthand spelled out, plurals as singular. */
+const SHORT: Record<string, string> = { sm: "small", sml: "small", med: "medium", md: "medium", lg: "large", lrg: "large", reg: "regular", xl: "extralarge",
+  w: "with", "&": "and", n: "and", choc: "chocolate", bfast: "breakfast", sandwhich: "sandwich", sammy: "sandwich", pc: "piece", pcs: "piece", ozs: "oz", pie: "pizza", za: "pizza" };
+const STOP = new Set(["the", "a", "an", "and", "with", "of", "our", "house", "fresh", "classic"]);
+export function words(s: string): string[] {
+  return s.normalize("NFKD").replace(/[̀-ͯ]/g, "").toLowerCase()
+    .replace(/(\d+)\s*(oz|in|inch|"|”|pc|pcs|lb)\b/g, "$1 $2").replace(/["”]/g, " in ").replace(/(\d)(oz|in|pc)\b/g, "$1 $2")
+    .split(/[^a-z0-9&]+/).map((w) => SHORT[w] ?? w).map((w) => (w.length > 3 && w.endsWith("s") && !w.endsWith("ss") ? w.slice(0, -1) : w))
+    .filter((w) => w && !STOP.has(w));
+}
+/** How alike two lists of words are, 0–1 (shared words, a near spelling counting most of one). */
+function alike(a: string[], b: string[]): number {
+  if (!a.length || !b.length) return 0;
+  const used = new Set<number>();
+  let hit = 0;
+  for (const w of a) {
+    let best = -1, score = 0;
+    b.forEach((x, i) => {
+      if (used.has(i)) return;
+      const s = x === w ? 1 : w.length >= 4 && x.length >= 4 && (x.startsWith(w.slice(0, 4)) || w.startsWith(x.slice(0, 4))) && Math.abs(x.length - w.length) <= 3 ? 0.8 : 0;
+      if (s > score) { score = s; best = i; }
+    });
+    if (best >= 0) { used.add(best); hit += score; }
+  }
+  return (2 * hit) / (a.length + b.length);
+}
+
+/**
+ * The register item a board price probably is when no name matches exactly ("Iced Latte" ↔ "Latte - Iced",
+ * "Pepperoni Pizza Lg" ↔ "Pepperoni Pizza · Large"): only a clear best, never linked until someone confirms it.
+ */
+export function suggestMatch(e: Pick<PriceEntry, "category" | "name" | "size">, items: sq.SqItem[]): string | null {
+  const want = words(`${e.name} ${e.size}`);
+  if (!want.length) return null;
+  const cat = words(e.category).join(" ");
+  const scored = items.flatMap((i) => i.variations.map((v) => {
+    const s = alike(want, words(`${i.name} ${i.variations.length > 1 || !/^(regular)?$/i.test(v.name.trim()) ? v.name : ""}`));
+    return { id: v.id, s: s + (cat && words(i.category).join(" ") === cat ? 0.05 : 0) };
+  })).sort((x, y) => y.s - x.s);
+  const [best, next] = scored;
+  if (best && best.s >= 0.74 && (!next || best.s - next.s >= 0.08)) return best.id;
+  // "Fountain" ↔ "Fountain Soda": every word on the board is in exactly one register item
+  const has = items.flatMap((i) => i.variations.filter((v) => {
+    const w = new Set(words(`${i.name} ${v.name}`));
+    return want.every((x) => w.has(x));
+  }).map((v) => v.id));
+  return has.length === 1 ? has[0] : null;
 }
 
 /** The Square location a store probably is ("Steinway" ↔ "Mokafé – Steinway St"), if exactly one fits. */
@@ -253,12 +307,32 @@ export async function boardPrices(orgId: string): Promise<PriceEntry[]> {
   return [...seen.values()];
 }
 
-/** The variation each board price follows: the one picked, the one matched by name, or none. */
-export async function linksFor(c: Pick<Connection, "id">, entries: PriceEntry[], items: sq.SqItem[]) {
+export type LinkHow = "picked" | "off" | "auto" | "suggested" | "none";
+/**
+ * The variation each board price follows: the one picked, the one matched by name, or none. A "suggested" one (a
+ * likely match by similar words) is only shown to confirm: prices don't follow it until someone does.
+ */
+export async function linksFor(c: Pick<Connection, "id">, entries: PriceEntry[], items: sq.SqItem[]): Promise<Map<string, { variation: string | null; how: LinkHow }>> {
   const picked = new Map((await q<{ key: string; variation_id: string | null }>("select key, variation_id from pos_links where connection_id = $1", [c.id])).map((r) => [r.key, r.variation_id]));
   return new Map(entries.map((e) => [e.key, picked.has(e.key)
     ? { variation: picked.get(e.key) ?? null, how: picked.get(e.key) ? "picked" as const : "off" as const }
-    : (() => { const v = autoMatch(e, items); return { variation: v, how: v ? "auto" as const : "none" as const }; })()]));
+    : (() => {
+      const v = autoMatch(e, items);
+      if (v) return { variation: v, how: "auto" as const };
+      const s = suggestMatch(e, items);
+      return { variation: s, how: s ? "suggested" as const : "none" as const };
+    })()]));
+}
+/** a link prices follow (picked, or matched by name), not a suggestion */
+export const follows = (l: { variation: string | null; how: LinkHow } | undefined) => (l?.how === "picked" || l?.how === "auto") && l.variation ? l.variation : null;
+
+/** How many board prices follow the point of sale, how many have a suggestion to confirm, of how many. */
+export async function linkCounts(c: Connection) {
+  const entries = await boardPrices(c.org_id);
+  const links = await linksFor(c, entries, c.catalog);
+  let linked = 0, suggested = 0, off = 0;
+  for (const l of links.values()) { if (follows(l)) linked++; else if (l.how === "suggested") suggested++; else if (l.how === "off") off++; }
+  return { total: entries.length, linked, suggested, off };
 }
 
 async function applySquarePrices(c: Connection, items: sq.SqItem[]): Promise<PriceChange[]> {
@@ -274,7 +348,7 @@ async function applySquarePrices(c: Connection, items: sq.SqItem[]): Promise<Pri
 
   for (const store of stores) {
     const squarePrice = (e: PriceEntry): string | null => {
-      const vid = links.get(e.key)?.variation;
+      const vid = follows(links.get(e.key));
       const hit = vid ? byId.get(vid) : undefined;
       const cents = hit ? sq.priceAt(hit.item, hit.v, store.pos_location_id) : null;
       return cents == null ? null : priceLike(e.price, cashCents(cents, c.card_fee));

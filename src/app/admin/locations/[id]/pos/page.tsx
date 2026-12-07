@@ -68,7 +68,7 @@ export default async function StorePosPage({ params, searchParams }: { params: P
     const byId = new Map(mine.catalog.flatMap((i) => i.variations.map((v) => [v.id, { item: i, v }] as const)));
     const once = new Set<string>();
     for (const r of rows) {
-      const hit = r.variation ? byId.get(r.variation) : undefined;
+      const hit = r.variation && (r.how === "auto" || r.how === "picked") ? byId.get(r.variation) : undefined;
       const cents = hit && loc.pos_location_id ? priceAt(hit.item, hit.v, loc.pos_location_id) : null;
       if (!hit || cents == null || cents <= 0 || once.has(hit.v.id)) continue;
       once.add(hit.v.id);

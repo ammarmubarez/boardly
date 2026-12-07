@@ -160,7 +160,7 @@ create table if not exists ai_usage (
   key_hint      text not null default '',
   provider      text not null,
   model         text not null,
-  feature       text not null,           -- design | prices
+  feature       text not null,           -- design | prices | import
   calls         int not null default 0,  -- requests sent to the provider
   input_tokens  bigint not null default 0,
   output_tokens bigint not null default 0,

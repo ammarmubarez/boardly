@@ -267,13 +267,13 @@ export function StoreLocationSelect({ storeId, storeName, conn, loc, options }: 
   );
 }
 
-export interface ItemRow { key: string; category: string; name: string; size: string; price: string; how: "auto" | "picked" | "off" | "none"; variation: string | null }
+export interface ItemRow { key: string; category: string; name: string; size: string; price: string; how: "auto" | "picked" | "off" | "suggested" | "none"; variation: string | null }
 export interface VariationOption { id: string; label: string }
 
 /** Every price on the boards and the point-of-sale item it follows, with a filter for the ones not linked yet. */
 export function PosItems({ conn, rows, options, provider = "Square" }: { conn: string; rows: ItemRow[]; options: VariationOption[]; provider?: string }) {
   const router = useRouter();
-  const [only, setOnly] = useState<"all" | "linked" | "unlinked" | "off">(rows.some((r) => r.how === "none") ? "unlinked" : "all");
+  const [only, setOnly] = useState<"all" | "linked" | "unlinked" | "off" | "suggested">(rows.some((r) => r.how === "suggested") ? "suggested" : rows.some((r) => r.how === "none") ? "unlinked" : "all");
   const [cat, setCat] = useState("");
   const [busy, setBusy] = useState("");
   const [err, setErr] = useState("");
@@ -281,7 +281,7 @@ export function PosItems({ conn, rows, options, provider = "Square" }: { conn: s
   const labels = useMemo(() => new Map(options.map((o) => [o.id, o.label])), [options]);
   const [find, setFind] = useState("");
   const linkedNow = (r: ItemRow) => (r.how === "auto" && !!r.variation) || r.how === "picked";
-  const inView = (r: ItemRow) => only === "all" || (only === "linked" ? linkedNow(r) : only === "off" ? r.how === "off" : !linkedNow(r) && r.how !== "off");
+  const inView = (r: ItemRow) => only === "all" || (only === "linked" ? linkedNow(r) : only === "off" ? r.how === "off" : only === "suggested" ? r.how === "suggested" : !linkedNow(r) && r.how !== "off");
   const categories = useMemo(() => [...new Set(rows.map((r) => r.category).filter(Boolean))].sort((a, b) => a.localeCompare(b)), [rows]);
   const shown = rows.filter((r) => inView(r) && matches(r.category, cat) && matches(`${r.name} ${r.size} ${r.category}`, find));
   async function change(key: string, v: string) {
@@ -295,11 +295,21 @@ export function PosItems({ conn, rows, options, provider = "Square" }: { conn: s
     catch (e: any) { setErr(e.message); } finally { setBusy(""); }
   }
   const linked = rows.filter(linkedNow).length, off = rows.filter((r) => r.how === "off").length, unlinked = rows.length - linked - off;
+  const suggested = rows.filter((r) => r.how === "suggested").length;
+  async function confirmAll() {
+    setBusy("all"); setErr(""); setNote("");
+    try {
+      const r = await api<{ confirmed: number; changed: unknown[] }>("POST", `/api/pos/${conn}/links`, { confirm: "suggested" });
+      setNote(`Linked ${r.confirmed} price${r.confirmed === 1 ? "" : "s"}${r.changed.length ? `; ${r.changed.length} changed on the TVs` : ""}`);
+      router.refresh();
+    } catch (e: any) { setErr(e.message); } finally { setBusy(""); }
+  }
   return (
     <>
       <div className="seg pos-filter" role="group" aria-label="Show">
         <button type="button" className={only === "all" ? "on" : ""} onClick={() => setOnly("all")}>All {rows.length}</button>
         <button type="button" className={only === "linked" ? "on" : ""} onClick={() => setOnly("linked")}>Linked {linked}</button>
+        {suggested > 0 && <button type="button" className={only === "suggested" ? "on" : ""} onClick={() => setOnly("suggested")}>Suggested {suggested}</button>}
         <button type="button" className={only === "unlinked" ? "on" : ""} onClick={() => setOnly("unlinked")}>Not linked {unlinked}</button>
         {off > 0 && <button type="button" className={only === "off" ? "on" : ""} onClick={() => setOnly("off")}>Not synced {off}</button>}
       </div>
@@ -309,6 +319,12 @@ export function PosItems({ conn, rows, options, provider = "Square" }: { conn: s
         <input type="search" value={find} onChange={(e) => setFind(e.target.value)} placeholder="Find an item on the boards" aria-label="Find an item on the boards" />
         {(cat || find) && <span className="muted small">{shown.length} shown</span>}
       </div>
+      {suggested > 0 && (
+        <div className="notice pos-suggest">
+          <span><b>{suggested} price{suggested === 1 ? " has" : "s have"} a likely {provider} match</b> (similar names, like “Iced Latte” and “Latte - Iced”). They don&apos;t follow {provider} until you confirm.</span>
+          <button type="button" className="primary sm" disabled={busy === "all"} onClick={confirmAll}>{busy === "all" ? "Linking…" : `Confirm all ${suggested}`}</button>
+        </div>
+      )}
       {err && <div className="err">{err}</div>}
       {note && !err && <div className="ok-note" role="status">{note}</div>}
       {shown.length === 0 ? <p className="muted small">{find || cat ? "Nothing on the boards matches that." : only === "linked" ? `No price is linked to a ${provider} item yet.` : only === "off" ? "Every price is synced." : only === "unlinked" ? `Every price on the boards is linked to a ${provider} item.` : "No prices on the boards yet."}</p> : (
@@ -323,8 +339,11 @@ export function PosItems({ conn, rows, options, provider = "Square" }: { conn: s
                   <ItemPicker label={`${provider} item for ${r.name}${r.size ? ` ${r.size}` : ""}`} disabled={busy === r.key} provider={provider}
                     want={`${r.name} ${r.size}`} options={options}
                     value={r.how === "picked" ? r.variation! : r.how === "off" ? "off" : "auto"}
-                    autoLabel={r.how === "auto" && r.variation ? `Matched by name: ${labels.get(r.variation) ?? "?"}` : `Not linked (no ${provider} item has this name)`}
+                    autoLabel={r.how === "auto" && r.variation ? `Matched by name: ${labels.get(r.variation) ?? "?"}` : r.how === "suggested" && r.variation ? `Suggested: ${labels.get(r.variation) ?? "?"}` : `Not linked (no ${provider} item has this name)`}
                     onPick={(v) => change(r.key, v)} />
+                  {r.how === "suggested" && r.variation && (
+                    <button type="button" className="secondary sm pos-confirm" disabled={busy === r.key} onClick={() => change(r.key, r.variation!)}>Confirm</button>
+                  )}
                 </td>
               </tr>
             ))}

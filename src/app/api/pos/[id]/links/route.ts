@@ -1,7 +1,29 @@
 import { route, json, body } from "@/lib/api";
 import { apiUser, HttpError } from "@/lib/auth";
 import { q } from "@/lib/db";
-import { applyNow, boardPrices, connectionFor } from "@/lib/pos";
+import { applyNow, boardPrices, connectionFor, linkCounts, linksFor } from "@/lib/pos";
+
+/** GET — how many board prices follow the point of sale: { counts: { total, linked, suggested, off } }. */
+export const GET = route<{ params: Promise<{ id: string }> }>(async (_req, { params }) => {
+  const u = await apiUser();
+  const c = await connectionFor(u, (await params).id);
+  return json({ counts: await linkCounts(c) });
+});
+
+/** POST { confirm: "suggested" } — link every price that has a suggested match to it, at once. Returns what changed. */
+export const POST = route<{ params: Promise<{ id: string }> }>(async (req, { params }) => {
+  const u = await apiUser();
+  const c = await connectionFor(u, (await params).id);
+  const b = await body(req);
+  if (b.confirm !== "suggested") throw new HttpError(400, "Nothing to confirm");
+  const links = await linksFor(c, await boardPrices(c.org_id), c.catalog);
+  const keys = [...links.entries()].filter(([, l]) => l.how === "suggested" && l.variation);
+  for (const [key, l] of keys) {
+    await q(`insert into pos_links (connection_id, key, variation_id) values ($1, $2, $3)
+             on conflict (connection_id, key) do update set variation_id = excluded.variation_id`, [c.id, key, l.variation]);
+  }
+  return json({ ok: true, confirmed: keys.length, changed: await applyNow(c.id, u.id) });
+});
 
 /**
  * PUT { key, variation } — the point-of-sale item a price on the boards follows: a variation id, null for "don't sync",

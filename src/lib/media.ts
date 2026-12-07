@@ -47,6 +47,8 @@ export const MAX_UPLOAD = 150 * 1024 * 1024;
 // Files this page just uploaded, shown straight from the computer (instant) instead of fetched back from Boardly.
 const local = new Map<string, string>();
 export const localUrl = (id: string) => local.get(id);
+/** Show a picture that isn't uploaded yet under a made-up id (the import wizard's previews, before saving). */
+export const setLocalUrl = (id: string, url: string) => { local.set(id, url); };
 
 function put(url: string, body: Blob, onBytes: (n: number) => void): Promise<{ ok: boolean; status: number; error?: string }> {
   return new Promise((resolve) => {

@@ -145,7 +145,7 @@ export type AiStatus = Awaited<ReturnType<typeof aiStatus>>;
 // ---------------------------------------------------------------- usage
 
 /** Saves what one request to the assistant used, against the key that paid for it. Never throws. */
-export async function recordUsage(cfg: AiConfig, w: { orgId: string; storeId?: string | null; userId: string; feature: "design" | "prices" }) {
+export async function recordUsage(cfg: AiConfig, w: { orgId: string; storeId?: string | null; userId: string; feature: "design" | "prices" | "import" }) {
   const u = cfg.usage;
   if (!u?.calls) return;
   try {

@@ -490,6 +490,23 @@ check("pos: how often it's checked is the owner's too", (await owner.req("PATCH"
   check("pos: the store's manager sees it but can't connect", man.status === 200 && !man.text.includes("Connect Clover"));
   check("pos: not another store's manager", (await page(mgr, `/admin/locations/${locA.id}/pos`)).status === 404);
   check("pos: the franchise-level tab is gone", (await page(owner, `/admin/orgs/${org.id}/pos`)).status === 307);
+  check("pos: link counts and Confirm all, only for a real account", (await owner.req("GET", `/api/pos/${noConn}/links`)).status === 404
+    && (await owner.req("POST", `/api/pos/${noConn}/links`, { confirm: "suggested" })).status === 404);
+
+  // --- importing a store's current menu ---
+  const imp = await full(owner, `/admin/locations/${locB.id}/import`);
+  check("import: the owner opens the wizard, with every way in", imp.status === 200 && imp.text.includes("Import their current menu")
+    && imp.text.includes("Paste a menu list") && imp.text.includes("Paste a design (HTML)"), String(imp.status));
+  check("import: without AI it says so and points to the other ways", storeAi.data.server !== null || imp.text.includes("Reading pictures needs AI"));
+  check("import: the Menus tab links to it", (await full(owner, `/admin/locations/${locB.id}/menus`)).text.includes(`/admin/locations/${locB.id}/import`));
+  check("import: the store's manager can import, not into another store", (await page(mgr, `/admin/locations/${locB.id}/import`)).status === 200
+    && (await page(mgr, `/admin/locations/${locA.id}/import`)).status === 404);
+  const shot = { mediaType: "image/png", data: Buffer.from(png).toString("base64") };
+  check("import: reading needs a login", (await new Client().req("POST", "/api/import/read", { locationId: locB.id, image: shot })).status === 401);
+  check("import: not another franchise's store", (await other.req("POST", "/api/import/read", { locationId: locB.id, image: shot })).status === 404);
+  check("import: only a picture is read", (await owner.req("POST", "/api/import/read", { locationId: locB.id, image: { mediaType: "text/html", data: "PGI+" } })).status === 400);
+  const noAiRead = await owner.req("POST", "/api/import/read", { locationId: locB.id, image: shot });
+  check("import: a store without AI is told so", storeAi.data.server !== null || (noAiRead.status === 503 && noAiRead.data.error.includes("Airport T2")), JSON.stringify(noAiRead));
 }
 
 // --- offline alerts: opening hours, the franchise's setting, people's own emails ---
