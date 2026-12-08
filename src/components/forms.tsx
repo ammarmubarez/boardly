@@ -931,7 +931,13 @@ export function CreateMenuButton({ orgId, orgName, locations, defaultLocationId 
         }); }}>
           <Field label="Menu name"><input value={name} onChange={(e) => setName(e.target.value)} required autoFocus placeholder="Summer menu" /></Field>
           <Field label="Made for" hint={format === "landscape" || media ? undefined : "It starts blank: the templates are made for one landscape TV. Fill it in the editor, or ask the AI assistant."}>
-            <select value={format} onChange={(e) => setFormat(e.target.value)}>
+            <select value={format} onChange={(e) => {
+              const v = e.target.value;
+              setFormat(v);
+              // the templates are only for one landscape TV: show what will really be used
+              if (v !== "landscape" && template !== "media") setTemplate("blank");
+              if (v === "landscape" && template === "blank") setTemplate("cafe");
+            }}>
               {FORMATS.map((f) => <option key={f.key} value={f.key}>{f.label} — {f.hint}</option>)}
             </select>
           </Field>

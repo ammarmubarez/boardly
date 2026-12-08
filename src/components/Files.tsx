@@ -238,7 +238,8 @@ function AddToMenuDialog({ files, menus, onClose }: { files: FileRow[]; menus: M
       <form onSubmit={(e) => { e.preventDefault(); run(async () => {
         const m = await api<{ id: string; version: number; design: Design }>("GET", `/api/menus/${menu}`);
         const slides = await slidesFor(files, m.design);
-        await api("PUT", `/api/menus/${m.id}`, { version: m.version, design: { ...m.design, slides: [...m.design.slides, ...slides].slice(0, 50) } });
+        if (m.design.slides.length + slides.length > 50) throw new Error(`A menu holds at most 50 slides, and this one has ${m.design.slides.length}. Pick at most ${Math.max(0, 50 - m.design.slides.length)} files, or another menu.`);
+        await api("PUT", `/api/menus/${m.id}`, { version: m.version, design: { ...m.design, slides: [...m.design.slides, ...slides] } });
         router.push(`/editor/${m.id}`);
       }); }}>
         <p className="dialog-lead">{files.length === 1 ? "It's added as a full-screen slide" : "Each is added as a full-screen slide"} at the end of the menu, which then opens in the editor.</p>

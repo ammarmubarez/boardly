@@ -19,8 +19,8 @@ export default async function EditorPage({ params, searchParams }: { params: Pro
 
   // Back goes to the store / franchise page the editor was opened from; otherwise the menu's own store or franchise.
   let back = { href: `/admin/orgs/${menu.org_id}`, label: "Franchise" };
-  const fromStore = from?.match(/^\/admin\/locations\/([0-9a-f-]{36})$/)?.[1];
-  const fromOrg = from?.match(/^\/admin\/orgs\/([0-9a-f-]{36})$/)?.[1];
+  const fromStore = from?.match(/^\/admin\/locations\/([0-9a-f-]{36})(?:\/[a-z]+)?$/)?.[1];
+  const fromOrg = from?.match(/^\/admin\/orgs\/([0-9a-f-]{36})(?:\/[a-z]+)?$/)?.[1];
   if (fromStore) {
     const l = await q1<{ name: string }>("select name from locations where id = $1 and org_id = $2", [fromStore, menu.org_id]);
     if (l) back = { href: from!, label: l.name };

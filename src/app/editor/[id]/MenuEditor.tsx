@@ -369,11 +369,15 @@ export default function MenuEditor({ menu, scopeLabel, back, ai, aiSetup, startT
     const ro = new ResizeObserver(fit);
     ro.observe(el);
     return () => ro.disconnect();
-  }, []);
+    // again when the canvas size changes ("Made for": portrait, several TVs)
+  }, [cv.w, cv.h]);
 
   // ---------- drag / resize ----------
   function startDrag(e: React.PointerEvent, el: El, mode: Handle) {
     e.preventDefault(); e.stopPropagation();
+    // preventDefault keeps the focus where it was: leave a field in the panel, so Delete and the arrow keys act on the element
+    const active = document.activeElement as HTMLElement | null;
+    if (active && /^(INPUT|TEXTAREA|SELECT)$/.test(active.tagName)) active.blur();
     setSelectedId(el.id);
     lastKey.current = null;
     const sx = e.clientX, sy = e.clientY, o = { x: el.x, y: el.y, w: el.w, h: el.h };
