@@ -23,11 +23,12 @@ export async function OfflineBanner({ scope, links = true }: { scope: Parameters
         <b>{tvs.length === 1 ? "A TV is offline" : `${tvs.length} TVs are offline`}{stores > 1 ? ` at ${stores} stores` : ""}</b>
         <span className="muted"> · it went off while the store was open. Check that it&apos;s switched on and the store&apos;s internet works.</span>
         <ul>
-          {tvs.map((t) => (
+          {tvs.slice(0, 8).map((t) => (
             <li key={t.id}>
               {links ? <Link href={`/admin/locations/${t.location_id}`}>{t.store}</Link> : t.store} · {t.name} <span className="muted">· offline since {since(t)}</span>
             </li>
           ))}
+          {tvs.length > 8 && <li className="muted">and {tvs.length - 8} more</li>}
         </ul>
         {links && <Link className="link small" href="/admin/tvs">See every offline TV, with its address and diagnostic log</Link>}
       </div>

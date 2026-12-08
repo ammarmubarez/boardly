@@ -22,7 +22,7 @@ export function LocationsTable({ rows, showOrg, search = true, emptyAction }: { 
           <span className="muted small">{shown.length} of {rows.length}</span>
         </div>
       )}
-      <table className="tbl">
+      <div className="tbl-wrap"><table className="tbl">
         <thead>
           <tr><th>Store</th>{showOrg && <th>Franchise</th>}<th>City</th><th>TVs</th><th>Default menu</th><th>Store code</th><th /></tr>
         </thead>
@@ -48,7 +48,7 @@ export function LocationsTable({ rows, showOrg, search = true, emptyAction }: { 
           ))}
           {shown.length === 0 && <tr><td colSpan={showOrg ? 7 : 6} className="muted center">No stores match “{term}”.</td></tr>}
         </tbody>
-      </table>
+      </table></div>
     </>
   );
 }

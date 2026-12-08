@@ -4,6 +4,9 @@ import { q, q1 } from "@/lib/db";
 import { apiUser, assertOrgAccess, HttpError } from "@/lib/auth";
 import { uniqueCode } from "@/lib/locations";
 import { TEMPLATES } from "@/lib/design";
+import { validTimeZone } from "@/lib/stores";
+
+const zone = (tz: string) => { if (!validTimeZone(tz)) throw new HttpError(400, "That isn't a time zone, e.g. America/New_York"); return tz; };
 
 /** GET /api/locations[?orgId=] — the stores the signed-in user can see, each with its screens (for scripts). */
 export const GET = route(async (req) => {
@@ -60,7 +63,7 @@ export const POST = route(async (req) => {
         str(b.state, "state", 50, false),
         str(b.zip, "zip", 20, false),
         str(b.phone, "phone", 40, false),
-        str(b.timezone, "timezone", 64, false) || "America/New_York",
+        zone(str(b.timezone, "timezone", 64, false) || "America/New_York"),
         await uniqueCode(),
       ],
     )

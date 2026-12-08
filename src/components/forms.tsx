@@ -277,7 +277,8 @@ export function CreateLocationDialog({ orgs, orgId: startOrg, onClose }: { orgs:
       : choice === "copy" && copyFrom ? { copyFrom }
       : choice === "new" ? { template, name: `${f.name} menu` } : undefined;
     const loc = await api("POST", "/api/locations", { ...f, orgId, menu });
-    if (another) { setAdded((a) => [...a, f.name]); setF(blankStore(f.timezone)); document.getElementById("store-name-first")?.focus(); }
+    if (another) { setAdded((a) => [...a, f.name]); setF(blankStore(f.timezone)); // back to the store name, ready for the next location
+      setTimeout(() => (document.getElementById("store-name-first")?.nextElementSibling?.querySelector("input") as HTMLInputElement | null)?.focus(), 0); }
     else router.push(`/admin/locations/${loc.id}`);
   });
 

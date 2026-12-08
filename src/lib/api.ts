@@ -10,6 +10,8 @@ export function route<C = any>(fn: Handler<C>): Handler<C> {
       return await fn(req, ctx);
     } catch (e) {
       if (e instanceof HttpError) return NextResponse.json({ error: e.message }, { status: e.status });
+      // the database refused an id that isn't one (a typo, an old link): there is no such thing
+      if ((e as { code?: string })?.code === "22P02") return NextResponse.json({ error: "Not found" }, { status: 404 });
       console.error(e);
       return NextResponse.json({ error: "Server error" }, { status: 500 });
     }

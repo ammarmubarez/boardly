@@ -67,7 +67,7 @@ export default async function Overview() {
           {orgs.length === 0 ? (
             <Empty icon="org" title="No franchises yet" text="Create the first brand and give its owner a login." action={<CreateOrgButton />} />
           ) : (
-            <table className="tbl">
+            <div className="tbl-wrap"><table className="tbl">
               <thead><tr><th>Franchise</th><th>Owner login</th><th className="num">Stores</th><th>TVs</th></tr></thead>
               <tbody>
                 {orgs.map((o) => (
@@ -79,7 +79,7 @@ export default async function Overview() {
                   </tr>
                 ))}
               </tbody>
-            </table>
+            </table></div>
           )}
         </Section>
       ) : (
@@ -117,7 +117,7 @@ function Storage({ r }: { r: StorageReport }) {
         {r.parts.map((p, i) => <span key={p.label}><i style={{ background: PART_COLORS[i] }} />{p.label} <b>{fileSize(p.bytes)}</b></span>)}
       </div>
       {shown.length > 0 && (
-        <table className="tbl">
+        <div className="tbl-wrap"><table className="tbl">
           <thead><tr><th>Pictures and videos by franchise and store</th><th className="num">Files</th><th className="num">Room</th><th className="bar-cell" aria-label="Share" /></tr></thead>
           <tbody>
             {shown.map((f) => (
@@ -139,7 +139,7 @@ function Storage({ r }: { r: StorageReport }) {
               </Fragment>
             ))}
           </tbody>
-        </table>
+        </table></div>
       )}
       {(withFiles.length > shown.length || none > 0) && <p className="muted small">{withFiles.length > shown.length ? `${withFiles.length - shown.length} more franchise${withFiles.length - shown.length === 1 ? "" : "s"} with smaller files. ` : ""}{none > 0 ? `${none} franchise${none === 1 ? " has" : "s have"} no files yet.` : ""}</p>}
       <p className="hint small">A file counts toward the store it was uploaded for, or the only store whose menus show it; the rest are shared by the franchise&apos;s stores. Open a franchise to see, use or delete its files.</p>

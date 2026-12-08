@@ -12,7 +12,7 @@ export function MenusTable({ rows, from, canDelete, showWhere = true, emptyActio
     return <Empty icon="menu" title="No menus yet" text="Start from a café or pizzeria template, or import pages designed in Canva." action={emptyAction} />;
   }
   return (
-    <table className="tbl">
+    <div className="tbl-wrap"><table className="tbl">
       <thead><tr><th>Menu</th>{showWhere && <th>Available at</th>}<th>On screens</th><th>Updated</th><th className="right" /></tr></thead>
       <tbody>{rows.map((m) => {
         const href = `/editor/${m.id}?from=${encodeURIComponent(from)}`;
@@ -36,6 +36,6 @@ export function MenusTable({ rows, from, canDelete, showWhere = true, emptyActio
           </tr>
         );
       })}</tbody>
-    </table>
+    </table></div>
   );
 }

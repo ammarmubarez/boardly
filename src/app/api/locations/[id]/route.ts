@@ -3,6 +3,9 @@ import { logActivity, storeSnapshot } from "@/lib/activity";
 import { q } from "@/lib/db";
 import { apiUser, getLocationFor, HttpError } from "@/lib/auth";
 import { assertMenuAssignable } from "@/lib/locations";
+import { validTimeZone } from "@/lib/stores";
+
+const zone = (tz: string) => { if (!validTimeZone(tz)) throw new HttpError(400, "That isn't a time zone, e.g. America/New_York"); return tz; };
 
 type Ctx = { params: Promise<{ id: string }> };
 
@@ -26,7 +29,7 @@ export const PATCH = route<Ctx>(async (req, { params }) => {
         "address" in b ? str(b.address, "address", 300, false) : loc.address,
         "city" in b ? str(b.city, "city", 100, false) : loc.city,
         "state" in b ? str(b.state, "state", 50, false) : loc.state,
-        "timezone" in b ? str(b.timezone, "timezone", 64) : loc.timezone,
+        "timezone" in b ? zone(str(b.timezone, "timezone", 64)) : loc.timezone,
         defaultMenuId,
         "zip" in b ? str(b.zip, "zip", 20, false) : loc.zip,
         "phone" in b ? str(b.phone, "phone", 40, false) : loc.phone,

@@ -43,7 +43,7 @@ export function TvList({ rows, showOrg, initial }: { rows: TvRow[]; showOrg: boo
       {shown.length === 0 ? (
         <p className="muted tvs-none">{only === "offline" && !t ? "Every TV is online." : "No TVs match."}</p>
       ) : (
-        <table className="tbl tvs">
+        <div className="tbl-wrap"><table className="tbl tvs">
           <thead>
             <tr><th>Store</th><th>TV</th><th>Status</th><th>Serial number</th><th>MAC address</th><th /></tr>
           </thead>
@@ -75,7 +75,7 @@ export function TvList({ rows, showOrg, initial }: { rows: TvRow[]; showOrg: boo
               </tr>
             ))}
           </tbody>
-        </table>
+        </table></div>
       )}
       {diag && <TvLog screenId={diag.id} name={`${diag.name}, ${diag.store}`} onClose={() => setDiag(null)} />}
       {hw && <TvHardware screen={hw} onClose={() => setHw(null)} />}

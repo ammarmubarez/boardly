@@ -30,6 +30,7 @@ export const POST = route(async (req) => {
   let owner: { email: string; name: string; password: string } | null = null;
   if (b.ownerEmail) {
     const email = str(b.ownerEmail, "ownerEmail").toLowerCase();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new HttpError(400, "That doesn't look like an email address.");
     const password = str(b.ownerPassword, "ownerPassword", 200);
     if (password.length < MIN_PASSWORD) throw new HttpError(400, `Password must be at least ${MIN_PASSWORD} characters`);
     if (await q1("select 1 from users where email = $1", [email])) throw new HttpError(409, "That email already has an account");

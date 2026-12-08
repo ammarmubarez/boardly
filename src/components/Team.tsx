@@ -48,7 +48,7 @@ export function TeamTable({ rows, me, orgs, stores, showOrg }: { rows: TeamRow[]
         <span className="muted small">{shown.length} of {rows.length}</span>
       </div>
       {error && <div className="err">{error}</div>}
-      <table className="tbl">
+      <div className="tbl-wrap"><table className="tbl">
         <thead><tr><th>Name</th><th>Access</th>{showOrg && <th>Franchise</th>}<th>Status</th><th>Last signed in</th><th /></tr></thead>
         <tbody>
           {shown.map((r) => (
@@ -78,7 +78,7 @@ export function TeamTable({ rows, me, orgs, stores, showOrg }: { rows: TeamRow[]
           ))}
           {shown.length === 0 && <tr><td colSpan={showOrg ? 6 : 5} className="muted center">Nobody matches.</td></tr>}
         </tbody>
-      </table>
+      </table></div>
       {edit && <EditLogin r={edit} stores={stores.filter((s) => s.org_id === edit.org_id)} onClose={() => setEdit(null)} />}
       {reset && <ResetPassword r={reset} onClose={() => setReset(null)} />}
     </>

@@ -89,7 +89,7 @@ export function StoreTree({ orgs, stores, screens, showOrg, emptyAction, menus =
           <button type="button" className="secondary sm" onClick={() => setAll(true)}>Collapse all</button>
         </span>
       </div>
-      <table className="tbl tree">
+      <div className="tbl-wrap"><table className="tbl tree">
         <thead>
           <tr>
             <th>{showOrg ? "Franchise / Store / TV" : "Store / TV"}</th>
@@ -192,7 +192,7 @@ export function StoreTree({ orgs, stores, screens, showOrg, emptyAction, menus =
           })}
           {tree.length === 0 && <tr><td colSpan={5} className="muted center">Nothing matches “{term}”.</td></tr>}
         </tbody>
-      </table>
+      </table></div>
       {/* dialogs live outside the table so clicks in them don't reach the rows */}
       {dialog?.k === "addStore" && <CreateLocationDialog orgs={formOrgs} orgId={dialog.orgId} onClose={closeDialog} />}
       {dialog?.k === "editOrg" && <EditOrgDialog org={dialog.org} onClose={closeDialog} />}
