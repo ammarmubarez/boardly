@@ -851,11 +851,11 @@ button.hist-toggle:hover { background: none; text-decoration: underline; }
 .tbl.ai-prices input { height: 32px; max-width: 120px; }
 .sub-h { font-size: 14px; margin: 24px 0 2px; }
 .kv { list-style: none; margin: 0; padding: 0; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; }
-.kv li { display: flex; justify-content: space-between; align-items: center; gap: 16px; padding: 12px 16px; border-top: 1px solid var(--line); font-size: 13.5px; }
+.kv li { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 6px 16px; padding: 12px 16px; border-top: 1px solid var(--line); font-size: 13.5px; }
 .kv li:first-child { border-top: 0; }
 .kv li > span { color: var(--muted); }
-.kv li > b { display: inline-flex; align-items: center; gap: 10px; font-weight: 600; text-align: right; }
-.meter { display: inline-block; width: 120px; height: 6px; border-radius: 3px; background: var(--soft-2); overflow: hidden; }
+.kv li > b { display: inline-flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 10px; font-weight: 600; text-align: right; min-width: 0; overflow-wrap: anywhere; }
+.meter { display: inline-block; width: 120px; max-width: 100%; height: 6px; border-radius: 3px; background: var(--soft-2); overflow: hidden; }
 .meter i { display: block; height: 100%; background: var(--ok); }
 .meter i.hot { background: var(--bad); }
 .tiles:has(.tile:nth-child(5)) { grid-template-columns: repeat(5, 1fr); }

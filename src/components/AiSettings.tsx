@@ -102,6 +102,8 @@ export function AiSettings({ orgId, storeId, name, heading = "Now", initial }: {
       if (!res.ok) throw new Error(data.error || "Couldn't remove it");
       setStatus(data); setModels(null); setModel(p === provider ? "" : model);
       setNotice(data.own ? `${INFO[p].name} key removed. Now using ${INFO[data.own.provider as Provider].name} (${data.own.model}).` : "Key removed.");
+    } catch (e: any) {
+      setError(e?.message || "Couldn't remove it");
     } finally {
       setBusy("");
     }

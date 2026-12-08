@@ -450,7 +450,9 @@ export async function squareKeys(storeId: string): Promise<{ merchant: string; p
   const links = await linksFor(c, await boardPrices(s.org_id), c.catalog);
   const keys = new Set<string>();
   for (const [key, l] of links) {
-    const hit = l.variation ? byId.get(l.variation) : undefined;
+    // only prices that follow an item (picked, or matched by name), not a suggestion nobody confirmed
+    const vid = follows(l);
+    const hit = vid ? byId.get(vid) : undefined;
     if (hit && sq.priceAt(hit.item, hit.v, s.pos_location_id) != null) keys.add(key);
   }
   return { merchant: c.merchant_name || providerName(c), provider: providerName(c), every: syncEvery(c), keys };
@@ -468,6 +470,8 @@ export async function assertPosAccess(u: import("./auth").User, orgId: string) {
 /** A connection the person may manage (404 otherwise). */
 export async function connectionFor(u: import("./auth").User, id: string): Promise<Connection> {
   const { HttpError } = await import("./auth");
+  // not an id at all: the database would refuse it (a server error), so it is simply not found
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) throw new HttpError(404, "Not found");
   const c = await getConnection(id);
   if (!c) throw new HttpError(404, "Not found");
   await assertPosAccess(u, c.org_id).catch(() => { throw new HttpError(404, "Not found"); });

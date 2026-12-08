@@ -123,7 +123,7 @@ export default async function StorePosPage({ params, searchParams }: { params: P
 
           <Section title="Items" sub={`Each price on ${loc.name}'s boards and the ${name} item it follows.${sharing.length ? ` These choices count for every store on this ${name} account.` : ""}`}>
             {canManage ? <PosItems conn={mine.id} rows={rows} options={options} provider={name} /> : (
-              <p className="muted small">{rows.filter((r) => r.variation).length} of {rows.length} prices follow {name}. The franchise owner chooses which item each price follows.</p>
+              <p className="muted small">{rows.filter((r) => r.variation && (r.how === "auto" || r.how === "picked")).length} of {rows.length} prices follow {name}. The franchise owner chooses which item each price follows.</p>
             )}
           </Section>
 
