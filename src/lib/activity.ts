@@ -19,7 +19,7 @@ export type Action =
   | "menu.create" | "menu.edit" | "menu.delete"
   | "prices.edit"
   | "store.create" | "store.edit" | "store.delete" | "store.code"
-  | "screen.add" | "screen.edit" | "screen.delete" | "screen.swap" | "screen.disconnect"
+  | "screen.add" | "screen.edit" | "screen.delete" | "screen.swap" | "screen.disconnect" | "screen.connect"
   | "franchise.create" | "franchise.rename" | "franchise.updates" | "franchise.alerts" | "franchise.logo" | "store.hours"
   | "team.add" | "team.edit" | "team.remove" | "team.password"
   | "ai.key" | "ai.remove"

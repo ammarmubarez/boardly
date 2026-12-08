@@ -3,6 +3,8 @@ import { locationScope, type User } from "./auth";
 import type { Design, ScreenFormat, Slide } from "./design";
 import { extractPrices, type PriceEntry } from "./prices";
 
+/** a TV in the TV simulator isn't counted with the real ones (README: TV simulator) */
+const REAL_TV = "coalesce(s.device_info->>'ua', '') not like '%BoardlySim%'";
 export const ONLINE_SECONDS = 100; // TVs check in every 30s, so 100s allows two missed check-ins
 
 export interface LocationRow {
@@ -19,8 +21,8 @@ export async function listLocations(u: User, orgId?: string): Promise<LocationRo
   return q<LocationRow>(
     `select l.id, l.org_id, o.name as org_name, l.name, l.address, l.city, l.state, l.zip, l.phone, l.timezone, l.enroll_code,
             l.default_menu_id, m.name as menu_name,
-            (count(s.id) filter (where s.token_hash is not null))::int as screens,
-            (count(s.id) filter (where s.token_hash is not null and s.last_seen_at > now() - interval '${ONLINE_SECONDS} seconds'))::int as online,
+            (count(s.id) filter (where s.token_hash is not null and ${REAL_TV}))::int as screens,
+            (count(s.id) filter (where s.token_hash is not null and ${REAL_TV} and s.last_seen_at > now() - interval '${ONLINE_SECONDS} seconds'))::int as online,
             (count(s.id) filter (where s.token_hash is null))::int as waiting
        from locations l
        join organizations o on o.id = l.org_id

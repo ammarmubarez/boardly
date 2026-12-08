@@ -2,6 +2,8 @@ import { route, json, body, str } from "@/lib/api";
 import { q, q1 } from "@/lib/db";
 import { apiUser, getLocationFor, HttpError } from "@/lib/auth";
 import { assertMenuAssignable } from "@/lib/locations";
+import { logTv } from "@/lib/diagnostics";
+import { logActivity } from "@/lib/activity";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
@@ -39,5 +41,8 @@ export const POST = route<{ params: Promise<{ id: string }> }>(async (req, { par
       where id = $1 returning id, name`,
     [screenId, reqRow.token_hash, JSON.stringify(reqRow.device_info ?? {})],
   ))[0];
+  await logTv(screen.id, "connected", "from the dashboard, with the code on the TV");
+  await logActivity(u, { orgId: loc.org_id, locationId: loc.id, action: "screen.connect", targetId: screen.id, targetName: screen.name,
+    summary: `connected a TV to the screen “${screen.name}”` });
   return json(screen, 201);
 });

@@ -2,6 +2,7 @@ import { route, json } from "@/lib/api";
 import { q, q1 } from "@/lib/db";
 import { apiUser, getLocationFor, HttpError } from "@/lib/auth";
 import { explain, tvLog } from "@/lib/diagnostics";
+import { ONLINE_SECONDS } from "@/lib/queries";
 
 /** GET ?days=7 — a TV's diagnostic log, its latest readings and the likely reason for its latest outage. */
 export const GET = route<{ params: Promise<{ id: string }> }>(async (req, { params }) => {
@@ -12,10 +13,10 @@ export const GET = route<{ params: Promise<{ id: string }> }>(async (req, { para
   const loc = await getLocationFor(u, s.location_id);
   const days = Math.min(30, Math.max(1, Number(new URL(req.url).searchParams.get("days")) || 7));
   const log = await tvLog(s.id, days);
-  const online = !!log.lastSeen && Date.now() - new Date(log.lastSeen).getTime() < 60_000;
+  const online = !!log.lastSeen && Date.now() - new Date(log.lastSeen).getTime() < ONLINE_SECONDS * 1000;
   // the store's other TVs: online ones mean the store's internet works; all going at once means it doesn't
   const others = await q<{ online: boolean; together: boolean }>(
-    `select last_seen_at > now() - interval '60 seconds' as online,
+    `select last_seen_at > now() - interval '${ONLINE_SECONDS} seconds' as online,
             abs(extract(epoch from (last_seen_at - $2::timestamptz))) < 300 as together
        from screens where location_id = $1 and id <> $3 and token_hash is not null and last_seen_at is not null
         and coalesce(device_info->>'ua', '') not like '%BoardlySim%'`, [s.location_id, log.lastSeen ?? new Date().toISOString(), s.id]);

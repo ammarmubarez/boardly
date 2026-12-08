@@ -1279,7 +1279,7 @@ td.nowrap, .nowrap { white-space: nowrap; }
 .pos-how code { background: var(--soft); padding: 1px 5px; border-radius: 4px; }
 .pos-accounts-actions { display: flex; gap: 12px; flex-wrap: wrap; align-items: center; }
 .pos-actions { display: flex; align-items: center; gap: 10px; justify-content: flex-end; }
-.pos-filter { display: inline-flex; margin-bottom: 12px; }
+.pos-filter { display: inline-flex; margin-bottom: 12px; max-width: 100%; overflow-x: auto; }
 .pos-filter button { flex: none; padding: 0 14px; }
 .pos-items select { width: 100%; max-width: 420px; }
 .pos-log { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 12px; }
