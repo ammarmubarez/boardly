@@ -577,6 +577,9 @@ an uploaded image.
 
 So an agent can sign a store that already has a digital menu without anyone rebuilding it by hand: the store's
 **Menus** tab → **Import their current menu** (`/admin/locations/{id}/import`, `src/components/ImportWizard.tsx`).
+Two other ways in: **Create menu → Start from → A photo or file of their current menu** goes to the same page, and
+in the editor a slide that is only one big picture shows a note with **Rebuild as an editable menu**, which opens
+Import with `?asset={id}` (one of the franchise's own pictures) and starts reading it straight away.
 Four steps:
 
 1. **Bring in the menu**, one of four ways:

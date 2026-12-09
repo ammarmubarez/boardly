@@ -892,6 +892,9 @@ export function CreateMenuButton({ orgId, orgName, locations, defaultLocationId 
   const [step, setStep] = useState("");
   const close = () => { setOpen(false); setError(""); setFiles([]); setStep(""); };
   const media = template === "media";
+  // a photo or file of the store's current menu: Import reads it and rebuilds it, per store
+  const rebuild = template === "import";
+  const importStore = lockedLocationId ?? locationId;
 
   /** A slideshow of the chosen photos and videos: one full-screen slide each, a video's slide as long as the video. */
   async function createFromMedia() {
@@ -920,6 +923,11 @@ export function CreateMenuButton({ orgId, orgName, locations, defaultLocationId 
       ) : <button type="button" className={secondary ? "secondary" : "primary"} onClick={() => setOpen(true)}>Create menu</button>}
       <Modal open={open} onClose={close} title="Create menu">
         <form onSubmit={(e) => { e.preventDefault(); run(async () => {
+          if (rebuild) {
+            if (!importStore) throw new Error("Pick the store whose menu it is: Import rebuilds it for that store.");
+            router.push(`/admin/locations/${importStore}/import`);
+            return;
+          }
           if (media) {
             if (!files.length) throw new Error("Choose the photos and videos to show");
             const m = await createFromMedia();
@@ -929,20 +937,23 @@ export function CreateMenuButton({ orgId, orgName, locations, defaultLocationId 
           const m = await api("POST", "/api/menus", { name, template: format === "landscape" ? template : "blank", format, orgId, locationId: locationId || undefined });
           router.push(`/editor/${m.id}?from=${encodeURIComponent(from)}`);
         }); }}>
-          <Field label="Menu name"><input value={name} onChange={(e) => setName(e.target.value)} required autoFocus placeholder="Summer menu" /></Field>
+          {!rebuild && <Field label="Menu name"><input value={name} onChange={(e) => setName(e.target.value)} required autoFocus placeholder="Summer menu" /></Field>}
+{!rebuild && (
           <Field label="Made for" hint={format === "landscape" || media ? undefined : "It starts blank: the templates are made for one landscape TV. Fill it in the editor, or ask the AI assistant."}>
             <select value={format} onChange={(e) => {
               const v = e.target.value;
               setFormat(v);
               // the templates are only for one landscape TV: show what will really be used
-              if (v !== "landscape" && template !== "media") setTemplate("blank");
+              if (v !== "landscape" && template !== "media" && template !== "import") setTemplate("blank");
               if (v === "landscape" && template === "blank") setTemplate("cafe");
             }}>
               {FORMATS.map((f) => <option key={f.key} value={f.key}>{f.label} — {f.hint}</option>)}
             </select>
           </Field>
+          )}
           <Field label="Start from">
             <select value={template} onChange={(e) => setTemplate(e.target.value)}>
+              <option value="import">A photo or file of their current menu (rebuilt, with editable prices)</option>
               <option value="media">Your photos and videos (a slideshow)</option>
               {format === "landscape" && Object.entries(TEMPLATES).map(([k, t]) => <option key={k} value={k}>{t.label} template</option>)}
               {format !== "landscape" && <option value="blank">Blank</option>}
@@ -959,20 +970,23 @@ export function CreateMenuButton({ orgId, orgName, locations, defaultLocationId 
                   <li key={i}><span>{f.name}</span><small className="muted">{(f.size / 1048576).toFixed(1)} MB</small>
                     <button type="button" className="linkbtn" onClick={() => setFiles((x) => x.filter((_, j) => j !== i))}>Remove</button></li>
                 ))}</ol>
-              ) : <p className="hint">{MEDIA_NAMES}. Each becomes its own slide, in this order; a video&apos;s slide lasts as long as the video. Fades between them; change the style in the editor.</p>}
+              ) : <p className="hint">{MEDIA_NAMES}. Each becomes its own slide, in this order; a video&apos;s slide lasts as long as the video. Fades between them; change the style in the editor. They show exactly as they are: for a picture of a menu whose prices you want to edit, start from &ldquo;A photo or file of their current menu&rdquo; instead.</p>}
               {step && busy && <p className="hint">{step}</p>}
             </div>
           )}
+          {rebuild && (
+            <p className="hint">Boardly&apos;s AI reads every section, item and price from their photo, PDF or the files on their TV&apos;s USB stick, and rebuilds it as a menu you can edit. Prices can then follow the point of sale. You check it side by side with theirs before anything is saved.</p>
+          )}
           {!lockedLocationId && (
-            <Field label="Available at" hint="Franchise-wide menus can be shown on any store's screens.">
+            <Field label={rebuild ? "Store" : "Available at"} hint={rebuild ? "Import rebuilds the menu for one store; you can share it with the others after." : "Franchise-wide menus can be shown on any store's screens."}>
               <select value={locationId} onChange={(e) => setLocationId(e.target.value)}>
-                <option value="">All {orgName} stores</option>
-                {locations.map((l) => <option key={l.id} value={l.id}>Only {l.name}</option>)}
+                <option value="">{rebuild ? "Pick a store" : `All ${orgName} stores`}</option>
+                {locations.map((l) => <option key={l.id} value={l.id}>{rebuild ? l.name : `Only ${l.name}`}</option>)}
               </select>
             </Field>
           )}
           {error && <div className="err">{error}</div>}
-          <div className="dialog-foot inner"><Footer busy={busy} onCancel={close} submit="Create and open editor" /></div>
+          <div className="dialog-foot inner"><Footer busy={busy} onCancel={close} submit={rebuild ? "Continue to Import" : "Create and open editor"} /></div>
         </form>
       </Modal>
     </>

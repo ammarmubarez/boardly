@@ -27,6 +27,8 @@ interface Props {
   menu: { id: string; name: string; version: number; design: Design; orgId: string; locationId?: string | null };
   /** the franchise's Files tab (to delete files); null for a store manager */
   filesHref?: string | null;
+  /** the stores whose Import can rebuild a picture of a menu as an editable one */
+  importStores?: { id: string; name: string }[];
   scopeLabel: string;
   back: { href: string; label: string };
   /** name of the AI service this franchise uses, or null when none is set up */
@@ -106,7 +108,7 @@ function Looks({ slide, onPick, cv }: { slide: Slide; onPick: (l: Look) => void;
   );
 }
 
-export default function MenuEditor({ menu, scopeLabel, back, ai, aiSetup, startTab, filesHref }: Props) {
+export default function MenuEditor({ menu, scopeLabel, back, ai, aiSetup, startTab, filesHref, importStores = [] }: Props) {
   const [design, setDesign] = useState<Design>(menu.design);
   const designRef = useRef(design);
   /** what's saved on the server, so undoing back to it counts as no change */
@@ -630,6 +632,12 @@ export default function MenuEditor({ menu, scopeLabel, back, ai, aiSetup, startT
         onDragOver={(e) => { if (e.dataTransfer.types.includes("Files")) { e.preventDefault(); setDropping(true); } }}
         onDragLeave={() => setDropping(false)}
         onDrop={(e) => { e.preventDefault(); setDropping(false); if (e.dataTransfer.files.length) handleFiles(e.dataTransfer.files, false); }}>
+        {(() => {
+          // a slide that is only one big picture: its words and prices are pixels, so offer to rebuild it
+          const pic = slide.elements.length === 1 && slide.elements[0].type === "image" ? slide.elements[0] : null;
+          if (!pic || !importStores.length || (pic.w < cv.w * 0.6 && pic.h < cv.h * 0.6)) return null;
+          return <RebuildNote assetId={pic.assetId} stores={importStores} />;
+        })()}
         <div className="stage-inner">
           {/* keyed by the last transition shown, so picking one replays it (and nothing restarts when it ends) */}
           <div key={demoSeq.current} className={demo ? `tr-layer tr-in tr-${demo.style}` : undefined}
@@ -1187,3 +1195,25 @@ function videoSummary(el: VideoEl): string {
   return bits.join(" · ") + ". Trim, colour, speed, cover, crop and a lighter copy are in the video editor.";
 }
 const fmtSecs = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}${s % 1 ? `.${Math.round((s % 1) * 10)}` : ""}`;
+
+/**
+ * Over a slide that is just a picture (a photo or export of a menu): it shows exactly as it is, so nothing on it
+ * can be edited or follow the point of sale. Import reads it and rebuilds it as a real menu.
+ */
+function RebuildNote({ assetId, stores }: { assetId: string; stores: { id: string; name: string }[] }) {
+  const [store, setStore] = useState(stores[0].id);
+  const [shut, setShut] = useState(false);
+  if (shut) return null;
+  return (
+    <div className="rebuild-note" data-tb role="note">
+      <span><b>This slide is a picture.</b> It shows exactly as uploaded, so its items and prices can&apos;t be edited or follow the point of sale.</span>
+      {stores.length > 1 && (
+        <select value={store} onChange={(e) => setStore(e.target.value)} aria-label="Store to rebuild it for">
+          {stores.map((s) => <option key={s.id} value={s.id}>For {s.name}</option>)}
+        </select>
+      )}
+      <a className="btn primary sm" href={`/admin/locations/${store}/import?asset=${assetId}`}>Rebuild as an editable menu</a>
+      <button type="button" className="linkbtn" onClick={() => setShut(true)} aria-label="Hide this note">Keep it as a picture</button>
+    </div>
+  );
+}

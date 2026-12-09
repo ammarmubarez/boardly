@@ -1,6 +1,6 @@
 import { notFound } from "next/navigation";
 import { requireUser, getMenuFor, HttpError } from "@/lib/auth";
-import { q1 } from "@/lib/db";
+import { q, q1 } from "@/lib/db";
 import MenuEditor from "./MenuEditor";
 import { aiFor } from "@/lib/ai-config";
 import { canManageAi } from "@/lib/ai-access";
@@ -36,6 +36,12 @@ export default async function EditorPage({ params, searchParams }: { params: Pro
 
   // a store's own menu uses that store's AI key; a franchise-wide menu the franchise's
   const ai = await aiFor(menu.org_id, menu.location_id);
+  // where a picture of a menu can be rebuilt (Import works per store): the menu's own store, or the franchise's stores
+  const importStores = menu.location_id && loc
+    ? [{ id: menu.location_id as string, name: loc.name }]
+    : u.role === "location_manager"
+      ? await q<{ id: string; name: string }>("select id, name from locations where id = $1 and org_id = $2", [u.location_id, menu.org_id])
+      : await q<{ id: string; name: string }>("select id, name from locations where org_id = $1 order by name", [menu.org_id]);
   return (
     <MenuEditor
       menu={{ id: menu.id, name: menu.name, version: menu.version, design: menu.design, orgId: menu.org_id, locationId: menu.location_id }}
@@ -43,6 +49,7 @@ export default async function EditorPage({ params, searchParams }: { params: Pro
       scopeLabel={loc ? `${org?.name} · ${loc.name} only` : `${org?.name} · all stores`}
       back={back}
       startTab={tab === "looks" ? "looks" : undefined}
+      importStores={importStores}
       ai={ai ? PROVIDER_NAME[ai.provider] : null}
       aiSetup={{
         href: canManageAi(u, menu.org_id) ? (menu.location_id ? `/admin/locations/${menu.location_id}/ai` : `/admin/orgs/${menu.org_id}/ai`) : null,

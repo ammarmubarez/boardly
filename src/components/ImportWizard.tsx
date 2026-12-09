@@ -58,12 +58,14 @@ function readName(r: MenuRead): string {
 type Step = "bring" | "check" | "look" | "done";
 type Bring = "files" | "text" | "html" | "pos";
 
-export function ImportWizard({ store, pos, screens: tvs, aiReady }: {
+export function ImportWizard({ store, pos, screens: tvs, aiReady, start }: {
   /** brand: the franchise's name, the one on its boards */
   store: { id: string; name: string; brand: string; orgId: string; defaultMenuId: string | null };
   pos: { id: string; name: string; catalog: CatalogItem[] } | null;
   screens: { id: string; name: string; menu_id: string | null }[];
   aiReady: boolean;
+  /** a picture already in Boardly to rebuild (the editor's "Rebuild as an editable menu"): read it straight away */
+  start?: { assetId: string; name: string } | null;
 }) {
   const [step, setStep] = useState<Step>("bring");
   const [bring, setBring] = useState<Bring>("files");
@@ -116,6 +118,50 @@ export function ImportWizard({ store, pos, screens: tvs, aiReady }: {
     await Promise.all([worker(), worker()]);
   }
 
+  /** files in: each picture, PDF page or video becomes a screen to check; pictures are read right away */
+  async function bringFiles(files: File[], note: string) {
+    const list: Screen[] = [];
+    for (const f of files) {
+      const base = f.name.replace(/\.[^.]+$/, "");
+      if (/pdf$/i.test(f.type) || /\.pdf$/i.test(f.name)) {
+        const pages = await pdfPages(f);
+        pages.forEach((p, i) => {
+          const key = uid();
+          pictures.current.set(key, p);
+          list.push({ key, name: pages.length > 1 ? `${base} page ${i + 1}` : base, source: "picture", status: "waiting", thumb: thumbUrl(p), mode: "original", include: true });
+        });
+      } else if (mediaKind(f) === "video") {
+        const fr = await videoFrame(f);
+        const key = uid();
+        pictures.current.set(key, fr.picture);
+        list.push({ key, name: base, source: "video", status: "ready", thumb: thumbUrl(fr.picture), mode: "original", include: true, video: { file: f, seconds: fr.seconds, keep: true }, portrait: fr.h > fr.w * 1.15 });
+      } else {
+        const p = await loadPicture(f);
+        const key = uid();
+        pictures.current.set(key, p);
+        list.push({ key, name: base, source: "picture", status: "waiting", thumb: thumbUrl(p), mode: "original", include: true });
+      }
+    }
+    setScreens(list); setStep("check");
+    readAll(list, note);
+  }
+
+  // a picture handed over from the editor: fetch it and start reading, as if it had been chosen here
+  const started = useRef(false);
+  useEffect(() => {
+    if (!start || !aiReady || started.current) return;
+    started.current = true;
+    (async () => {
+      try {
+        const r = await fetch(`/api/assets/${start.assetId}`);
+        if (!r.ok) throw new Error("Boardly couldn't open that picture. Choose the file again below.");
+        const blob = await r.blob();
+        await bringFiles([new File([blob], start.name || "menu", { type: blob.type })], "");
+      } catch (e: any) { setError(e.message); }
+    })();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   const counts = screens.filter((s) => s.include && s.read && (s.source !== "video" || !s.video?.keep)).map((s) => readCounts(s.read!));
   const toCheck = counts.reduce((n, c) => n + c.toCheck, 0);
   const busy = screens.some((s) => s.include && (s.status === "reading" || s.status === "straightening" || s.status === "waiting"));
@@ -134,32 +180,7 @@ export function ImportWizard({ store, pos, screens: tvs, aiReady }: {
 
       {step === "bring" && (
         <BringStep store={store} aiReady={aiReady} bring={bring} setBring={setBring} pos={pos} error={error} setError={setError}
-          onFiles={async (files, note) => {
-            const list: Screen[] = [];
-            for (const f of files) {
-              const base = f.name.replace(/\.[^.]+$/, "");
-              if (/pdf$/i.test(f.type) || /\.pdf$/i.test(f.name)) {
-                const pages = await pdfPages(f);
-                pages.forEach((p, i) => {
-                  const key = uid();
-                  pictures.current.set(key, p);
-                  list.push({ key, name: pages.length > 1 ? `${base} page ${i + 1}` : base, source: "picture", status: "waiting", thumb: thumbUrl(p), mode: "original", include: true });
-                });
-              } else if (mediaKind(f) === "video") {
-                const fr = await videoFrame(f);
-                const key = uid();
-                pictures.current.set(key, fr.picture);
-                list.push({ key, name: base, source: "video", status: "ready", thumb: thumbUrl(fr.picture), mode: "original", include: true, video: { file: f, seconds: fr.seconds, keep: true }, portrait: fr.h > fr.w * 1.15 });
-              } else {
-                const p = await loadPicture(f);
-                const key = uid();
-                pictures.current.set(key, p);
-                list.push({ key, name: base, source: "picture", status: "waiting", thumb: thumbUrl(p), mode: "original", include: true });
-              }
-            }
-            setScreens(list); setStep("check");
-            readAll(list, note);
-          }}
+          onFiles={bringFiles}
           onText={(text) => {
             const read = parseMenuText(text);
             if (!read) throw new Error("Boardly couldn't find a menu in that. Use the format below: “# SECTION” lines, then “Item | price” lines.");
