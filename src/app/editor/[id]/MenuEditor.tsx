@@ -545,7 +545,7 @@ export default function MenuEditor({ menu, scopeLabel, back, ai, aiSetup, startT
       <div className="bar">
         <Link href={back.href} className="btn secondary sm" aria-label={`Back to ${back.label}`}>
           <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="M15 5l-7 7 7 7" /></svg>
-          {back.label}
+          <span className="back-label">{back.label}</span>
         </Link>
         <span className="sep" />
         <input className="title" value={name} onChange={(e) => { setName(e.target.value); setDirty(true); }} aria-label="Menu name" />

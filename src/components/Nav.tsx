@@ -1,6 +1,7 @@
 "use client";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { useEffect, useState } from "react";
 
 const icons = {
   home: <path d="M3 11 12 3l9 8v9a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z" />,
@@ -29,17 +30,32 @@ export function Nav({ items }: { items: NavItem[] }) {
   // the most specific item wins; failing that, one that claims the section ("My franchise" for its stores' pages)
   const current = items.filter(hits).sort((a, b) => (b.match ?? b.href).length - (a.match ?? a.href).length)[0]
     ?? items.find((i) => i.also?.some(under));
-  return (
-    <nav className="nav-list">
+  // phones: the pages sit behind a menu button at the top, which shows the page you're on
+  const [open, setOpen] = useState(false);
+  useEffect(() => setOpen(false), [path]);
+  useEffect(() => {
+    if (!open) return;
+    const esc = (e: KeyboardEvent) => { if (e.key === "Escape") setOpen(false); };
+    addEventListener("keydown", esc);
+    return () => removeEventListener("keydown", esc);
+  }, [open]);
+  return (<>
+    <button type="button" className="nav-toggle" aria-expanded={open} aria-controls="nav-list" onClick={() => setOpen((o) => !o)}>
+      <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden>
+        {open ? <path d="M6 6l12 12M18 6 6 18" /> : <path d="M4 7h16M4 12h16M4 17h16" />}
+      </svg>
+      <span>{current?.label ?? "Menu"}</span>
+    </button>
+    <nav id="nav-list" className={`nav-list${open ? " open" : ""}`}>
       {items.map((i) => {
         const active = i === current;
         return (
-          <Link key={i.href + i.label} href={i.href} className={`nav${active ? " active" : ""}`} aria-current={active ? "page" : undefined}>
+          <Link key={i.href + i.label} href={i.href} onClick={() => setOpen(false)} className={`nav${active ? " active" : ""}`} aria-current={active ? "page" : undefined}>
             <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden>{icons[i.icon]}</svg>
             {i.label}
           </Link>
         );
       })}
     </nav>
-  );
+  </>);
 }

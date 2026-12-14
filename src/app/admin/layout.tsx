@@ -2,6 +2,7 @@ import { managesFiles, requireUser } from "@/lib/auth";
 import { AccountMenu } from "@/components/AccountMenu";
 import { Avatar } from "@/components/Avatar";
 import { Nav, type NavItem } from "@/components/Nav";
+import { TableCards } from "@/components/TableCards";
 import { cloudUrl } from "@/lib/cloud";
 
 export const dynamic = "force-dynamic";
@@ -41,6 +42,7 @@ export default async function AdminLayout({ children }: { children: React.ReactN
           </div>
         )}
         {children}
+        <TableCards />
       </main>
     </div>
   );

@@ -683,6 +683,15 @@ when no TV is nearby. The page plays the part of the Android TV app around the p
 It's a stand-in, not an emulator: Android itself (its WebView version, memory, the real remote's hardware keys)
 still needs a real TV now and then.
 
+## On a phone
+
+The dashboard works on a phone. The pages sit behind a button at the top that shows the page you're on;
+tap it to open the list. Tables turn into cards, one per row, with each value named; a row's buttons sit
+at its top right (or along its bottom when one has a label, such as **Open editor**). The price grid stays a
+grid and scrolls sideways. Tabs scroll sideways in one row. The menu editor becomes one column you scroll:
+the slide, the slide strip, the selected item's settings, then the tools (AI, Looks, Elements, Uploads,
+Canva). Tap an item on the slide to select it and drag it with a finger.
+
 ## History and undo
 
 Every change to a franchise's menus, prices, stores, screens, logins and AI keys is recorded with who made it, when,
