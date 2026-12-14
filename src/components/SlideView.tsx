@@ -5,7 +5,7 @@ import { Sparkles } from "./Sparkles";
 import { Seasonal } from "./Seasonal";
 import { serverNow } from "@/lib/clock";
 import { localUrl } from "@/lib/media";
-import { CANVAS_H, CANVAS_W, noteLines, shineTiming, tableMetrics, type El, type HtmlEl, type VideoEl, videoLook, videoPlan, type MenuEl, type Shine, type Slide, type TableEl } from "@/lib/design";
+import { CANVAS_H, CANVAS_W, coveredVideos, noteLines, shineTiming, tableMetrics, type El, type HtmlEl, type VideoEl, videoLook, videoPlan, type MenuEl, type Shine, type Slide, type TableEl } from "@/lib/design";
 
 const useIsoLayoutEffect = typeof window !== "undefined" ? useLayoutEffect : useEffect;
 
@@ -424,6 +424,8 @@ export function SlideView({
   const fit: CSSProperties = crisp && canZoom() ? { zoom: scale } : { transform: `scale(${scale})`, transformOrigin: "0 0" };
   const W = canvas?.w ?? CANVAS_W, H = canvas?.h ?? CANVAS_H;
   const shown = part ?? { x: 0, w: W };
+  // videos hidden under a full-screen picture or video aren't loaded at all (TVs run out of video decoders)
+  const covered = coveredVideos(slide, W, H);
   return (
     <div style={{ width: shown.w * scale, height: H * scale, position: "relative", overflow: "hidden", background: slide.background, ...style }}>
       {/* the background is repeated on the scaled layer so blended photos have the board behind them to blend with */}
@@ -433,7 +435,7 @@ export function SlideView({
         {effects && slide.effect && slide.effect.type !== "sparkles" && <Seasonal effect={slide.effect} />}
         {slide.elements.map((el) => (
           <div key={el.id} style={{ position: "absolute", left: el.x, top: el.y, width: el.w, height: el.h }}>
-            {el.id !== hideId && <ElementContent el={el} playVideo={playVideo} />}
+            {el.id !== hideId && !(covered.has(el.id)) && <ElementContent el={el} playVideo={playVideo} />}
           </div>
         ))}
         {children}

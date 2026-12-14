@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { fitDesign } from "@/lib/fit";
-import { withoutFile, FORMATS, TRANSITIONS, DEFAULT_TRANSITION, type TransitionStyle, mediaSlide, canvasOf, formatKey, type Canvas, DEFAULT_SHINE, EFFECTS, EFFECT_NAMES, type EffectType, shineTiming, FONTS, blankSlide, tableHeight, uid, type Design, type El, type HtmlEl, type ImageEl, type MenuEl, type Slide, type TableEl, type TextEl, type VideoEl, videoPlan } from "@/lib/design";
+import { fillsCanvas, withoutFile, FORMATS, TRANSITIONS, DEFAULT_TRANSITION, type TransitionStyle, mediaSlide, canvasOf, formatKey, type Canvas, DEFAULT_SHINE, EFFECTS, EFFECT_NAMES, type EffectType, shineTiming, FONTS, blankSlide, tableHeight, uid, type Design, type El, type HtmlEl, type ImageEl, type MenuEl, type Slide, type TableEl, type TextEl, type VideoEl, videoPlan } from "@/lib/design";
 import { SlideView, assetUrl } from "@/components/SlideView";
 import { MediaThumb } from "@/components/MediaThumb";
 import { MAX_UPLOAD, MEDIA_ACCEPT, MEDIA_NAMES, cantPlay, mediaKind, videoInfo, uploadFile } from "@/lib/media";
@@ -322,19 +322,30 @@ export default function MenuEditor({ menu, scopeLabel, back, ai, aiSetup, startT
     if (mediaKind(file) === "video" && !video) return flash(cantPlay(file.name));
     const a = await uploadAsset(file);
     if (!a) return;
+    if (video && slideIsFull()) return newMediaSlide(a.id, video, true);
     await addUpload(a, video);
     flash("Added to slide");
+  }
+
+  /**
+   * A full-screen picture or video already fills this slide: a video added to it gets a slide of its own, since
+   * stacked full-screen videos can't be seen and TVs can't play several at once.
+   */
+  const slideIsFull = () => (designRef.current.slides[slideIdx]?.elements ?? []).some((e) => fillsCanvas(e, cv.w, cv.h));
+  function newMediaSlide(id: string, video: { seconds: number } | null, full = false) {
+    const at = designRef.current.slides.length;
+    change((d) => ({ slides: [...d.slides, mediaSlide(id, video, cv)] }));
+    setSlideIdx(at); setSelectedId(null);
+    flash(full ? `Added as slide ${at + 1}: this slide already has a full-screen video or picture` : `Added as slide ${at + 1}`);
   }
 
   /** From the Uploads library: onto this slide, or as a new full-screen slide of its own. */
   async function placeUpload(u: Upload, asSlide: boolean) {
     const video = u.mime.startsWith("video/") ? await videoInfo(assetUrl(u.id)) : null;
     if (u.mime.startsWith("video/") && !video) return flash(cantPlay(u.filename));
-    if (!asSlide) { await addUpload({ id: u.id, url: `/api/assets/${u.id}` }, video); return flash("Added to slide"); }
-    const at = designRef.current.slides.length;
-    change((d) => ({ slides: [...d.slides, mediaSlide(u.id, video, cv)] }));
-    setSlideIdx(at); setSelectedId(null);
-    flash(`Added as slide ${at + 1}`);
+    const full = !asSlide && !!video && slideIsFull();
+    if (!asSlide && !full) { await addUpload({ id: u.id, url: `/api/assets/${u.id}` }, video); return flash("Added to slide"); }
+    newMediaSlide(u.id, video, full);
   }
 
   useEffect(() => {

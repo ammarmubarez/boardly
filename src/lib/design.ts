@@ -352,6 +352,30 @@ export const uid = () => Math.random().toString(36).slice(2, 10);
  * A slide that is one picture or video, filling the screen (an imported Canva page, a promo video). A video's
  * slide lasts exactly as long as the video, which plays once and changes slide as it ends.
  */
+/** A picture or video that fills the whole canvas (give or take a nudge of 2%), solid: nothing behind it shows. */
+export function fillsCanvas(el: El, W: number, H: number) {
+  if (el.type !== "video" && el.type !== "image") return false;
+  const solid = (el.opacity ?? 1) >= 1 && !el.blend;
+  const dx = W * 0.02, dy = H * 0.02;
+  return solid && el.x <= dx && el.y <= dy && el.x + el.w >= W - dx && el.y + el.h >= H - dy;
+}
+
+/**
+ * The videos on a slide that something solid covers completely (a full-screen picture or video above them). They
+ * can't be seen, and a TV decodes only two or three videos at once: stacked full-screen videos left TVs showing
+ * nothing but the slide's background. TVs skip these.
+ */
+export function coveredVideos(slide: Slide, W: number, H: number): Set<string> {
+  const out = new Set<string>();
+  let covered = false;
+  for (let i = slide.elements.length - 1; i >= 0; i--) {
+    const el = slide.elements[i];
+    if (covered && el.type === "video") out.add(el.id);
+    if (fillsCanvas(el, W, H)) covered = true;
+  }
+  return out;
+}
+
 /**
  * A design with one uploaded file taken off it (the file was deleted): a slide that was only that file goes, one with
  * other things keeps them, a video whose cover picture it was keeps playing without the cover, and a menu is never

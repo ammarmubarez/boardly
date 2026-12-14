@@ -402,7 +402,10 @@ instead of the whole file. Files are served in 4 MB pieces with a small in-memor
 until the new video has a frame (at most eight seconds), so there is no grey play icon between slides.
 
 **Uploads.** Everything uploaded goes into the franchise's files, kept in the database: the editor's *Uploads* tab
-lists them all (newest first) to put on a slide, or *+ New slide* to give one a full-screen slide of its own. Files go
+lists them all (newest first) to put on a slide, or *+ New slide* to give one a full-screen slide of its own. A video
+added to a slide that a full-screen picture or video already fills gets a slide of its own instead, and TVs skip any
+video hidden under a full-screen one (`coveredVideos()` in `src/lib/design.ts`): a TV decodes only two or three videos
+at once, and stacked full-screen videos left TVs showing just the slide's background. Files go
 up a piece (4 MB) at a time with a progress %, a failed piece is retried, and a file is shown in the editor straight
 from the computer as soon as it's up (`uploadFile()` in `src/lib/media.ts`; `POST /api/assets` with JSON starts one,
 `PUT /api/assets/{id}?n=…` sends each piece). They're kept in those pieces (`asset_parts`), and a TV asking for part
