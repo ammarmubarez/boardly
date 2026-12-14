@@ -591,7 +591,7 @@ function LookStep({ store, screens, crops, onBack, onDone }: {
         let slides: Slide[] = [];
         if (s.video?.keep) {
           setBusy(`Uploading ${s.name}…`);
-          const j = await uploadFile(s.video.file, store.orgId, (p) => setBusy(`Uploading ${s.name} · ${p}%`), store.id);
+          const j = await uploadFile(s.video.file, store.orgId, (p, step) => setBusy(`Uploading ${s.name} · ${step ? "converting for TVs " : ""}${p}%`), store.id);
           slides = [mediaSlide(j.id, { seconds: s.video.seconds }, canvasOf({ screen }))];
         } else if (s.html) {
           const pics: Record<string, string> = {};

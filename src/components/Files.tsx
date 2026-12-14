@@ -70,7 +70,7 @@ export function FilesManager({ orgId, files, stores, menus, canDelete }: {
       setUpload(at);
       try {
         if (mediaKind(f) === "video" && !(await videoInfo(f))) throw new Error(cantPlay(f.name));
-        await uploadFile(f, orgId, (pct) => setUpload(`${at} · ${pct}%`));
+        await uploadFile(f, orgId, (pct, step) => setUpload(`${at} · ${step ? "converting for TVs " : ""}${pct}%`));
       } catch (e: any) { setErr(e.message); }
     }
     setUpload("");

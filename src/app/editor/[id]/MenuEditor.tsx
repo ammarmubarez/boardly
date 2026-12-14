@@ -287,8 +287,8 @@ export default function MenuEditor({ menu, scopeLabel, back, ai, aiSetup, startT
     const label = file.name.length > 34 ? file.name.slice(0, 31) + "…" : file.name;
     setProgress(`Uploading ${label}…`);
     try {
-      const a = await uploadFile(file, menu.orgId, (pct) => setProgress(`Uploading ${label} · ${pct}%`), menu.locationId);
-      setLibrary((l) => (l ? [{ id: a.id, filename: file.name, mime: a.mime }, ...l] : l));
+      const a = await uploadFile(file, menu.orgId, (pct, step) => setProgress(step ? `Converting ${label} for TVs · ${pct}%` : `Uploading ${label} · ${pct}%`), menu.locationId);
+      setLibrary((l) => (l ? [{ id: a.id, filename: a.filename, mime: a.mime }, ...l] : l));
       return a;
     } catch (e: any) {
       flash(e.message || `Upload failed (${file.name})`);

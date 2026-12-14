@@ -2,9 +2,10 @@
  * Pictures and videos people add to menus. Safe to use in the browser (no database).
  *
  * iPhone and Mac videos come as .mov (QuickTime). A .mov is the same kind of file as an .mp4 inside, so Boardly
- * keeps it and serves it as video/mp4, which every TV's browser plays when the video inside is H.264 (most
- * exports) or HEVC on TVs that decode it (onn 4K, Chromecast, Fire TV). Before adding one, the dashboard checks it
- * really plays (`videoInfo`); a video that doesn't (e.g. ProRes) is refused with a note to export it as MP4.
+ * keeps it and serves it as video/mp4, which every TV's browser plays when the video inside is H.264. HEVC (an
+ * iPhone's default) doesn't play on every TV, so `uploadFile` converts it to H.264 in the browser first
+ * (src/lib/to-h264.ts). Before adding one, the dashboard checks it really plays (`videoInfo`); a video that doesn't
+ * (e.g. ProRes) is refused with a note to export it as MP4.
  */
 import { fastStartFile } from "./faststart";
 
@@ -71,11 +72,16 @@ function put(url: string, body: Blob, onBytes: (n: number) => void): Promise<{ o
  * Upload a picture or video to a franchise's files, a piece at a time (so a big video doesn't need to fit in the
  * server's memory), retrying a piece that fails. `onProgress` gets 0-100. Throws an Error with a message to show.
  */
-export async function uploadFile(file: File, orgId: string, onProgress?: (pct: number) => void, locationId?: string | null): Promise<{ id: string; url: string; mime: string }> {
+export async function uploadFile(original: File, orgId: string, onProgress?: (pct: number, step?: "converting") => void, locationId?: string | null): Promise<{ id: string; url: string; mime: string; filename: string }> {
+  let file = original;
+  // an iPhone's HEVC (or another format TVs can't count on) becomes H.264 MP4 here first (src/lib/to-h264.ts)
+  const h = mediaKind(file) === "video" ? await import("./to-h264") : null;
+  const converted = !!h && !!(await h.needsH264(file));
+  if (converted) file = await h!.toH264(file, (p) => onProgress?.(p, "converting"));
   if (file.size > MAX_UPLOAD) throw new Error(`“${file.name}” is ${Math.round(file.size / 1048576)} MB. Files can be up to ${MAX_UPLOAD / 1048576} MB: export a shorter or smaller (1080p) version.`);
   // a video saved with its index at the end (a .mov from a Mac, often) can't start until it's all downloaded: put the
   // index first, so TVs start playing it straight away (same size, nothing re-encoded; src/lib/faststart.ts)
-  const data = mediaKind(file) === "video" ? await fastStartFile(file) : file;
+  const data = mediaKind(file) === "video" && !converted ? await fastStartFile(file) : file;
   const res = await fetch("/api/assets", {
     method: "POST", headers: { "content-type": "application/json" },
     // locationId: the store it's for (an upload from a store's menu), so the store's share of the room is known
@@ -96,7 +102,7 @@ export async function uploadFile(file: File, orgId: string, onProgress?: (pct: n
   }
   onProgress?.(100);
   try { local.set(s.id, URL.createObjectURL(data)); } catch {}
-  return { id: s.id, url: `/api/assets/${s.id}`, mime: s.mime };
+  return { id: s.id, url: `/api/assets/${s.id}`, mime: s.mime, filename: file.name };
 }
 
 /** 1.4 MB, 820 KB, 120 MB */

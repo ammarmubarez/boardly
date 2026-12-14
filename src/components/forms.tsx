@@ -906,7 +906,7 @@ export function CreateMenuButton({ orgId, orgName, locations, defaultLocationId 
       setStep(at);
       const video = mediaKind(f) === "video" ? await videoInfo(f) : null;
       if (mediaKind(f) === "video" && !video) throw new Error(cantPlay(f.name));
-      const j = await uploadFile(f, orgId, (pct) => setStep(`${at} · ${pct}%`));
+      const j = await uploadFile(f, orgId, (pct, step) => setStep(`${at} · ${step ? "converting for TVs " : ""}${pct}%`));
       slides.push(mediaSlide(j.id, video, c));
     }
     setStep("Opening the editor…");

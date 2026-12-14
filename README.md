@@ -395,6 +395,15 @@ export* makes a new MP4 in the browser (Mediabunny, WebCodecs): the trimmed part
 / Square, colour baked in, at most 1920×1080, H.264 with its index at the front and no sound; it is saved to Uploads
 as *name (edited)* and the element switches to it, the original stays in Uploads.
 
+**Videos play on every TV.** An iPhone records HEVC by default, and many TV browsers never show a frame of it (the
+onn 4K logs `video_no_picture`: header read, `readyState 1`). So before an upload, `uploadFile` checks the video's
+codec (`needsH264` in `src/lib/to-h264.ts`) and, for HEVC, AV1, ProRes or H.264 High 10 / 4:2:2, converts it in the
+browser to H.264 MP4 with mediabunny: at most 1920 × 1080 (1080 × 1920 standing), about 6 Mbit/s at full HD, rotation
+baked in, HDR drawn through a canvas to normal colours, no sound (TVs play videos muted). It's stored as *name*.mp4;
+the progress reads "Converting … for TVs". H.264 and WebM (VP8/VP9) are uploaded as they are. A browser that can't
+open HEVC at all (Firefox) refuses it as before, with a note to export it as MP4 (H.264). Originals up to 1 GB are
+converted; the result still has to fit the 150 MB limit.
+
 **Videos start fast.** Uploaded videos are rewritten so their index (`moov`) comes first (`src/lib/faststart.ts`, in
 the browser before upload and once on the server for older files), so a TV can show a frame after the first piece
 instead of the whole file. Files are served in 4 MB pieces with a small in-memory cache (`ASSET_CACHE_MB`, default
