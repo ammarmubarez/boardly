@@ -2,6 +2,7 @@ import { route, json, body } from "@/lib/api";
 import { q } from "@/lib/db";
 import { apiUser, assertOrgAccess, HttpError, type User } from "@/lib/auth";
 import { saveAsset } from "@/lib/storage";
+import { canDeleteFile } from "@/lib/files";
 import { MAX_UPLOAD, PART, mediaKind } from "@/lib/media";
 
 const ALLOWED = new Set(["image/png", "image/jpeg", "image/webp", "image/gif", "video/mp4", "video/webm"]);
@@ -26,11 +27,12 @@ export const GET = route(async (req) => {
   const u = await apiUser();
   const orgId = orgOf(u, new URL(req.url).searchParams.get("orgId"));
   await assertOrgAccess(u, orgId);
-  const rows = await q<{ id: string; filename: string; mime: string; size: number; created_at: string }>(
-    "select id, filename, mime, size, created_at from assets where org_id = $1 and ready and (mime like 'image/%' or mime like 'video/%') order by created_at desc limit 300",
+  const rows = await q<{ id: string; filename: string; mime: string; size: number; created_at: string; location_id: string | null }>(
+    "select id, filename, mime, size, created_at, location_id from assets where org_id = $1 and ready and (mime like 'image/%' or mime like 'video/%') order by created_at desc limit 300",
     [orgId],
   );
-  return json(rows.map((r) => ({ ...r, url: `/api/assets/${r.id}` })));
+  // canDelete: whether this person may delete it (a store manager: the files uploaded for their store)
+  return json(rows.map((r) => ({ ...r, url: `/api/assets/${r.id}`, canDelete: canDeleteFile(u, { org_id: orgId, location_id: r.location_id }) })));
 });
 
 /**

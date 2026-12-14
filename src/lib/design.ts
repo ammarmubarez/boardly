@@ -352,6 +352,23 @@ export const uid = () => Math.random().toString(36).slice(2, 10);
  * A slide that is one picture or video, filling the screen (an imported Canva page, a promo video). A video's
  * slide lasts exactly as long as the video, which plays once and changes slide as it ends.
  */
+/**
+ * A design with one uploaded file taken off it (the file was deleted): a slide that was only that file goes, one with
+ * other things keeps them, a video whose cover picture it was keeps playing without the cover, and a menu is never
+ * left without a slide. Returns the same design when the file isn't on it.
+ */
+export function withoutFile(design: Design, id: string): Design {
+  if (!JSON.stringify(design).includes(id)) return design;
+  const slides = design.slides
+    .map((s) => {
+      const elements = s.elements.filter((e) => !("assetId" in e && e.assetId === id))
+        .map((e) => (e.type === "video" && e.poster === id ? { ...e, poster: undefined, coverAt: undefined } : e));
+      return elements.length === 0 && s.elements.length > 0 ? null : { ...s, elements };
+    })
+    .filter((s): s is Slide => s !== null);
+  return { ...design, slides: slides.length ? slides : [{ id: design.slides[0]?.id ?? "s1", duration: 12, background: design.slides[0]?.background ?? "#111111", elements: [] }] };
+}
+
 export function mediaSlide(assetId: string, video: { seconds: number } | null, c: { w: number; h: number } = { w: CANVAS_W, h: CANVAS_H }): Slide {
   const base = { id: uid(), x: 0, y: 0, w: c.w, h: c.h, assetId, fit: "contain" as const };
   return video

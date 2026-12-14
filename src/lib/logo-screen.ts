@@ -49,7 +49,8 @@ async function pic(orgId: string, id: string): Promise<Pic> {
   return { id, ...size };
 }
 
-export interface Upload { id: string; filename: string; mime: string }
+/** canDelete: from the editor's Uploads library (GET /api/assets), whether this person may delete it */
+export interface Upload { id: string; filename: string; mime: string; canDelete?: boolean }
 
 /** The franchise's pictures, newest first. */
 export const franchiseImages = (orgId: string) =>

@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { fitDesign } from "@/lib/fit";
-import { FORMATS, TRANSITIONS, DEFAULT_TRANSITION, type TransitionStyle, mediaSlide, canvasOf, formatKey, type Canvas, DEFAULT_SHINE, EFFECTS, EFFECT_NAMES, type EffectType, shineTiming, FONTS, blankSlide, tableHeight, uid, type Design, type El, type HtmlEl, type ImageEl, type MenuEl, type Slide, type TableEl, type TextEl, type VideoEl, videoPlan } from "@/lib/design";
+import { withoutFile, FORMATS, TRANSITIONS, DEFAULT_TRANSITION, type TransitionStyle, mediaSlide, canvasOf, formatKey, type Canvas, DEFAULT_SHINE, EFFECTS, EFFECT_NAMES, type EffectType, shineTiming, FONTS, blankSlide, tableHeight, uid, type Design, type El, type HtmlEl, type ImageEl, type MenuEl, type Slide, type TableEl, type TextEl, type VideoEl, videoPlan } from "@/lib/design";
 import { SlideView, assetUrl } from "@/components/SlideView";
 import { MediaThumb } from "@/components/MediaThumb";
 import { MAX_UPLOAD, MEDIA_ACCEPT, MEDIA_NAMES, cantPlay, mediaKind, videoInfo, uploadFile } from "@/lib/media";
@@ -13,6 +13,7 @@ import { VideoEditor } from "./VideoEditor";
 import { applyLook, applyLookToSlide, currentLook, suggestedLooks, syncStyle, type Look } from "@/lib/looks";
 import type { Upload } from "@/lib/logo-screen";
 import { api } from "@/lib/client";
+import { Modal } from "@/components/ui";
 
 type Handle = "move" | "n" | "s" | "e" | "w" | "ne" | "nw" | "se" | "sw";
 const HANDLES: { h: Handle; x: number; y: number; cursor: string }[] = [
@@ -131,6 +132,10 @@ export default function MenuEditor({ menu, scopeLabel, back, ai, aiSetup, startT
   // the franchise's pictures and videos (Uploads tab); null until first opened
   const [library, setLibrary] = useState<Upload[] | null>(null);
   const [libKind, setLibKind] = useState<"all" | "image" | "video">("all");
+  // an upload being deleted from the library (the confirm dialog)
+  const [delFile, setDelFile] = useState<Upload | null>(null);
+  const [deleting, setDeleting] = useState(false);
+  const [delErr, setDelErr] = useState("");
   const [scale, setScale] = useState(0.5);
   const [editingId, setEditingId] = useState<string | null>(null);
   // the video being edited in the video editor (its element id)
@@ -336,6 +341,33 @@ export default function MenuEditor({ menu, scopeLabel, back, ai, aiSetup, startT
     if (tab !== "uploads" || library) return;
     api<Upload[]>("GET", `/api/assets?orgId=${menu.orgId}`).then(setLibrary).catch(() => setLibrary([]));
   }, [tab, library, menu.orgId]);
+
+  /**
+   * Delete an upload for good. Boardly takes it off every menu that shows it; this menu drops it here too (and from
+   * undo, so it can't come back), and keeps the version the server saved, so the next Save isn't seen as a clash.
+   */
+  async function deleteUpload(u: Upload) {
+    setDeleting(true); setDelErr("");
+    try {
+      const r = await api<{ versions?: Record<string, number> }>("DELETE", `/api/assets/${u.id}`);
+      const v = r.versions?.[menu.id];
+      const prev = designRef.current, next = withoutFile(prev, u.id);
+      // what the server now holds: the same as here when nothing was changed since the last Save
+      if (v) { setVersion(v); saved.current = { ...saved.current, design: prev === saved.current.design ? next : withoutFile(saved.current.design, u.id) }; }
+      if (next !== prev) {
+        designRef.current = next; setDesign(next);
+        if (slideIdx >= next.slides.length) setSlideIdx(next.slides.length - 1);
+        setSelectedId(null);
+      }
+      undo.current = undo.current.map((d) => withoutFile(d, u.id)); redo.current = redo.current.map((d) => withoutFile(d, u.id));
+      setDirty(designRef.current !== saved.current.design || name !== saved.current.name);
+      setLibrary((l) => l && l.filter((x) => x.id !== u.id));
+      setDelFile(null);
+      flash(`Deleted “${u.filename}”`);
+    } catch (e) {
+      setDelErr(e instanceof Error ? e.message : "Couldn't delete it");
+    } finally { setDeleting(false); }
+  }
 
   /** Several files (e.g. every page of a Canva download) -> one full-screen slide each. */
   async function importAsSlides(files: File[]) {
@@ -600,6 +632,11 @@ export default function MenuEditor({ menu, scopeLabel, back, ai, aiSetup, startT
                     <button type="button" className="lib-newslide" onClick={() => placeUpload(u, true)} title="Add as a new slide" aria-label={`Add “${u.filename}” as a new slide`}>
                       <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden><rect x="3" y="5" width="18" height="14" rx="2" /><path d="M12 9v6M9 12h6" /></svg>
                     </button>
+                    {u.canDelete && (
+                      <button type="button" className="lib-del" onClick={() => { setDelErr(""); setDelFile(u); }} title="Delete" aria-label={`Delete “${u.filename}”`}>
+                        <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3" /></svg>
+                      </button>
+                    )}
                     <span className="lib-name" title={u.filename}>{u.filename.replace(/\.[^.]+$/, "")}</span>
                   </div>
                 ))}
@@ -794,6 +831,14 @@ export default function MenuEditor({ menu, scopeLabel, back, ai, aiSetup, startT
           <button className="secondary closeprev" onClick={() => setPreview(false)}>Close preview (Esc)</button>
         </div>
       )}
+
+      <Modal open={!!delFile} onClose={() => { if (!deleting) setDelFile(null); }} title={delFile ? `Delete “${delFile.filename}”?` : ""} width={440}
+        footer={<><span className="sp" />
+          <button className="secondary" onClick={() => setDelFile(null)} disabled={deleting}>Cancel</button>
+          <button className="danger" onClick={() => delFile && deleteUpload(delFile)} disabled={deleting}>{deleting ? "Deleting…" : "Delete file"}</button></>}>
+        <p className="muted">It's deleted for good and comes off every menu that shows it. A slide that was only this file goes.</p>
+        {delErr && <p className="err" role="alert">{delErr}</p>}
+      </Modal>
 
       {conflict && (
         <div className="scrim">

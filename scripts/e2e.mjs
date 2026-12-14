@@ -330,6 +330,33 @@ check("reject html upload", (await owner.req("POST", "/api/assets", badFd)).stat
       const html = await page.text();
       check("the Files tab lists the file and the menu it's on", page.status === 200 && html.includes("Loop 3.mov") && html.includes("Files test"));
       check("a store manager can't delete the franchise's files", (await mgr.req("DELETE", `/api/assets/${id}`)).status === 403);
+      // …but can delete the files uploaded for their own store, unless other stores' menus show them
+      {
+        const mine = async (name) => {
+          const s = await mgr.req("POST", "/api/assets", { orgId: org.id, filename: name, type: "image/png", size: 10 });
+          await fetch(`${BASE}/api/assets/${s.data.id}?n=0`, { method: "PUT", body: new Uint8Array(10), headers: { cookie: mgr.cookie } });
+          return s.data.id;
+        };
+        const pic = (aid) => ({ slides: [{ id: "p", duration: 10, background: "#000", elements: [{ id: "i", type: "image", x: 0, y: 0, w: 400, h: 300, assetId: aid, fit: "contain" }] }] });
+        const [unused, onOwn, onOther] = [await mine("unused.png"), await mine("own.png"), await mine("other.png")];
+        const mlib = (await mgr.req("GET", `/api/assets?orgId=${org.id}`)).data;
+        check("the library says which files a store manager may delete",
+          mlib.find((f) => f.id === unused)?.canDelete === true && mlib.find((f) => f.id === id)?.canDelete === false);
+        check("an owner may delete any of them", (await owner.req("GET", `/api/assets?orgId=${org.id}`)).data.every((f) => f.canDelete === true));
+        check("a store manager deletes a file uploaded for their store", (await mgr.req("DELETE", `/api/assets/${unused}`)).status === 200
+          && (await fetch(`${BASE}/api/assets/${unused}`)).status === 404);
+        const ownMenu = (await mgr.req("POST", "/api/menus", { orgId: org.id, name: "Mgr pics", template: "blank" })).data;
+        await mgr.req("PUT", `/api/menus/${ownMenu.id}`, { version: ownMenu.version ?? 1, design: pic(onOwn) });
+        const del2 = await mgr.req("DELETE", `/api/assets/${onOwn}`);
+        const ownAfter = (await mgr.req("GET", `/api/menus/${ownMenu.id}`)).data;
+        check("…and it comes off their store's menu, with the menu's new version", del2.status === 200 && del2.data.versions?.[ownMenu.id] === ownAfter.version
+          && !JSON.stringify(ownAfter.design).includes(onOwn), JSON.stringify(del2.data));
+        const otherMenu = (await owner.req("POST", "/api/menus", { orgId: org.id, locationId: locA.id, name: "Other pics", template: "blank" })).data;
+        await owner.req("PUT", `/api/menus/${otherMenu.id}`, { version: otherMenu.version ?? 1, design: pic(onOther) });
+        check("a store manager can't delete their file once another store's menu shows it", (await mgr.req("DELETE", `/api/assets/${onOther}`)).status === 403);
+        await owner.req("DELETE", `/api/menus/${otherMenu.id}`); await mgr.req("DELETE", `/api/menus/${ownMenu.id}`);
+        await owner.req("DELETE", `/api/assets/${onOther}`);
+      }
       const del = await owner.req("DELETE", `/api/assets/${id}`);
       const after = (await owner.req("GET", `/api/menus/${fm.id}`)).data;
       check("deleting a file takes it off its menus", del.status === 200 && del.data.menus?.includes("Files test")

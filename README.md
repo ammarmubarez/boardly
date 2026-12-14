@@ -418,8 +418,10 @@ menu, or this tab: *Upload files*, or drop them on the page), with the store it 
 its size and when it came. Search, filter (Pictures, Videos, Not on a menu), click one to preview it, and per file or
 for the ticked ones: *New menu from these* (a full-screen slide each, then pick a look), *Add to a menu…* (slides at
 the end), *Download* or *Delete*. Deleting takes the file off every menu that shows it (a slide that was only that
-file goes), so no TV is left with a blank space; only owners and Boardly's team delete (`src/lib/files.ts`,
-`DELETE /api/assets/{id}`). A file uploaded from a store's own menu is that store's (`assets.location_id`).
+file goes), so no TV is left with a blank space (`src/lib/files.ts`, `DELETE /api/assets/{id}`). Owners and
+Boardly's team delete any file. A store manager deletes the files uploaded for their own store, from the bin on each
+file in the editor's Uploads panel, unless another store's or a franchise-wide menu shows it. A file uploaded from a
+store's own menu, or by its manager, is that store's (`assets.location_id`).
 
 **Storage (home page, Boardly's team).** How full the database is (`pg_database_size`, against the plan's 500 MB;
 `DB_LIMIT_MB` or `BOARDLY_DB_LIMIT_MB` changes it), what fills it (pictures and videos, TV screenshots, history, the rest), and each

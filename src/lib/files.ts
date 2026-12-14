@@ -2,7 +2,7 @@ import { DB_LIMIT_MB, q, q1 } from "./db";
 import { deleteAsset } from "./storage";
 import { logActivity } from "./activity";
 import { HttpError, type User } from "./auth";
-import type { Design, Slide } from "./design";
+import { withoutFile, type Design } from "./design";
 
 /**
  * A franchise's files (the pictures and videos it uploaded): where each is used, which store it belongs to, and how
@@ -49,27 +49,33 @@ export async function listFiles(orgId: string): Promise<FileRow[]> {
 }
 
 /**
+ * Who may delete a file: Boardly's team and the franchise's owners any of its files; a store manager the files
+ * uploaded for their own store (a franchise-wide file stays the owners').
+ */
+export function canDeleteFile(u: User, a: { org_id: string; location_id: string | null }) {
+  if (u.role === "platform_admin") return true;
+  if (a.org_id !== u.org_id) return false;
+  return u.role === "org_owner" || (!!a.location_id && a.location_id === u.location_id);
+}
+
+/**
  * Remove a file. It comes off every menu that shows it too (a slide that was only that file goes; a menu is never
- * left without a slide), so no TV is left with a blank space. Owners and Boardly's team only.
+ * left without a slide), so no TV is left with a blank space. A store manager can't delete a file that other stores'
+ * or franchise-wide menus show. Returns the menus it came off, with their new versions.
  */
 export async function deleteFile(u: User, id: string) {
-  if (u.role === "location_manager") throw new HttpError(403, "Only the franchise's owners can delete its files");
   const a = await q1<{ id: string; org_id: string; filename: string; location_id: string | null }>("select id, org_id, filename, location_id from assets where id = $1", [id]);
   if (!a || (u.role !== "platform_admin" && a.org_id !== u.org_id)) throw new HttpError(404, "Not found");
+  if (!canDeleteFile(u, a)) throw new HttpError(403, "Only the franchise's owners can delete files uploaded for the whole franchise");
   const menus = (await menusOf([a.org_id])).filter((m) => mentions(m.d, id));
+  if (u.role === "location_manager" && menus.some((m) => m.location_id !== u.location_id)) {
+    throw new HttpError(403, "This file is also on menus outside your store, so only the franchise's owners can delete it");
+  }
+  const versions: Record<string, number> = {};
   for (const m of menus) {
-    const design = JSON.parse(m.d) as Design;
-    const slides = design.slides
-      .map((s) => {
-        const elements = s.elements.filter((e) => !("assetId" in e && e.assetId === id))
-          // a video whose cover picture this was keeps playing, without the cover
-          .map((e) => (e.type === "video" && e.poster === id ? { ...e, poster: undefined, coverAt: undefined } : e));
-        // a slide that was this file alone goes; one with other things keeps them
-        return elements.length === 0 && s.elements.length > 0 ? null : { ...s, elements };
-      })
-      .filter((s): s is Slide => s !== null);
-    const next: Design = { ...design, slides: slides.length ? slides : [{ id: design.slides[0]?.id ?? "s1", duration: 12, background: design.slides[0]?.background ?? "#111111", elements: [] }] };
-    await q("update menus set design = $2, version = version + 1, updated_at = now() where id = $1", [m.id, JSON.stringify(next)]);
+    const next = withoutFile(JSON.parse(m.d) as Design, id);
+    const row = await q1<{ version: number }>("update menus set design = $2, version = version + 1, updated_at = now() where id = $1 returning version", [m.id, JSON.stringify(next)]);
+    if (row) versions[m.id] = row.version;
   }
   await q("delete from assets where id = $1", [id]); // its pieces go with it (on delete cascade)
   await deleteAsset(id);
@@ -77,7 +83,7 @@ export async function deleteFile(u: User, id: string) {
     orgId: a.org_id, locationId: a.location_id, action: "file.delete", targetId: id, targetName: a.filename,
     summary: `deleted the file “${a.filename}”${menus.length ? `, taking it off ${menus.map((m) => `“${m.name}”`).join(", ")}` : ""}`,
   });
-  return { menus: menus.map((m) => m.name) };
+  return { menus: menus.map((m) => m.name), versions };
 }
 
 export interface StorageReport {

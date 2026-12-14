@@ -1425,11 +1425,15 @@ label.check { display: flex; align-items: center; gap: 8px; font-size: 13.5px; m
 .lib-pic:hover .lib-hover, .lib-pic:focus-visible .lib-hover { opacity: 1; }
 .editor .drawer button.lib-newslide { position: absolute; top: 6px; right: 6px; width: 26px; height: 26px; padding: 0; border: 0; border-radius: 7px; display: grid; place-items: center;
   background: rgba(0,0,0,.6); color: #fff; opacity: 0; transition: opacity .15s, background .15s; z-index: 1; }
-.lib-card:hover .lib-newslide, .lib-newslide:focus-visible { opacity: 1; }
+.editor .drawer .lib-card:hover button.lib-newslide, .editor .drawer button.lib-newslide:focus-visible { opacity: 1; }
 .editor .drawer button.lib-newslide:hover { background: #000; }
 .lib-name { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; margin-top: 6px;
   font-size: 12px; line-height: 1.3; color: var(--ink-2); word-break: break-word; }
-@media (hover: none) { .lib-newslide { opacity: 1; } }
+.editor .drawer button.lib-del { position: absolute; top: 6px; left: 6px; width: 26px; height: 26px; padding: 0; border: 0; border-radius: 7px; display: grid; place-items: center;
+  background: rgba(0,0,0,.6); color: #fff; opacity: 0; transition: opacity .15s, background .15s; z-index: 1; }
+.editor .drawer .lib-card:hover button.lib-del, .editor .drawer button.lib-del:focus-visible { opacity: 1; }
+.editor .drawer button.lib-del:hover { background: #c4271f; }
+@media (hover: none) { .editor .drawer button.lib-newslide, .editor .drawer button.lib-del { opacity: 1; } }
 
 /* a picture or video preview (MediaThumb) */
 .mthumb { position: relative; display: block; width: 100%; height: 100%; overflow: hidden; background: var(--soft-2); }
