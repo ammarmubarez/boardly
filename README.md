@@ -404,6 +404,13 @@ the progress reads "Converting … for TVs". H.264 and WebM (VP8/VP9) are upload
 open HEVC at all (Firefox) refuses it as before, with a note to export it as MP4 (H.264). Originals up to 1 GB are
 converted; the result still has to fit the 150 MB limit.
 
+**TVs give video decoders back.** A TV has only a few video decoders, and a `<video>` taken off the page keeps
+its decoder until the browser clears it away; after a slideshow of video slides had gone round for a while the onn 4K
+logged `kTooManyDecoders` and showed black. So every video the player removes is emptied at once (`useFreeDecoder`
+in `src/components/SlideView.tsx`: pause, drop `src`, `load()`). A video with no picture after 12 s, or one that
+errors, is loaded again (sooner at first, then every 30 s) for as long as its slide is on, and the TV log says what it
+was doing (`video_no_picture`: ready and network state, paused or playing, seconds buffered, videos on the page).
+
 **Videos start fast.** Uploaded videos are rewritten so their index (`moov`) comes first (`src/lib/faststart.ts`, in
 the browser before upload and once on the server for older files), so a TV can show a frame after the first piece
 instead of the whole file. Files are served in 4 MB pieces with a small in-memory cache (`ASSET_CACHE_MB`, default

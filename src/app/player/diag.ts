@@ -71,12 +71,16 @@ export function watchPage() {
   window.addEventListener("unhandledrejection", (e) => err(String((e.reason as Error)?.message ?? e.reason ?? "promise rejected")));
   window.addEventListener("offline", () => note("browser_offline", "the TV says it has no network"));
   window.addEventListener("online", () => note("browser_online", ""));
-  // what each video does (SlideView): once per video and kind for each page, so a looping slideshow doesn't flood the log
-  const seen = new Set<string>();
+  // what each video does (SlideView): a problem up to 3 times per video for each page, its first picture once (and
+  // once more after a problem), so a looping slideshow doesn't flood the log
+  const seen = new Map<string, number>();
   window.addEventListener("boardly:video", (e) => {
     const d = (e as CustomEvent<{ k: string; assetId: string; m: string }>).detail;
-    if (!d || seen.has(`${d.k}:${d.assetId}`) || seen.size > 60) return;
-    seen.add(`${d.k}:${d.assetId}`);
+    if (!d) return;
+    const k = `${d.k}:${d.assetId}`, n = seen.get(k) ?? 0;
+    if (n >= (d.k === "video_playing" ? 1 : 3) || seen.size > 80) return;
+    seen.set(k, n + 1);
+    if (d.k !== "video_playing") seen.delete(`video_playing:${d.assetId}`);
     note(d.k, `video ${d.assetId}: ${d.m}`);
   });
   document.addEventListener("visibilitychange", () => note(document.hidden ? "page_hidden" : "page_visible",

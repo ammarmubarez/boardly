@@ -266,6 +266,28 @@ function videoNote(k: string, assetId: string, m: string) {
   if (typeof window !== "undefined") window.dispatchEvent(new CustomEvent("boardly:video", { detail: { k, assetId, m } }));
 }
 
+/**
+ * Give the TV's video decoder back as soon as a video leaves the page. A removed <video> otherwise keeps its decoder
+ * until the browser gets round to clearing it away, and a TV has only a few (the onn 4K logged
+ * "kTooManyDecoders" after a slideshow of video slides had gone round for a while, and then showed nothing).
+ */
+function useFreeDecoder(ref: React.RefObject<HTMLVideoElement | null>, src: string) {
+  useEffect(() => {
+    const v = ref.current;
+    // put back on a remount of the same element (React's development check unmounts and remounts once)
+    if (v && !v.getAttribute("src")) { v.setAttribute("src", src); v.load(); }
+    return () => { if (v) { try { v.pause(); v.removeAttribute("src"); v.load(); } catch {} } };
+  }, [ref, src]);
+}
+
+/** What a video is doing, for the TV's log: "readyState 1, networkState 1, paused, 0 s buffered, 2 videos on the page". */
+function videoState(v: HTMLVideoElement) {
+  let buf = 0;
+  try { if (v.buffered.length) buf = v.buffered.end(v.buffered.length - 1); } catch {}
+  const n = typeof document !== "undefined" ? document.querySelectorAll("video").length : 0;
+  return `readyState ${v.readyState}, networkState ${v.networkState}, ${v.paused ? "paused" : "playing"}, ${Math.round(buf * 10) / 10} s buffered, ${n} video${n === 1 ? "" : "s"} on the page`;
+}
+
 function Video({ el }: { el: VideoEl }) {
   const clock = useContext(SlideClock);
   const ref = useRef<HTMLVideoElement>(null);
@@ -275,9 +297,15 @@ function Video({ el }: { el: VideoEl }) {
   const looping = !el.once || !clock;
   // the next slide, loading out of sight: wait on the first picture, and play from the start once it's on screen
   const preparing = useContext(SlidePrepare);
+  const prepRef = useRef(preparing);
+  prepRef.current = preparing;
+  useFreeDecoder(ref, assetUrl(el.assetId));
   useEffect(() => {
     const v = ref.current;
-    if (v && !preparing && v.paused && !v.ended && !(end != null && v.currentTime >= end - 0.05)) v.play().catch(() => {});
+    if (v && !preparing && v.paused && !v.ended && !(end != null && v.currentTime >= end - 0.05)) {
+      // (AbortError: a reload or the slide changing stopped it, which is fine; anything else is worth knowing)
+      v.play().catch((e) => { if (e?.name !== "AbortError") videoNote("video_error", el.assetId, `won't start: ${e?.name || "error"}${e?.message ? ` (${e.message})` : ""}`); });
+    }
   }, [preparing]); // eslint-disable-line react-hooks/exhaustive-deps
   // hidden until it has a picture: until then an Android TV draws a grey box with a play icon in its place (also what
   // "See the screen" would show); the slide's background, or the video's cover picture, shows instead while it loads
@@ -288,20 +316,37 @@ function Video({ el }: { el: VideoEl }) {
     if (v.readyState >= 2) return setShown(true);
     setShown(false);
     const on = () => setShown(true);
-    // a video that didn't load (the connection dropped, Boardly was busy): try again rather than stay blank
+    // a video that didn't load (the connection dropped, Boardly was busy, the TV's decoders were all in use): try
+    // again, sooner at first, then every 30 s, for as long as it's on screen, rather than stay blank
     let tries = 0, t: ReturnType<typeof setTimeout> | undefined;
+    const reload = () => {
+      v.load();
+      if (!prepRef.current) v.play().catch(() => {});
+    };
     const retry = () => {
       const e = v.error;
-      videoNote("video_error", el.assetId, `${MEDIA_ERRORS[e?.code ?? 0] ?? "error"}${e?.message ? `: ${e.message}` : ""} (try ${tries + 1})`);
-      if (tries++ < 5) t = setTimeout(() => v.load(), 2000 * tries);
+      videoNote("video_error", el.assetId, `${MEDIA_ERRORS[e?.code ?? 0] ?? "error"}${e?.message ? `: ${e.message}` : ""} (try ${tries + 1}; ${videoState(v)})`);
+      clearTimeout(t);
+      t = setTimeout(reload, Math.min(30_000, 2000 * ++tries));
     };
-    // on a TV (the player listens): say when a video shows its first picture, or still has none after 20 s
-    const first = () => videoNote("video_playing", el.assetId, `${v.videoWidth}×${v.videoHeight}`);
-    const late = setTimeout(() => { if (v.readyState < 2) videoNote("video_no_picture", el.assetId, `after 20 s: readyState ${v.readyState}, networkState ${v.networkState}`); }, 20_000);
+    // on a TV (the player listens): say when a video shows its first picture; with none after 12 s (it loaded the
+    // start of the file, then stopped), say what it's doing and start it again
+    const first = () => videoNote("video_playing", el.assetId, `${v.videoWidth}×${v.videoHeight}${tries ? ` after ${tries} tr${tries === 1 ? "y" : "ies"}` : ""}`);
+    let stuck: ReturnType<typeof setTimeout> | undefined;
+    const watch = (after: number) => {
+      stuck = setTimeout(() => {
+        if (v.readyState >= 2 || v.error) return;
+        videoNote("video_no_picture", el.assetId, `after ${Math.round(after / 1000)} s: ${videoState(v)}`);
+        tries++;
+        reload();
+        watch(30_000);
+      }, after);
+    };
+    watch(12_000);
     v.addEventListener("loadeddata", on);
     v.addEventListener("loadeddata", first, { once: true });
     v.addEventListener("error", retry);
-    return () => { clearTimeout(t); clearTimeout(late); v.removeEventListener("loadeddata", on); v.removeEventListener("loadeddata", first); v.removeEventListener("error", retry); };
+    return () => { clearTimeout(t); clearTimeout(stuck); v.removeEventListener("loadeddata", on); v.removeEventListener("loadeddata", first); v.removeEventListener("error", retry); };
   }, [el.assetId]);
   // Trim and speed: start at `start`, and at `end` go round again (or stop on that frame when it plays once).
   // Checked on every frame where the browser can (requestVideoFrameCallback), else a few times a second.
@@ -359,7 +404,14 @@ function VideoStill({ el }: { el: VideoEl }) {
   // eslint-disable-next-line @next/next/no-img-element
   if (el.poster) return <img src={assetUrl(el.poster)} alt="" draggable={false} style={videoStyle(el)} />;
   const at = el.coverAt ?? (el.start ? el.start : 0.1);
-  return <video src={`${assetUrl(el.assetId)}#t=${Math.round(at * 100) / 100}`} muted playsInline preload="metadata" style={videoStyle(el)} />;
+  return <StillFrame src={`${assetUrl(el.assetId)}#t=${Math.round(at * 100) / 100}`} muted playsInline preload="metadata" style={videoStyle(el)} />;
+}
+
+/** One frame of a video (it holds a decoder while it's on the page, given back as it leaves). */
+function StillFrame(props: React.VideoHTMLAttributes<HTMLVideoElement> & { src: string }) {
+  const ref = useRef<HTMLVideoElement>(null);
+  useFreeDecoder(ref, props.src);
+  return <video ref={ref} {...props} />;
 }
 
 export function ElementContent({ el, playVideo = true }: { el: El; playVideo?: boolean }) {
