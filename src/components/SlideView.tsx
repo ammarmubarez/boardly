@@ -260,6 +260,12 @@ function videoStyle(el: VideoEl, visible = true): CSSProperties {
   };
 }
 
+const MEDIA_ERRORS: Record<number, string> = { 1: "stopped", 2: "network error", 3: "can't decode it", 4: "format not supported" };
+/** What a video did, for the TV's diagnostic log: the player page listens for these (src/app/player/Player.tsx). */
+function videoNote(k: string, assetId: string, m: string) {
+  if (typeof window !== "undefined") window.dispatchEvent(new CustomEvent("boardly:video", { detail: { k, assetId, m } }));
+}
+
 function Video({ el }: { el: VideoEl }) {
   const clock = useContext(SlideClock);
   const ref = useRef<HTMLVideoElement>(null);
@@ -284,10 +290,18 @@ function Video({ el }: { el: VideoEl }) {
     const on = () => setShown(true);
     // a video that didn't load (the connection dropped, Boardly was busy): try again rather than stay blank
     let tries = 0, t: ReturnType<typeof setTimeout> | undefined;
-    const retry = () => { if (tries++ < 5) t = setTimeout(() => v.load(), 2000 * tries); };
+    const retry = () => {
+      const e = v.error;
+      videoNote("video_error", el.assetId, `${MEDIA_ERRORS[e?.code ?? 0] ?? "error"}${e?.message ? `: ${e.message}` : ""} (try ${tries + 1})`);
+      if (tries++ < 5) t = setTimeout(() => v.load(), 2000 * tries);
+    };
+    // on a TV (the player listens): say when a video shows its first picture, or still has none after 20 s
+    const first = () => videoNote("video_playing", el.assetId, `${v.videoWidth}×${v.videoHeight}`);
+    const late = setTimeout(() => { if (v.readyState < 2) videoNote("video_no_picture", el.assetId, `after 20 s: readyState ${v.readyState}, networkState ${v.networkState}`); }, 20_000);
     v.addEventListener("loadeddata", on);
+    v.addEventListener("loadeddata", first, { once: true });
     v.addEventListener("error", retry);
-    return () => { clearTimeout(t); v.removeEventListener("loadeddata", on); v.removeEventListener("error", retry); };
+    return () => { clearTimeout(t); clearTimeout(late); v.removeEventListener("loadeddata", on); v.removeEventListener("loadeddata", first); v.removeEventListener("error", retry); };
   }, [el.assetId]);
   // Trim and speed: start at `start`, and at `end` go round again (or stop on that frame when it plays once).
   // Checked on every frame where the browser can (requestVideoFrameCallback), else a few times a second.

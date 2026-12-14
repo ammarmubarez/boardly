@@ -71,6 +71,14 @@ export function watchPage() {
   window.addEventListener("unhandledrejection", (e) => err(String((e.reason as Error)?.message ?? e.reason ?? "promise rejected")));
   window.addEventListener("offline", () => note("browser_offline", "the TV says it has no network"));
   window.addEventListener("online", () => note("browser_online", ""));
+  // what each video does (SlideView): once per video and kind for each page, so a looping slideshow doesn't flood the log
+  const seen = new Set<string>();
+  window.addEventListener("boardly:video", (e) => {
+    const d = (e as CustomEvent<{ k: string; assetId: string; m: string }>).detail;
+    if (!d || seen.has(`${d.k}:${d.assetId}`) || seen.size > 60) return;
+    seen.add(`${d.k}:${d.assetId}`);
+    note(d.k, `video ${d.assetId}: ${d.m}`);
+  });
   document.addEventListener("visibilitychange", () => note(document.hidden ? "page_hidden" : "page_visible",
     document.hidden ? "the menu page went to the background (another app, Home, or standby)" : ""));
 }
