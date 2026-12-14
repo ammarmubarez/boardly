@@ -39,8 +39,10 @@ async function slidesFor(files: FileRow[], design: Pick<Design, "screen">): Prom
  * A franchise's Files tab: every picture and video it uploaded, where it's used and how much room it takes. Upload
  * more, preview, delete (it comes off its menus too), or use them: a new menu made of them, or added to a menu.
  */
-export function FilesManager({ orgId, files, stores, menus, canDelete }: {
+export function FilesManager({ orgId, files, stores, menus, canDelete, ownStore }: {
   orgId: string; files: FileRow[]; stores: Store[]; menus: MenuOpt[]; canDelete: boolean;
+  /** a store manager's store: new menus are made for it only */
+  ownStore?: string | null;
 }) {
   const router = useRouter();
   const [find, setFind] = useState("");
@@ -161,7 +163,7 @@ export function FilesManager({ orgId, files, stores, menus, canDelete }: {
 
       {dialog?.kind === "preview" && <PreviewDialog f={dialog.files[0]} storeName={storeName} onClose={() => setDialog(null)} />}
       {dialog?.kind === "delete" && <DeleteDialog files={dialog.files} onClose={() => setDialog(null)} onDone={() => setPicked(new Set())} />}
-      {dialog?.kind === "new" && <NewMenuDialog orgId={orgId} files={dialog.files} stores={stores} onClose={() => setDialog(null)} />}
+      {dialog?.kind === "new" && <NewMenuDialog orgId={orgId} files={dialog.files} stores={ownStore ? stores.filter((s) => s.id === ownStore) : stores} ownStore={ownStore} onClose={() => setDialog(null)} />}
       {dialog?.kind === "add" && <AddToMenuDialog files={dialog.files} menus={menus} onClose={() => setDialog(null)} />}
     </div>
   );
@@ -198,11 +200,11 @@ function DeleteDialog({ files, onClose, onDone }: { files: FileRow[]; onClose: (
   );
 }
 
-function NewMenuDialog({ orgId, files, stores, onClose }: { orgId: string; files: FileRow[]; stores: Store[]; onClose: () => void }) {
+function NewMenuDialog({ orgId, files, stores, ownStore, onClose }: { orgId: string; files: FileRow[]; stores: Store[]; ownStore?: string | null; onClose: () => void }) {
   const { busy, error, run, router } = useAction();
   const [name, setName] = useState(files.length === 1 ? files[0].filename.replace(/\.[^.]+$/, "") : "Slideshow");
   const [format, setFormat] = useState("landscape");
-  const [store, setStore] = useState("");
+  const [store, setStore] = useState(ownStore ?? "");
   return (
     <Modal open onClose={onClose} title={files.length === 1 ? "New menu from this file" : `New menu from ${files.length} files`}>
       <form onSubmit={(e) => { e.preventDefault(); run(async () => {
@@ -219,7 +221,7 @@ function NewMenuDialog({ orgId, files, stores, onClose }: { orgId: string; files
         </Field>
         <Field label="For">
           <select value={store} onChange={(e) => setStore(e.target.value)}>
-            <option value="">Every store (franchise-wide)</option>
+            {!ownStore && <option value="">Every store (franchise-wide)</option>}
             {stores.map((s) => <option key={s.id} value={s.id}>{s.name} only</option>)}
           </select>
         </Field>

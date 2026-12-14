@@ -12,6 +12,8 @@ export interface TeamRow {
   id: string; name: string; email: string; role: "org_owner" | "location_manager";
   org_id: string; org_name: string; location_id: string | null; location_name: string | null;
   must_change_password: boolean; last_login_at: string | null;
+  /** a store manager allowed to manage the franchise's files */
+  manage_files?: boolean;
 }
 type Org = { id: string; name: string };
 type Store = { id: string; name: string; org_id: string };
@@ -61,7 +63,7 @@ export function TeamTable({ rows, me, orgs, stores, showOrg }: { rows: TeamRow[]
               </td>
               <td>{r.role === "org_owner"
                 ? <><b className="role">Owner</b> <span className="muted">· every store</span></>
-                : <><b className="role">Manager</b> <span className="muted">· {r.location_name}</span></>}</td>
+                : <><b className="role">Manager</b> <span className="muted">· {r.location_name}{r.manage_files ? " · manages files" : ""}</span></>}</td>
               {showOrg && <td>{r.org_name}</td>}
               <td><Status r={r} /></td>
               <td className="muted" suppressHydrationWarning>{r.last_login_at ? when(r.last_login_at) : "Never"}</td>
@@ -207,15 +209,23 @@ function EditLogin({ r, stores, onClose }: { r: TeamRow; stores: Store[]; onClos
   const [name, setName] = useState(r.name);
   const [access, setAccess] = useState(r.role === "org_owner" ? "owner" : r.location_id ?? "owner");
   const was = r.role === "org_owner" ? "owner" : r.location_id;
+  const [files, setFiles] = useState(!!r.manage_files);
   return (
     <Modal open onClose={onClose} title={`Edit ${who(r)}`}>
       <form onSubmit={(e) => { e.preventDefault(); run(async () => {
-        await api("PATCH", `/api/users/${r.id}`, { name, ...(access !== was ? accessBody(access) : {}) });
+        await api("PATCH", `/api/users/${r.id}`, { name, ...(access !== was ? accessBody(access) : {}), ...(access !== "owner" && files !== !!r.manage_files ? { manageFiles: files } : {}) });
       }, onClose); }}>
         <Field label="Name"><input value={name} onChange={(e) => setName(e.target.value)} autoFocus /></Field>
         <Field label="Email"><input value={r.email} disabled /></Field>
         <div className="fld-group-label">Access</div>
         <AccessPicker access={access} setAccess={setAccess} stores={stores} name={`access-${r.id}`} />
+        {access !== "owner" && (
+          <label className="radio-row">
+            <input type="checkbox" checked={files} onChange={(e) => setFiles(e.target.checked)} />
+            <span>Can manage files<small className="radio-sub">The franchise&apos;s Files page: upload, and delete any picture or video, even ones other stores show</small></span>
+            <span />
+          </label>
+        )}
         {access !== was && <p className="muted small">They'll be signed out and see their new access the next time they sign in.</p>}
         {error && <div className="err">{error}</div>}
         <div className="dialog-foot inner"><Footer busy={busy} onCancel={onClose} submit="Save" /></div>

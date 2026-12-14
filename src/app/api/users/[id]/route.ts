@@ -16,7 +16,8 @@ async function target(id: string) {
 
 /**
  * Change someone's login: { name }, their access ({ role: "org_owner" } for the whole franchise, or
- * { role: "location_manager", locationId } for one store), or { password } to give them a new temporary one.
+ * { role: "location_manager", locationId } for one store), { manageFiles } to let a store manager manage the
+ * franchise's files, or { password } to give them a new temporary one.
  */
 export const PATCH = route<Ctx>(async (req, { params }) => {
   const u = await apiUser();
@@ -28,13 +29,18 @@ export const PATCH = route<Ctx>(async (req, { params }) => {
 
   if (b.role !== undefined) {
     if (b.role === "org_owner") {
-      await q("update users set role = 'org_owner', location_id = null where id = $1", [t.id]);
+      await q("update users set role = 'org_owner', location_id = null, manage_files = false where id = $1", [t.id]);
     } else if (b.role === "location_manager") {
       const loc = await getLocationFor(u, str(b.locationId, "locationId"));
       if (loc.org_id !== t.org_id) throw new HttpError(400, "Pick a store of the same franchise.");
       await q("update users set role = 'location_manager', location_id = $2 where id = $1", [t.id, loc.id]);
     } else throw new HttpError(400, "role must be org_owner or location_manager");
     await endSessions(t.id); // they sign in again and see what they now have access to
+  }
+
+  if (b.manageFiles !== undefined) {
+    // only a store manager's: owners manage files anyway (it's reset when someone becomes an owner)
+    await q("update users set manage_files = $2 where id = $1 and role = 'location_manager'", [t.id, b.manageFiles === true]);
   }
 
   if (b.password !== undefined) {
@@ -44,7 +50,7 @@ export const PATCH = route<Ctx>(async (req, { params }) => {
     await endSessions(t.id);
   }
   if (t.org_id) {
-    const what = [b.name !== undefined && "name", b.role !== undefined && "access", b.password !== undefined && "password"].filter(Boolean).join(" and ");
+    const what = [b.name !== undefined && "name", (b.role !== undefined || b.manageFiles !== undefined) && "access", b.password !== undefined && "password"].filter(Boolean).join(" and ");
     const after = await q1<{ location_id: string | null }>("select location_id from users where id = $1", [t.id]);
     await logActivity(u, { orgId: t.org_id, locationId: after?.location_id ?? t.location_id, action: b.password !== undefined && b.role === undefined && b.name === undefined ? "team.password" : "team.edit",
       targetId: t.id, targetName: t.email,

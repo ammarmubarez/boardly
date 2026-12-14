@@ -19,7 +19,12 @@ export interface User {
   avatar_color: string;
   /** display settings: accent colour, density, page width, text size */
   appearance: Appearance;
+  /** a store manager allowed to manage the whole franchise's files (Team → Edit → Can manage files) */
+  manage_files?: boolean;
 }
+
+/** Who looks after a franchise's files (its Files tab, deleting any of them): Boardly's team, owners, and store managers given it. */
+export const managesFiles = (u: Pick<User, "role" | "manage_files">) => u.role !== "location_manager" || !!u.manage_files;
 
 export type Theme = "system" | "light" | "dark";
 export const THEMES: Theme[] = ["system", "light", "dark"];
@@ -63,7 +68,7 @@ export async function getUser(): Promise<User | null> {
   const token = (await cookies()).get(COOKIE)?.value;
   if (!token) return null;
   const u = await q1<User>(
-    `select u.id, u.email, u.name, u.role, u.org_id, u.location_id, u.must_change_password, u.theme, u.avatar_color, u.appearance
+    `select u.id, u.email, u.name, u.role, u.org_id, u.location_id, u.must_change_password, u.theme, u.avatar_color, u.appearance, u.manage_files
        from sessions s join users u on u.id = s.user_id
       where s.token_hash = $1 and s.expires_at > now()`,
     [sha256(token)],

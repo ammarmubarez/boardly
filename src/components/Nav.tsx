@@ -13,6 +13,7 @@ const icons = {
   chart: <path d="M4 20V10M10 20V4M16 20v-7M22 20H2" />,
   tv: <path d="M3 5h18v12H3zM8 21h8M12 17v4" />,
   history: <path d="M3 12a9 9 0 1 0 2.6-6.4L3 8M3 3v5h5M12 7v5l3 2" />,
+  file: <path d="M4 5h16v14H4zM4 15l4.5-4.5 4 4L15 12l5 5M15.5 9h.01" />,
 };
 
 export interface NavItem {

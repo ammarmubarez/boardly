@@ -1,4 +1,4 @@
-import { requireUser } from "@/lib/auth";
+import { managesFiles, requireUser } from "@/lib/auth";
 import { AccountMenu } from "@/components/AccountMenu";
 import { Avatar } from "@/components/Avatar";
 import { Nav, type NavItem } from "@/components/Nav";
@@ -12,6 +12,8 @@ export default async function AdminLayout({ children }: { children: React.ReactN
   const items: NavItem[] = [{ href: "/admin", label: "Home", icon: "home" }];
   // AI keys live with the franchise (its AI assistant tab) and each store (its AI tab), not in the sidebar
   if (u.role === "location_manager") items.push({ href: `/admin/locations/${u.location_id}`, label: "My store", icon: "store" });
+  // a store manager the owners let manage files: the franchise's Files page (owners reach it from their franchise's tabs)
+  if (u.role === "location_manager" && managesFiles(u)) items.push({ href: `/admin/orgs/${u.org_id}/files`, label: "Files", icon: "file" });
   else if (u.role === "org_owner") items.push({ href: `/admin/orgs/${u.org_id}`, label: "My franchise", icon: "franchise", also: ["/admin/locations"] });
   else items.push({ href: "/admin/locations", label: "Stores", icon: "store", also: ["/admin/orgs"] });
   if (u.role !== "location_manager") items.push({ href: "/admin/team", label: "Team", icon: "team" });

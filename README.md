@@ -433,7 +433,10 @@ the end), *Download* or *Delete*. Deleting takes the file off every menu that sh
 file goes), so no TV is left with a blank space (`src/lib/files.ts`, `DELETE /api/assets/{id}`). Owners and
 Boardly's team delete any file. A store manager deletes the files uploaded for their own store, from the bin on each
 file in the editor's Uploads panel, unless another store's or a franchise-wide menu shows it. A file uploaded from a
-store's own menu, or by its manager, is that store's (`assets.location_id`).
+store's own menu, or by its manager, is that store's (`assets.location_id`). An owner can let a store manager manage
+files (Team → *Edit name and access* → *Can manage files*, `users.manage_files`): they then get a *Files* item in the
+sidebar with this page (without the franchise's other tabs; new menus and *Add to a menu…* are for their store only),
+and delete any of the franchise's files, as an owner does (`managesFiles()` in `src/lib/auth.ts`).
 
 **Storage (home page, Boardly's team).** How full the database is (`pg_database_size`, against the plan's 500 MB;
 `DB_LIMIT_MB` or `BOARDLY_DB_LIMIT_MB` changes it), what fills it (pictures and videos, TV screenshots, history, the rest), and each

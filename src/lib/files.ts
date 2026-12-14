@@ -1,7 +1,7 @@
 import { DB_LIMIT_MB, q, q1 } from "./db";
 import { deleteAsset } from "./storage";
 import { logActivity } from "./activity";
-import { HttpError, type User } from "./auth";
+import { HttpError, managesFiles, type User } from "./auth";
 import { withoutFile, type Design } from "./design";
 
 /**
@@ -50,12 +50,13 @@ export async function listFiles(orgId: string): Promise<FileRow[]> {
 
 /**
  * Who may delete a file: Boardly's team and the franchise's owners any of its files; a store manager the files
- * uploaded for their own store (a franchise-wide file stays the owners').
+ * uploaded for their own store (a franchise-wide file stays the owners'), or any of them once the owners let them
+ * manage files (Team → Edit → Can manage files).
  */
 export function canDeleteFile(u: User, a: { org_id: string; location_id: string | null }) {
   if (u.role === "platform_admin") return true;
   if (a.org_id !== u.org_id) return false;
-  return u.role === "org_owner" || (!!a.location_id && a.location_id === u.location_id);
+  return managesFiles(u) || (!!a.location_id && a.location_id === u.location_id);
 }
 
 /**
@@ -68,7 +69,7 @@ export async function deleteFile(u: User, id: string) {
   if (!a || (u.role !== "platform_admin" && a.org_id !== u.org_id)) throw new HttpError(404, "Not found");
   if (!canDeleteFile(u, a)) throw new HttpError(403, "Only the franchise's owners can delete files uploaded for the whole franchise");
   const menus = (await menusOf([a.org_id])).filter((m) => mentions(m.d, id));
-  if (u.role === "location_manager" && menus.some((m) => m.location_id !== u.location_id)) {
+  if (!managesFiles(u) && menus.some((m) => m.location_id !== u.location_id)) {
     throw new HttpError(403, "This file is also on menus outside your store, so only the franchise's owners can delete it");
   }
   const versions: Record<string, number> = {};

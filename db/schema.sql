@@ -81,6 +81,8 @@ alter table users add column if not exists theme text not null default 'system';
 -- display settings from Profile & settings: {accent, density, width, text}
 alter table users add column if not exists appearance jsonb not null default '{}'::jsonb;
 alter table users add column if not exists avatar_color text not null default '';
+-- a store manager the owners let manage the franchise's files (its Files tab; upload and delete any of them)
+alter table users add column if not exists manage_files boolean not null default false;
 
 create table if not exists sessions (
   token_hash  text primary key,

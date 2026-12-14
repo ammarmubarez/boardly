@@ -12,7 +12,7 @@ export default async function TeamPage() {
   const admin = u.role === "platform_admin";
   const rows = await q<TeamRow>(
     `select u.id, u.name, u.email, u.avatar_color, u.role, u.org_id, o.name as org_name, u.location_id, l.name as location_name,
-            u.must_change_password, u.last_login_at
+            u.must_change_password, u.last_login_at, u.manage_files
        from users u
        join organizations o on o.id = u.org_id
        left join locations l on l.id = u.location_id
