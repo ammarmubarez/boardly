@@ -9,6 +9,7 @@ import { appHeader, followMove, ls, native } from "./native";
 import { TvStage } from "./TvStage";
 import { failReason, note, reloadBecause, sendDiag, watchPage } from "./diag";
 import { Home } from "./Home";
+import { probeVideos } from "./probe";
 
 const TOKEN_KEY = "boardly.token";
 /** a device token made on this TV, waiting for someone to connect it from the dashboard */
@@ -191,6 +192,8 @@ export default function Player() {
     }
     registerOffline();
     watchPage();
+    // once per player version: which ways of playing a video show a picture on this TV (its diagnostic log)
+    probeVideos(() => cached.current?.design ?? null);
     poll();
     const t = setInterval(poll, POLL_MS);
     return () => clearInterval(t);

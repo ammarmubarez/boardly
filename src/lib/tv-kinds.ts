@@ -31,6 +31,7 @@ export const KINDS: Record<string, KindInfo> = {
   video_playing: { label: "Video playing", tone: "ok" },
   video_error: { label: "A video won't play", tone: "bad" },
   video_no_picture: { label: "A video shows no picture", tone: "bad" },
+  video_probe: { label: "Video check", tone: "info" },
   // the server
   offline: { label: "No check-ins", tone: "bad" },
   alert: { label: "Offline alert sent", tone: "info" },

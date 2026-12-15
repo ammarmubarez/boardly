@@ -42,6 +42,8 @@ self.addEventListener("fetch", (e) => {
     if (url.origin === self.location.origin && url.pathname.startsWith("/player")) e.respondWith(page(req));
     return;
   }
+  // "?direct=1": straight from Boardly, as if this helper weren't here (the TV's video check compares the two)
+  if (url.searchParams.has("direct")) return;
   if (isFile(url)) e.respondWith(file(req, url));
   // everything else (the TV's check-ins) goes to the network as usual; the page handles being offline
 });
