@@ -393,10 +393,70 @@ function Video({ el }: { el: VideoEl }) {
     };
     if (v.readyState >= 1) seek(); else v.addEventListener("loadedmetadata", seek, { once: true });
     return () => v.removeEventListener("loadedmetadata", seek);
-  }, [clock, el.once, start, end, speed]);
+  }, [clock, el.once, start, end, speed, el.assetId]); // (a scene: the same player, a new file)
   // "once": the video plays to its end (or its trimmed end) and holds that frame until the slide changes
-  return <video ref={ref} src={assetUrl(el.assetId)} poster={el.poster ? assetUrl(el.poster) : undefined}
+  return <video ref={ref} data-asset={el.assetId} src={assetUrl(el.assetId)} poster={el.poster ? assetUrl(el.poster) : undefined}
     autoPlay={!preparing} muted loop={looping && !trimmed} playsInline preload="auto" style={videoStyle(el, shown || !!el.poster)} />;
+}
+
+/** Seconds the last picture of a scene takes to fade into the next scene (0: a straight cut). */
+export const SceneFade = createContext(0);
+
+/**
+ * The menu's one video player (Slideshow.tsx): every scene plays in this same <video>, one after another, like the
+ * scenes of a film, so a TV only ever decodes one video for them. At a change of scene the last picture is kept on a
+ * canvas over the player until the next scene has its first picture (no blank between scenes), then fades away.
+ */
+function SceneVideo({ el }: { el: VideoEl }) {
+  const [cur, setCur] = useState(el);
+  const box = useRef<HTMLDivElement>(null);
+  const still = useRef<HTMLCanvasElement>(null);
+  const stillStyle = useRef<CSSProperties>({});
+  const fade = useContext(SceneFade);
+  const [frozen, setFrozen] = useState<"" | "on" | "fading">("");
+  // a new scene: keep the picture on screen, then hand the player the new file (before the screen is drawn)
+  useIsoLayoutEffect(() => {
+    if (el === cur) return;
+    if (el.assetId !== cur.assetId) {
+      const v = box.current?.querySelector("video"), c = still.current;
+      let kept = false;
+      if (v && c && v.readyState >= 2 && v.videoWidth) {
+        try {
+          const k = Math.min(1, 1280 / v.videoWidth);
+          c.width = Math.round(v.videoWidth * k); c.height = Math.round(v.videoHeight * k);
+          c.getContext("2d")?.drawImage(v, 0, 0, c.width, c.height);
+          stillStyle.current = videoStyle(cur);
+          kept = true;
+        } catch { /* no picture to keep: the slide's background shows for a moment */ }
+      }
+      setFrozen(kept ? "on" : "");
+    }
+    setCur(el);
+  }, [el]); // eslint-disable-line react-hooks/exhaustive-deps
+  // the new scene has its first picture (or 8 s went by): the kept picture fades away
+  useEffect(() => {
+    if (frozen !== "on") return;
+    const v = box.current?.querySelector("video");
+    const go = () => setFrozen("fading");
+    if (v && v.dataset.asset === cur.assetId && v.readyState >= 2) { go(); return; }
+    const t = setTimeout(go, 8000);
+    v?.addEventListener("loadeddata", go);
+    v?.addEventListener("error", go);
+    return () => { clearTimeout(t); v?.removeEventListener("loadeddata", go); v?.removeEventListener("error", go); };
+  }, [frozen, cur.assetId]);
+  useEffect(() => {
+    if (frozen !== "fading") return;
+    const t = setTimeout(() => { setFrozen(""); const c = still.current; if (c) { c.width = 0; c.height = 0; } }, fade * 1000 + 150);
+    return () => clearTimeout(t);
+  }, [frozen, fade]);
+  return (
+    <div ref={box} style={{ position: "relative", width: "100%", height: "100%" }}>
+      <Video el={cur} />
+      <canvas ref={still} aria-hidden style={{ ...stillStyle.current, position: "absolute", inset: 0, pointerEvents: "none",
+        opacity: frozen === "on" ? 1 : 0, visibility: frozen ? "visible" : "hidden",
+        transition: frozen === "fading" && fade > 0 ? `opacity ${fade}s ease` : "none" }} />
+    </div>
+  );
 }
 
 /** A still of a video (the editor's slides and thumbnails): its cover picture, else the frame it starts on. */
@@ -472,7 +532,7 @@ const canZoom = () => (zoomOk ??= typeof CSS !== "undefined" && CSS.supports("zo
  * puts its selection handles there). `hideId` skips one element's content (the editor draws an editable copy instead).
  */
 export function SlideView({
-  slide, scale, playVideo = true, children, style, hideId, crisp = false, effects = false, canvas, part,
+  slide, scale, playVideo = true, children, style, hideId, crisp = false, effects = false, canvas, part, scene = false,
 }: {
   slide: Slide; scale: number; playVideo?: boolean; children?: React.ReactNode; style?: CSSProperties; hideId?: string;
   /** The menu's canvas (canvasOf); 1920 × 1080 when left out. */
@@ -486,6 +546,8 @@ export function SlideView({
   crisp?: boolean;
   /** Draw the slide's moving backdrop (off for thumbnails: browsers allow only a few WebGL canvases per page). */
   effects?: boolean;
+  /** The menu's video player for its scenes (Slideshow.tsx): its one video keeps playing, from file to file. */
+  scene?: boolean;
 }) {
   const fit: CSSProperties = crisp && canZoom() ? { zoom: scale } : { transform: `scale(${scale})`, transformOrigin: "0 0" };
   const W = canvas?.w ?? CANVAS_W, H = canvas?.h ?? CANVAS_H;
@@ -501,7 +563,7 @@ export function SlideView({
         {effects && slide.effect && slide.effect.type !== "sparkles" && <Seasonal effect={slide.effect} />}
         {slide.elements.map((el) => (
           <div key={el.id} style={{ position: "absolute", left: el.x, top: el.y, width: el.w, height: el.h }}>
-            {el.id !== hideId && !(covered.has(el.id)) && <ElementContent el={el} playVideo={playVideo} />}
+            {el.id !== hideId && !(covered.has(el.id)) && (scene && el.type === "video" ? <SceneVideo el={el} /> : <ElementContent el={el} playVideo={playVideo} />)}
           </div>
         ))}
         {children}

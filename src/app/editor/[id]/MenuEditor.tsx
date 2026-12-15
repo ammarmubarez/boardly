@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { fitDesign } from "@/lib/fit";
-import { fillsCanvas, withoutFile, FORMATS, TRANSITIONS, DEFAULT_TRANSITION, type TransitionStyle, mediaSlide, canvasOf, formatKey, type Canvas, DEFAULT_SHINE, EFFECTS, EFFECT_NAMES, type EffectType, shineTiming, FONTS, blankSlide, tableHeight, uid, type Design, type El, type HtmlEl, type ImageEl, type MenuEl, type Slide, type TableEl, type TextEl, type VideoEl, videoPlan } from "@/lib/design";
+import { dropCoveredVideos, fillsCanvas, sceneIndex, withoutFile, FORMATS, TRANSITIONS, DEFAULT_TRANSITION, type TransitionStyle, mediaSlide, canvasOf, formatKey, type Canvas, DEFAULT_SHINE, EFFECTS, EFFECT_NAMES, type EffectType, shineTiming, FONTS, blankSlide, tableHeight, uid, type Design, type El, type HtmlEl, type ImageEl, type MenuEl, type Slide, type TableEl, type TextEl, type VideoEl, videoPlan } from "@/lib/design";
 import { SlideView, assetUrl } from "@/components/SlideView";
 import { MediaThumb } from "@/components/MediaThumb";
 import { MAX_UPLOAD, MEDIA_ACCEPT, MEDIA_NAMES, cantPlay, mediaKind, videoInfo, uploadFile } from "@/lib/media";
@@ -110,7 +110,8 @@ function Looks({ slide, onPick, cv }: { slide: Slide; onPick: (l: Look) => void;
 }
 
 export default function MenuEditor({ menu, scopeLabel, back, ai, aiSetup, startTab, filesHref, importStores = [] }: Props) {
-  const [design, setDesign] = useState<Design>(menu.design);
+  // videos stacked under a full-screen one (TVs can't play them all) are taken off when the menu opens
+  const [design, setDesign] = useState<Design>(() => dropCoveredVideos(menu.design));
   const designRef = useRef(design);
   /** what's saved on the server, so undoing back to it counts as no change */
   const saved = useRef({ design: menu.design, name: menu.name });
@@ -118,7 +119,7 @@ export default function MenuEditor({ menu, scopeLabel, back, ai, aiSetup, startT
   const [version, setVersion] = useState(menu.version);
   const [slideIdx, setSlideIdx] = useState(0);
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [dirty, setDirty] = useState(false);
+  const [dirty, setDirty] = useState(() => dropCoveredVideos(menu.design) !== menu.design);
   const [saving, setSaving] = useState(false);
   const [toast, setToast] = useState("");
   const [conflict, setConflict] = useState(false);
@@ -268,7 +269,8 @@ export default function MenuEditor({ menu, scopeLabel, back, ai, aiSetup, startT
   const save = useCallback(async () => {
     if (saving) return;
     setSaving(true);
-    const sent = { design: designRef.current, name };
+    const sent = { design: dropCoveredVideos(designRef.current), name };
+    if (sent.design !== designRef.current) { designRef.current = sent.design; setDesign(sent.design); }
     try {
       const res = await fetch(`/api/menus/${menu.id}`, {
         method: "PUT", headers: { "content-type": "application/json" },
@@ -333,10 +335,11 @@ export default function MenuEditor({ menu, scopeLabel, back, ai, aiSetup, startT
    */
   const slideIsFull = () => (designRef.current.slides[slideIdx]?.elements ?? []).some((e) => fillsCanvas(e, cv.w, cv.h));
   function newMediaSlide(id: string, video: { seconds: number } | null, full = false) {
-    const at = designRef.current.slides.length;
-    change((d) => ({ slides: [...d.slides, mediaSlide(id, video, cv)] }));
+    // right after the slide you're on: the next scene
+    const at = Math.min(slideIdx + 1, designRef.current.slides.length);
+    change((d) => ({ slides: [...d.slides.slice(0, at), mediaSlide(id, video, cv), ...d.slides.slice(at)] }));
     setSlideIdx(at); setSelectedId(null);
-    flash(full ? `Added as slide ${at + 1}: this slide already has a full-screen video or picture` : `Added as slide ${at + 1}`);
+    flash(full ? `Added as the next scene (slide ${at + 1}): this slide already has a full-screen video` : `Added as slide ${at + 1}`);
   }
 
   /** From the Uploads library: onto this slide, or as a new full-screen slide of its own. */
@@ -736,7 +739,7 @@ export default function MenuEditor({ menu, scopeLabel, back, ai, aiSetup, startT
       <div className="slides">
         {design.slides.map((s, i) => (
           <button key={s.id} className={`thumb ${i === slideIdx ? "sel" : ""}`} onClick={() => { setSlideIdx(i); setSelectedId(null); }} aria-label={`Slide ${i + 1}`}>
-            <span className="n">{i + 1} · {s.duration}s</span>
+            <span className="n">{i + 1} · {s.duration}s{sceneIndex(s, cv.w, cv.h) >= 0 ? " · scene" : ""}</span>
             <SlideView slide={s} scale={Math.min(150 / cv.w, 84 / cv.h)} playVideo={false} canvas={cv} />
           </button>
         ))}

@@ -363,7 +363,7 @@ export function fillsCanvas(el: El, W: number, H: number) {
 /**
  * The videos on a slide that something solid covers completely (a full-screen picture or video above them). They
  * can't be seen, and a TV decodes only two or three videos at once: stacked full-screen videos left TVs showing
- * nothing but the slide's background. TVs skip these.
+ * nothing but the slide's background. TVs skip these, and saving a menu drops them (dropCoveredVideos).
  */
 export function coveredVideos(slide: Slide, W: number, H: number): Set<string> {
   const out = new Set<string>();
@@ -374,6 +374,32 @@ export function coveredVideos(slide: Slide, W: number, H: number): Set<string> {
     if (fillsCanvas(el, W, H)) covered = true;
   }
   return out;
+}
+
+/**
+ * Where a slide's scene is: the index of the video that fills the screen with only text, prices and smaller things on
+ * top of it (the top-most full-screen element is that video), else -1. A menu's scenes all play, one after another,
+ * in the TV's one video player, like the scenes of a film (Slideshow.tsx), so a TV only ever decodes one of them.
+ */
+export function sceneIndex(slide: Slide, W: number, H: number): number {
+  for (let i = slide.elements.length - 1; i >= 0; i--) {
+    const el = slide.elements[i];
+    if (fillsCanvas(el, W, H)) return el.type === "video" ? i : -1;
+  }
+  return -1;
+}
+
+/** The menu without videos hidden under a full-screen picture or video (stacked by mistake); the same design when there are none. */
+export function dropCoveredVideos(d: Design): Design {
+  const c = canvasOf(d);
+  let changed = false;
+  const slides = d.slides.map((s) => {
+    const hidden = coveredVideos(s, c.w, c.h);
+    if (!hidden.size) return s;
+    changed = true;
+    return { ...s, elements: s.elements.filter((e) => !hidden.has(e.id)) };
+  });
+  return changed ? { ...d, slides } : d;
 }
 
 /**

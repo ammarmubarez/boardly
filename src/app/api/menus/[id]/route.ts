@@ -2,7 +2,7 @@ import { route, json, body, str } from "@/lib/api";
 import { logActivity, menuDeleteSnapshot } from "@/lib/activity";
 import { q } from "@/lib/db";
 import { apiUser, getMenuFor, HttpError } from "@/lib/auth";
-import { validateDesign } from "@/lib/design";
+import { dropCoveredVideos, validateDesign } from "@/lib/design";
 
 type Ctx = { params: Promise<{ id: string }> };
 
@@ -21,8 +21,10 @@ export const PUT = route<Ctx>(async (req, { params }) => {
   const b = await body(req);
   if (b.version !== m.version) throw new HttpError(409, "This menu was changed by someone else. Reload to see the latest.");
   const name = "name" in b ? str(b.name, "name") : m.name;
-  const design = "design" in b ? b.design : m.design;
-  if (!validateDesign(design)) throw new HttpError(400, "Invalid design");
+  const raw = "design" in b ? b.design : m.design;
+  if (!validateDesign(raw)) throw new HttpError(400, "Invalid design");
+  // videos stacked under a full-screen one can't be seen, and TVs can't decode them all at once
+  const design = dropCoveredVideos(raw);
   const updated = (
     await q<any>(
       "update menus set name=$2, design=$3, version=version+1, updated_at=now() where id=$1 returning id, name, version",

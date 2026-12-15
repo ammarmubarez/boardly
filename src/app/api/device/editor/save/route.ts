@@ -1,7 +1,7 @@
 import { route, json, body } from "@/lib/api";
 import { q, q1 } from "@/lib/db";
 import { HttpError } from "@/lib/auth";
-import { validateDesign } from "@/lib/design";
+import { dropCoveredVideos, validateDesign } from "@/lib/design";
 import { logActivity, screenSnapshot } from "@/lib/activity";
 import { editorScreen, shownMenu, tvUser } from "@/lib/tv-editor";
 
@@ -18,6 +18,7 @@ export const POST = route(async (req) => {
   const m = await shownMenu(s);
   if (!m || m.id !== b.menuId) throw new HttpError(409, "This TV is showing a different menu now. Open the Editor again.");
   if (!validateDesign(b.design)) throw new HttpError(400, "Invalid design");
+  b.design = dropCoveredVideos(b.design); // stacked videos hidden under a full-screen one
   const what = typeof b.what === "string" && b.what ? ` (${b.what.slice(0, 80)})` : "";
   const tv = tvUser(s);
 
