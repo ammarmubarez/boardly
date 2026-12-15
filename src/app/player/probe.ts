@@ -42,6 +42,58 @@ async function run(design: Design | null) {
     );
   }
   for (const w of ways) note("video_probe", `${w.name}: ${await tryWay(w)}`);
+  // the browser's own decoder, frames drawn onto a canvas (no <video>): with the TV's chip, in software, either
+  for (const hw of ["prefer-hardware", "prefer-software", "no-preference"] as const) {
+    note("video_probe", `test clip, decoded to a canvas (${hw.replace("prefer-", "")}): ${await tryDecoder(hw)}`);
+  }
+}
+
+/** Decode the test clip's first frames with WebCodecs and draw one: "12 frames in 0.4 s, picture ok", or why not. */
+async function tryDecoder(hw: HardwareAcceleration): Promise<string> {
+  if (typeof VideoDecoder === "undefined") return "this browser has no decoder to call";
+  try {
+    const mb = await import("mediabunny");
+    const input = new mb.Input({ source: new mb.UrlSource(CLIP), formats: mb.ALL_FORMATS });
+    const track = await input.getPrimaryVideoTrack();
+    const config = await track?.getDecoderConfig();
+    if (!track || !config) return "couldn't read the clip";
+    const cfg = { ...config, hardwareAcceleration: hw };
+    const support = await VideoDecoder.isConfigSupported(cfg).catch(() => null);
+    if (!support?.supported) return "not supported";
+    let frames = 0, err = "", drawn = "";
+    const canvas = document.createElement("canvas");
+    canvas.width = 32; canvas.height = 18;
+    const ctx = canvas.getContext("2d", { willReadFrequently: true });
+    const began = performance.now();
+    const dec = new VideoDecoder({
+      output: (f) => {
+        frames++;
+        if (frames === 5 && ctx) {
+          try {
+            ctx.drawImage(f, 0, 0, 32, 18);
+            const px = ctx.getImageData(0, 0, 32, 18).data;
+            let sum = 0;
+            for (let i = 0; i < px.length; i += 4) sum += px[i] + px[i + 1] + px[i + 2];
+            drawn = sum > 32 * 18 * 30 ? "picture ok" : "picture is black";
+          } catch (e) { drawn = `couldn't draw it (${(e as Error)?.message ?? e})`; }
+        }
+        f.close();
+      },
+      error: (e) => { err = e?.message || String(e); },
+    });
+    dec.configure(cfg);
+    const sink = new mb.EncodedPacketSink(track);
+    let n = 0;
+    for await (const pkt of sink.packets()) {
+      dec.decode(pkt.toEncodedVideoChunk());
+      if (++n >= 12) break;
+    }
+    await Promise.race([dec.flush(), new Promise((r) => setTimeout(r, 8000))]).catch((e) => { err ||= (e as Error)?.message ?? String(e); });
+    const secs = ((performance.now() - began) / 1000).toFixed(1);
+    try { dec.close(); } catch {}
+    if (err && !frames) return `error: ${err}`;
+    return `${frames} of ${n} frames in ${secs} s${drawn ? `, ${drawn}` : ""}${err ? ` (then: ${err})` : ""}`;
+  } catch (e) { return `stopped: ${(e as Error)?.message ?? e}`; }
 }
 
 function firstVideo(d: Design | null): string | null {
