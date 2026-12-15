@@ -119,7 +119,8 @@ export default function MenuEditor({ menu, scopeLabel, back, ai, aiSetup, startT
   const [version, setVersion] = useState(menu.version);
   const [slideIdx, setSlideIdx] = useState(0);
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [dirty, setDirty] = useState(() => dropCoveredVideos(menu.design) !== menu.design);
+  // also when it's a video menu without its one video yet (restored from History, changed on a TV): Save makes it
+  const [dirty, setDirty] = useState(() => { const d = dropCoveredVideos(menu.design); return d !== menu.design || (!!movieKey(d) && !movieOf(d)); });
   const [saving, setSaving] = useState(false);
   const [toast, setToast] = useState("");
   const [conflict, setConflict] = useState(false);
