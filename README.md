@@ -411,6 +411,18 @@ in `src/components/SlideView.tsx`: pause, drop `src`, `load()`). A video with no
 errors, is loaded again (sooner at first, then every 30 s) for as long as its slide is on, and the TV log says what it
 was doing (`video_no_picture`: ready and network state, paused or playing, seconds buffered, videos on the page).
 
+**A video menu is one video.** A menu whose slides are each a video filling one TV (two or more of them) is saved as
+one video: on *Save* the editor joins its scenes into one H.264 MP4 in the browser (`makeMovie()` in
+`src/lib/movie.ts`: each scene's trim, speed, fit and look, for exactly as long as its slide lasts, fading through
+black between scenes unless the transition is *Cut*), uploads it as *menu name – whole video.mp4* and keeps it on the
+design (`Design.movie`: the file, its length and `movieKey()`, a fingerprint of the scenes). TVs and *Preview* then
+play that one file, round and round in step with the other TVs, with the slides' text and prices drawn live on top;
+a TV keeps only that file, not the scenes' own files. The video it replaces is deleted. When the scenes change and
+the menu isn't saved from the website (the TV's editor, the assistant), or the browser can't make videos, the key no
+longer matches and TVs play the scenes one by one in one `<video>` instead (`SceneVideo` in `SlideView.tsx`), never
+more than two videos at once. Videos stacked under a full-screen one are dropped when a menu is opened or saved
+(`dropCoveredVideos()`), and a video added to a full slide becomes the next slide.
+
 **Videos start fast.** Uploaded videos are rewritten so their index (`moov`) comes first (`src/lib/faststart.ts`, in
 the browser before upload and once on the server for older files), so a TV can show a frame after the first piece
 instead of the whole file. Files are served in 4 MB pieces with a small in-memory cache (`ASSET_CACHE_MB`, default

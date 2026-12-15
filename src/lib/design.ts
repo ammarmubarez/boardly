@@ -311,7 +311,14 @@ export interface Design {
   transition?: Transition;
   /** "slow-zoom": pictures drift slowly closer while they're on (the Ken Burns effect); videos play as they are */
   motion?: "slow-zoom";
+  /**
+   * A video menu's one video: its scenes joined into one file when the menu was saved (src/lib/movie.ts). TVs play
+   * this file, start to end and round again, with the slides' text and prices on top. `key` says which scenes it was
+   * made from: once they change (and until the next save makes it again) TVs play the scenes one by one instead.
+   */
+  movie?: Movie;
 }
+export interface Movie { assetId: string; seconds: number; key: string }
 
 /** The canvas a design is drawn on, and the part of it one TV shows. */
 export function canvasOf(d?: { screen?: ScreenFormat } | null) {
@@ -389,6 +396,35 @@ export function sceneIndex(slide: Slide, W: number, H: number): number {
   return -1;
 }
 
+/**
+ * What a video menu's one video is made of: a fingerprint of its scenes (each file, its part, speed, look and how long
+ * its slide lasts), or null when the menu isn't a video menu (two or more slides, each a video filling one TV).
+ */
+export function movieKey(d: Design): string | null {
+  const c = canvasOf(d);
+  if (c.across !== 1 || d.slides.length < 2) return null;
+  const parts: unknown[] = [c.w, c.h];
+  for (let i = 0; i < d.slides.length; i++) {
+    const s = d.slides[i];
+    const at = sceneIndex(s, c.w, c.h);
+    if (at < 0) return null;
+    const v = s.elements[at] as VideoEl;
+    const t = transitionInto(d, i);
+    parts.push([v.assetId, v.start ?? 0, v.end ?? null, v.speed ?? 1, !!v.once, v.fit, v.brightness ?? 1, v.contrast ?? 1, v.saturate ?? 1,
+      s.background, s.duration, t.style === "cut" ? 0 : t.seconds]);
+  }
+  const str = JSON.stringify(parts);
+  let h = 0x811c9dc5; // FNV-1a
+  for (let i = 0; i < str.length; i++) h = Math.imul(h ^ str.charCodeAt(i), 0x01000193);
+  return `m1-${(h >>> 0).toString(36)}-${d.slides.length}`;
+}
+
+/** The menu's one video, when it's up to date with the menu's scenes (else null: TVs play the scenes one by one). */
+export function movieOf(d: Design): Movie | null {
+  const m = d.movie;
+  return m && m.key === movieKey(d) ? m : null;
+}
+
 /** The menu without videos hidden under a full-screen picture or video (stacked by mistake); the same design when there are none. */
 export function dropCoveredVideos(d: Design): Design {
   const c = canvasOf(d);
@@ -416,7 +452,9 @@ export function withoutFile(design: Design, id: string): Design {
       return elements.length === 0 && s.elements.length > 0 ? null : { ...s, elements };
     })
     .filter((s): s is Slide => s !== null);
-  return { ...design, slides: slides.length ? slides : [{ id: design.slides[0]?.id ?? "s1", duration: 12, background: design.slides[0]?.background ?? "#111111", elements: [] }] };
+  const out: Design = { ...design, slides: slides.length ? slides : [{ id: design.slides[0]?.id ?? "s1", duration: 12, background: design.slides[0]?.background ?? "#111111", elements: [] }] };
+  if (out.movie?.assetId === id) delete out.movie;
+  return out;
 }
 
 export function mediaSlide(assetId: string, video: { seconds: number } | null, c: { w: number; h: number } = { w: CANVAS_W, h: CANVAS_H }): Slide {
@@ -437,6 +475,8 @@ export function validateDesign(d: any): d is Design {
     || (d.screen.across !== undefined && !(Number.isInteger(d.screen.across) && d.screen.across >= 1 && d.screen.across <= 4)))) return false;
   if (d.transition !== undefined && !isTransition(d.transition)) return false;
   if (d.motion !== undefined && d.motion !== "slow-zoom") return false;
+  if (d.movie !== undefined && !(d.movie && typeof d.movie === "object" && typeof d.movie.assetId === "string"
+    && typeof d.movie.key === "string" && typeof d.movie.seconds === "number" && d.movie.seconds > 0)) return false;
   return d.slides.every(
     (s: any) =>
       s &&

@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
-import { canvasOf, coveredVideos, sceneIndex, transitionInto, type Design, type Slide, type VideoEl } from "@/lib/design";
+import { canvasOf, coveredVideos, movieOf, sceneIndex, transitionInto, type Design, type Slide, type VideoEl } from "@/lib/design";
 import { SceneFade, SlideClock, SlidePrepare, SlideView } from "./SlideView";
 
 export type Rotation = 0 | 90 | 270;
@@ -22,7 +22,7 @@ export function Slideshow({ design, paused = false, onIndex, clock, rotate = 0, 
 }) {
   const [index, setIndex] = useState(start);
   // when the slide on screen began, on the clock the slides keep (videos start from where the slide is)
-  const [began, setBegan] = useState(0);
+  const [began, setBegan] = useState(() => (clock ? 0 : Date.now()));
   const [view, setView] = useState({ w: 1920, h: 1080 });
   const slides = design.slides;
   const canvas = canvasOf(design);
@@ -82,7 +82,9 @@ export function Slideshow({ design, paused = false, onIndex, clock, rotate = 0, 
   } else if (slide && pair.cur && pair.cur.slide !== slide) setPair({ cur: { key, slide }, out: pair.out, hold: pair.hold }); // same slide, edited
   const incoming = useRef<HTMLDivElement>(null);
   const player = useRef<HTMLDivElement>(null);
-  const curScene = pair.cur ? split(pair.cur.slide, canvas).scene : null;
+  // A video menu saved as one video: TVs play that one file under the slides (their text and prices on top)
+  const movie = useMemo(() => movieOf(design), [design]);
+  const curScene = pair.cur && !movie ? split(pair.cur.slide, canvas).scene : null;
   useEffect(() => {
     if (!pair.hold) return;
     const els = [incoming.current, player.current].filter((e): e is HTMLDivElement => !!e);
@@ -125,12 +127,18 @@ export function Slideshow({ design, paused = false, onIndex, clock, rotate = 0, 
   const preparing = budget && prep === nextKey && !!nextSlide && nextKey !== key && nextKey !== leaving?.key;
   // the same object while the slide is the same: a new one would make each video check its place again
   const slideClock = useMemo(() => (clock ? { began, now: clock } : null), [clock, began]);
+  // the one video goes round with the slides: it began when the first slide last began
+  const cycleBegan = began - slides.slice(0, at).reduce((t, s) => t + s.duration * 1000, 0);
+  const movieClock = useMemo(() => ({ began: cycleBegan, now: clock ?? Date.now }), [clock, cycleBegan]);
+  const movieSlide = useMemo<Slide | null>(() => (movie ? { id: "movie", duration: 1, background: "#000000",
+    elements: [{ id: "movie", type: "video", x: 0, y: 0, w: canvas.w, h: canvas.h, assetId: movie.assetId, fit: "contain" }] } : null),
+  [movie, canvas.w, canvas.h]);
 
   if (!slide || paused) return null;
   const drift = design.motion === "slow-zoom";
   const area = piece == null ? undefined : shown;
   // A scene's video plays in the menu's one player, under the slide; the slide's layer has only what's on top of it.
-  const leavingScene = leaving && leaving.key !== key ? split(leaving.slide, canvas).scene : null;
+  const leavingScene = leaving && leaving.key !== key && !movie ? split(leaving.slide, canvas).scene : null;
   const sceneSlide = curScene ? split(slide, canvas).player : leavingScene ? split(leaving!.slide, canvas).player : null;
   // from a slide that isn't a scene, the player comes in over it like a slide; otherwise it stays underneath
   const playerOver = !!curScene && !!leaving && leaving.key !== key && !leavingScene;
@@ -156,6 +164,13 @@ export function Slideshow({ design, paused = false, onIndex, clock, rotate = 0, 
       <div style={{ position: "absolute", left: "50%", top: "50%", width: view.w, height: view.h, display: "grid", placeItems: "center",
         transform: `translate(-50%, -50%)${rotate ? ` rotate(${rotate}deg)` : ""}` }}>
         <div className="tr-stage">
+          {movieSlide && (
+            <div key="movie" ref={player} className="tr-layer" style={{ zIndex: -1 }}>
+              <SlideClock.Provider value={movieClock}>
+                <SlideView slide={movieSlide} scale={scale} crisp canvas={canvas} part={area} />
+              </SlideClock.Provider>
+            </div>
+          )}
           {sceneSlide && (
             <div key="player" ref={player} className={`tr-layer${playerOver && !holding ? ` tr-in tr-${into.style}` : ""}`}
               style={{ "--tr": `${into.seconds}s`, zIndex: playerOver ? 1 : -1 } as CSSProperties}>

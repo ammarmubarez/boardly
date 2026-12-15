@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { fitDesign } from "@/lib/fit";
-import { dropCoveredVideos, fillsCanvas, sceneIndex, withoutFile, FORMATS, TRANSITIONS, DEFAULT_TRANSITION, type TransitionStyle, mediaSlide, canvasOf, formatKey, type Canvas, DEFAULT_SHINE, EFFECTS, EFFECT_NAMES, type EffectType, shineTiming, FONTS, blankSlide, tableHeight, uid, type Design, type El, type HtmlEl, type ImageEl, type MenuEl, type Slide, type TableEl, type TextEl, type VideoEl, videoPlan } from "@/lib/design";
+import { dropCoveredVideos, fillsCanvas, movieKey, movieOf, sceneIndex, withoutFile, FORMATS, TRANSITIONS, DEFAULT_TRANSITION, type TransitionStyle, mediaSlide, canvasOf, formatKey, type Canvas, DEFAULT_SHINE, EFFECTS, EFFECT_NAMES, type EffectType, shineTiming, FONTS, blankSlide, tableHeight, uid, type Design, type El, type HtmlEl, type ImageEl, type MenuEl, type Slide, type TableEl, type TextEl, type VideoEl, videoPlan } from "@/lib/design";
 import { SlideView, assetUrl } from "@/components/SlideView";
 import { MediaThumb } from "@/components/MediaThumb";
 import { MAX_UPLOAD, MEDIA_ACCEPT, MEDIA_NAMES, cantPlay, mediaKind, videoInfo, uploadFile } from "@/lib/media";
@@ -269,7 +269,27 @@ export default function MenuEditor({ menu, scopeLabel, back, ai, aiSetup, startT
   const save = useCallback(async () => {
     if (saving) return;
     setSaving(true);
-    const sent = { design: dropCoveredVideos(designRef.current), name };
+    let d = dropCoveredVideos(designRef.current);
+    // A video menu is saved as one video: its scenes joined into one file, which is all TVs play and download
+    // (src/lib/movie.ts). Made again only when the scenes changed.
+    const key = movieKey(d);
+    const before = saved.current.design.movie?.assetId ?? null;
+    let note = "";
+    if (key && d.movie?.key !== key) {
+      try {
+        const { makeMovie } = await import("@/lib/movie");
+        setProgress("Making the menu into one video · 0%");
+        const m = await makeMovie(d, name, (pct) => setProgress(`Making the menu into one video · ${pct}%`));
+        const a = await uploadFile(m.file, menu.orgId, (pct) => setProgress(`Saving the video · ${pct}%`), menu.locationId);
+        d = { ...d, movie: { assetId: a.id, seconds: m.seconds, key: m.key } };
+      } catch (e: any) {
+        const { movie: _gone, ...rest } = d; d = rest; // TVs play the scenes one by one until it can be made
+        note = `Saved, but the one video couldn't be made (${e?.message || "error"}). TVs play the scenes one by one meanwhile.`;
+      } finally { setProgress(""); }
+    } else if (!key && d.movie) {
+      const { movie: _gone, ...rest } = d; d = rest; // not a video menu any more
+    }
+    const sent = { design: d, name };
     if (sent.design !== designRef.current) { designRef.current = sent.design; setDesign(sent.design); }
     try {
       const res = await fetch(`/api/menus/${menu.id}`, {
@@ -280,7 +300,14 @@ export default function MenuEditor({ menu, scopeLabel, back, ai, aiSetup, startT
       if (res.status === 409) { setConflict(true); return; }
       if (!res.ok) throw new Error(data.error || "Save failed");
       saved.current = sent;
-      setVersion(data.version); setDirty(designRef.current !== sent.design); flash("Saved — screens update within a minute");
+      setVersion(data.version); setDirty(designRef.current !== sent.design);
+      flash(note || (sent.design.movie && sent.design.movie.assetId !== before ? "Saved as one video — screens update within a minute" : "Saved — screens update within a minute"));
+      // the video it replaced isn't needed any more (nor by undo: going back to it makes a new one on the next save)
+      const old = before && before !== sent.design.movie?.assetId ? before : null;
+      if (old) {
+        undo.current = undo.current.map((x) => withoutFile(x, old)); redo.current = redo.current.map((x) => withoutFile(x, old));
+        fetch(`/api/assets/${old}`, { method: "DELETE" }).then(() => setLibrary((l) => l && l.filter((x) => x.id !== old))).catch(() => {});
+      }
     } catch (e: any) { flash(e.message || "Save failed"); } finally { setSaving(false); }
   }, [saving, menu.id, version, name, flash]);
 
@@ -765,6 +792,14 @@ export default function MenuEditor({ menu, scopeLabel, back, ai, aiSetup, startT
                 ? `${cv.w} × ${cv.h}: each TV shows one part (the dashed lines). On the store page, set which part each TV shows.`
                 : cv.orientation === "portrait" ? "1080 × 1920. On the store page, set the TV as turned on its side." : "1920 × 1080, the usual TV."}</p>
             </div>
+            {movieKey(design) && (
+              <>
+                <h3>One video</h3>
+                <p className="hint">{movieOf(design)
+                  ? `TVs play this menu as one ${Math.round(movieOf(design)!.seconds)}-second video, made from its ${design.slides.length} scenes when you saved. Text and prices stay live on top.`
+                  : `When you save, the ${design.slides.length} scenes are joined into one video, and that's all TVs play.`}</p>
+              </>
+            )}
             <h3>Between slides</h3>
             <div className="two">
               <div><label>Transition</label>

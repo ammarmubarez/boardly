@@ -1,7 +1,7 @@
 "use client";
 import "./sim"; // the TV simulator, when this page runs inside it
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { Design } from "@/lib/design";
+import { canvasOf, movieOf, sceneIndex, type Design } from "@/lib/design";
 import { Slideshow, type Rotation } from "@/components/Slideshow";
 import { measure, serverNow } from "@/lib/clock";
 import { PLAYER_VERSION } from "@/lib/player-version";
@@ -57,7 +57,12 @@ function keepAssets(design: Design | null) {
   try {
     if (process.env.NODE_ENV !== "production" || !("serviceWorker" in navigator)) return;
     // pictures are kept as assetId (elements), poster (a video's cover), {{asset:ID}} (custom boards) or a full /api/assets/ID address
-    const ids = [...JSON.stringify(design ?? {}).matchAll(/(?:(?:assetId|poster)\\?":\\?"|asset:|\/api\/assets\/)([0-9a-f]{8}-[0-9a-f-]{27})/g)].map((m) => m[1]);
+    // a video menu saved as one video needs that file, not its scenes' own files (only what's drawn on top of them)
+    const kept = design && movieOf(design) ? { movie: design.movie, slides: design.slides.map((s) => {
+      const c = canvasOf(design);
+      return { elements: s.elements.slice(sceneIndex(s, c.w, c.h) + 1) };
+    }) } : design;
+    const ids = [...JSON.stringify(kept ?? {}).matchAll(/(?:(?:assetId|poster)\\?":\\?"|asset:|\/api\/assets\/)([0-9a-f]{8}-[0-9a-f-]{27})/g)].map((m) => m[1]);
     const urls = [...new Set(ids)].map((id) => `/api/assets/${id}`);
     const send = (sw: ServiceWorker | null | undefined) => sw?.postMessage({ type: "keep-assets", urls });
     navigator.serviceWorker.ready.then((r) => send(r.active)).catch(() => {});
