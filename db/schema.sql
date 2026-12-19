@@ -454,6 +454,9 @@ create table if not exists db_reads (
   day date primary key,
   bytes bigint not null default 0
 );
+-- and about how many bytes Boardly sent out each day (pages, check-ins, pictures and videos): what Render counts as
+-- outbound bandwidth, for the dashboard's usage meter
+alter table db_reads add column if not exists web_bytes bigint not null default 0;
 
 -- Hosted databases such as Supabase publish every table in the public schema through a web API for their
 -- browser roles (anon, authenticated). Boardly never uses that API: row level security with no policies shuts it,

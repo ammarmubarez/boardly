@@ -83,6 +83,23 @@ export function watchPage() {
     if (d.k !== "video_playing") seen.delete(`video_playing:${d.assetId}`);
     note(d.k, `video ${d.assetId}: ${d.m}`);
   });
+  // the TV ran out of video decoders: Android only gives them back when the app ends, so the TV app (0.9+) restarts
+  // itself, at most once in 10 minutes (the app keeps count); older apps can only wait for a restart by hand
+  let restarting = false;
+  window.addEventListener("boardly:video", (e) => {
+    const d = (e as CustomEvent<{ m: string }>).detail;
+    if (restarting || !/TooManyDecoders|too many decoders/i.test(d?.m ?? "")) return;
+    const n = native();
+    if (!n?.restartFor) return;
+    restarting = true;
+    const why = "the TV ran out of video decoders";
+    reloadBecause(`Boardly restarted the app: ${why}`);
+    setTimeout(() => {
+      let ok = false;
+      try { ok = n.restartFor!(why); } catch {}
+      if (!ok) { ls.del(RELOAD_REASON_KEY); note("app_restart_skipped", `${why}, but the app already restarted itself in the last 10 minutes`); }
+    }, 1500);
+  });
   document.addEventListener("visibilitychange", () => note(document.hidden ? "page_hidden" : "page_visible",
     document.hidden ? "the menu page went to the background (another app, Home, or standby)" : ""));
 }

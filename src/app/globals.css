@@ -1746,3 +1746,28 @@ span.imp-col { display: inline-block; }
   .editor .rail button { width: auto; flex: 1; padding: 6px 0 4px; }
   .editor .drawer { order: 3; flex: none; height: 72vh; border-right: 0; }
 }
+
+/* Usage: Render data out, Supabase data out and database space against the plans (home page) */
+.usage-banner { display: flex; gap: 12px; align-items: flex-start; background: var(--warn-bg); color: var(--warn); border-radius: var(--radius); padding: 12px 16px; margin: 0 0 18px; font-size: 14px; }
+.usage-banner.over { background: var(--bad-bg); color: var(--bad); }
+.usage-banner svg { flex: none; margin-top: 1px; }
+.usage-banner b { font-weight: 650; }
+.usage-banner ul { margin: 4px 0 6px; padding: 0; list-style: none; }
+.usage-banner li { margin: 2px 0; }
+.usage-banner li b { font-weight: 600; }
+.usage-banner a { color: inherit; font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
+.usage { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 14px; margin-bottom: 10px; }
+.usage-row { border: 1px solid var(--line); border-radius: var(--radius); padding: 14px 16px; display: grid; gap: 8px; }
+.usage-top { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+.usage-label { font-weight: 600; font-size: 14px; }
+.usage-num { font-size: 13px; font-variant-numeric: tabular-nums; }
+.usage-num b { font-size: 16px; font-weight: 650; }
+.usage-bar { position: relative; height: 8px; border-radius: 999px; background: var(--soft-2); }
+.usage-bar i { display: block; height: 100%; border-radius: 999px; background: var(--accent); }
+.usage-row.warn .usage-bar i { background: #d18b00; }
+.usage-row.over .usage-bar i { background: var(--bad); }
+.usage-tick { position: absolute; top: -3px; bottom: -3px; width: 2px; margin-left: -1px; background: var(--surface, #fff); box-shadow: 0 0 0 1px var(--line); border-radius: 1px; }
+.usage-foot { display: grid; gap: 2px; font-size: 12px; }
+.usage-state { font-weight: 600; font-variant-numeric: tabular-nums; }
+.usage-state.warn { color: var(--warn); }
+.usage-state.over { color: var(--bad); }

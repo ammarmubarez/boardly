@@ -12,6 +12,8 @@ import { OfflineBanner } from "@/components/OfflineBanner";
 import { listTvs } from "@/lib/tvs";
 import { storageReport, type StorageReport } from "@/lib/files";
 import { fileSize } from "@/lib/media";
+import { usage } from "@/lib/usage";
+import { UsageBanner, UsageSection } from "@/components/Usage";
 
 export default async function Overview() {
   const u = await requireUser();
@@ -42,6 +44,8 @@ export default async function Overview() {
     : [];
 
   const storage = admin ? await storageReport() : null;
+  // what running Boardly uses against the hosting plans: only the Boardly team sees it
+  const meters = admin ? await usage() : null;
   const greeting = new Date().getHours() < 12 ? "Good morning" : new Date().getHours() < 18 ? "Good afternoon" : "Good evening";
 
   return (
@@ -52,6 +56,7 @@ export default async function Overview() {
 
       <LiveRefresh every={20} />
       <OfflineBanner scope={admin ? {} : { orgId: u.org_id! }} />
+      {meters && <UsageBanner meters={meters} />}
       <Tiles>
         {admin && <Tile label="Franchises" value={orgs.length} />}
         <Tile label="Stores" value={locations.length} />
@@ -88,6 +93,7 @@ export default async function Overview() {
         </Section>
       )}
 
+      {meters && <UsageSection meters={meters} />}
       {storage && <Storage r={storage} />}
     </>
   );

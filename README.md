@@ -267,8 +267,13 @@ within 30 seconds): app 0.7 copies its window (Android `PixelCopy`, at most 960 
 it to `/api/device/snapshot`; a browser or an older app posts which slide of which menu it shows, and the dashboard
 draws that slide from the menu (with the store's prices). Only the latest one is kept per screen (`screen_snapshots`).
 A playing video can come out black in the picture. *Restart the TV* (`restartId`, asked within the last 2 minutes)
-makes app 0.7 throw away its WebView and start the page afresh, without leaving the app; a browser or an older app
-reloads the page. Each request is answered once (`boardly.restartRequest` / `boardly.snapshotRequest`).
+makes app 0.9 end its whole process and open again (`Restarter.kt`: a small screen in its own process, `:restart`,
+opens the player once the old process is gone), which gives back everything Android lent the app, video decoders
+included; the TV shows a moment of black, not Android's home screen. Apps 0.7 and 0.8 only throw away their WebView,
+which can leave decoders held; a browser reloads the page. Each request is answered once (`boardly.restartRequest` /
+`boardly.snapshotRequest`). **The TV restarts itself** (app 0.9) when a video fails with *kTooManyDecoders*
+(`src/app/player/diag.ts` → `BoardlyNative.restartFor()`), at most once in 10 minutes, which the app keeps count of;
+the TV log shows *App restarting* and the page's start says why, or *Didn't restart again*.
 
 **Offline alerts during opening hours.** Each store has opening hours (store page → *Opening hours*; 7 AM – 9 PM
 every day until someone sets them; a closing time before the opening time runs past midnight, the same time for both is
@@ -422,6 +427,12 @@ the menu isn't saved from the website (the TV's editor, the assistant), or the b
 longer matches and TVs play the scenes one by one in one `<video>` instead (`SceneVideo` in `SlideView.tsx`), never
 more than two videos at once. Videos stacked under a full-screen one are dropped when a menu is opened or saved
 (`dropCoveredVideos()`), and a video added to a full slide becomes the next slide.
+
+**In sync or out of sync.** A one-TV menu's panel has *TVs showing this menu*: **In sync** (the default) plays every TV
+showing it at the same moment of the menu; **Out of sync** (`Design.playback = "staggered"`) spreads the TVs of one store
+showing it evenly through the menu, so at any moment each shows a different item (two TVs: half a round apart). The
+check-in (`/api/device/config`) works out each TV's `offset`: its place among the store's TVs on that menu (by name),
+times the round's length over their number; the player moves its clock by that much.
 
 **Videos start fast.** Uploaded videos are rewritten so their index (`moov`) comes first (`src/lib/faststart.ts`, in
 the browser before upload and once on the server for older files), so a TV can show a frame after the first piece
@@ -732,7 +743,7 @@ on each franchise's **History** tab and on each store's **History** tab; filter 
   versions in use, and the **platform**: database size against its limit, uploads, the running version.
 - **AI prices** (dollars per million tokens) are typed in on the page (`ai_prices` table), since providers change them;
   each store pays its provider with its own key, so these are estimates.
-- The database limit defaults to Supabase's free 500 MB; set `DB_LIMIT_MB` (e.g. 8192 on Pro) on Render to change it. **Data out** on the Analytics page (Platform) counts what Boardly reads from the database each day (table `db_reads`) against Supabase's free 5 GB a month, with a forecast for the month; set `DB_EGRESS_LIMIT_GB` (250 on Pro) after upgrading. Each TV checks in every 30 s and reads the full menu only when it changed. A point-of-sale sync reads only what changed since the last one (designs are kept in memory by menu version, and the account row is read without its catalog).
+- The database limit defaults to Supabase's free 500 MB; set `DB_LIMIT_MB` (e.g. 8192 on Pro) on Render to change it. **Data out** on the Analytics page (Platform) counts what Boardly reads from the database each day (table `db_reads`) against Supabase's free 5 GB a month, with a forecast for the month; set `DB_EGRESS_LIMIT_GB` (250 on Pro) after upgrading. **Usage** on the home page (platform admin) shows three meters for the month: *Render data out* (what the server sends: every response's body as it leaves, plus about 300 bytes of headers, counted per day in `db_reads.web_bytes` by `countSent()` in `src/lib/db.ts`, started in `src/instrumentation.ts`), *Supabase data out* and *Database space*, each with where the month ends at the last week's pace. From 80% a yellow banner shows at the top of the home page, red once one is used up; no email is sent. Render's Hobby workspace includes 5 GB sent a month and Pro 25 GB; set `RENDER_DATA_OUT_GB` to the workspace's allowance. Each TV checks in every 30 s and reads the full menu only when it changed. A point-of-sale sync reads only what changed since the last one (designs are kept in memory by menu version, and the account row is read without its catalog).
 - Code: `src/lib/analytics.ts`, `src/app/admin/analytics/page.tsx`.
 
 ## AI assistant

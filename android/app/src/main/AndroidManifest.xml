@@ -46,6 +46,15 @@
             </intent-filter>
         </activity>
 
+        <!-- 0.9: "Restart the TV" restarts the whole app: this opens it again from its own small process -->
+        <activity
+            android:name=".Restarter"
+            android:exported="false"
+            android:process=":restart"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+
         <receiver android:name=".BootReceiver" android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED" />

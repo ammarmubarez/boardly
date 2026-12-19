@@ -19,6 +19,7 @@ export const KINDS: Record<string, KindInfo> = {
   page_error: { label: "Couldn't load the menu page", tone: "bad" },
   low_memory: { label: "Low memory", tone: "warn" },
   updated: { label: "App updated", tone: "info" },
+  app_restart: { label: "App restarting", tone: "warn" },
   // the player page
   page_start: { label: "Menu page started", tone: "info" },
   checkin_failed: { label: "Can't reach Boardly", tone: "bad" },
@@ -32,6 +33,7 @@ export const KINDS: Record<string, KindInfo> = {
   video_error: { label: "A video won't play", tone: "bad" },
   video_no_picture: { label: "A video shows no picture", tone: "bad" },
   video_probe: { label: "Video check", tone: "info" },
+  app_restart_skipped: { label: "Didn't restart again", tone: "warn" },
   // the server
   offline: { label: "No check-ins", tone: "bad" },
   alert: { label: "Offline alert sent", tone: "info" },

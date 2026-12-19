@@ -150,6 +150,49 @@ export async function flushReads() {
   } catch (e) { r.bytes += n; throw e; }
 }
 
+/**
+ * Data sent out: about how many bytes Boardly's web server sends (pages, check-ins, pictures and videos), counted per
+ * day in db_reads.web_bytes. Render bills a workspace for outbound bandwidth (Hobby includes 5 GB a month, Pro 25 GB)
+ * and suspends a free service that goes over. Counted by every response's body as it leaves (after compression),
+ * plus about 300 bytes of headers each; TLS adds a little more that only Render sees.
+ */
+const sent = globalThis as unknown as { __boardlySent?: { bytes: number; timer?: ReturnType<typeof setInterval> } };
+export async function countSent() {
+  if (sent.__boardlySent) return;
+  const c: { bytes: number; timer?: ReturnType<typeof setInterval> } = (sent.__boardlySent = { bytes: 0 });
+  const { ServerResponse } = await import("node:http");
+  const P = ServerResponse.prototype as any;
+  const size = (chunk: unknown, enc: unknown) => chunk == null || typeof chunk === "function" ? 0
+    : typeof chunk === "string" ? Buffer.byteLength(chunk, typeof enc === "string" ? (enc as BufferEncoding) : "utf8")
+    : (chunk as Uint8Array).byteLength ?? 0;
+  const write = P.write, end = P.end;
+  P.write = function (this: any, chunk: unknown, enc: unknown, cb: unknown) {
+    if (!this.__boardlyHead) { this.__boardlyHead = true; c.bytes += 300; }
+    c.bytes += size(chunk, enc);
+    return write.call(this, chunk, enc, cb);
+  };
+  P.end = function (this: any, chunk: unknown, enc: unknown, cb: unknown) {
+    if (!this.__boardlyHead) { this.__boardlyHead = true; c.bytes += 300; }
+    c.bytes += size(chunk, enc);
+    return end.call(this, chunk, enc, cb);
+  };
+  c.timer = setInterval(() => { flushSent().catch(() => {}); }, 60_000);
+  c.timer.unref?.();
+}
+/** Adds what was sent since the last time to today's count (every minute, and before the count is shown). */
+export async function flushSent() {
+  const c = sent.__boardlySent;
+  if (!c || c.bytes < 1) return;
+  const n = Math.round(c.bytes);
+  c.bytes -= n;
+  try {
+    await (await getDb()).query(
+      "insert into db_reads (day, web_bytes) values ((now() at time zone 'utc')::date, $1) on conflict (day) do update set web_bytes = db_reads.web_bytes + excluded.web_bytes", [n]);
+  } catch (e) { c.bytes += n; throw e; }
+}
+/** Data sent out included each month, in GB: Render's Hobby workspace includes 5 GB (Pro: 25). */
+export const WEB_OUT_LIMIT_GB = Number(process.env.RENDER_DATA_OUT_GB) || 5;
+
 /** The database plan's size limit, in MB: Supabase's free plan holds 500 MB (Pro: 8192). */
 export const DB_LIMIT_MB = Number(process.env.DB_LIMIT_MB || process.env.BOARDLY_DB_LIMIT_MB) || 500;
 /** Data out included each month, in GB: Supabase's free plan includes 5 GB (Pro: 250). */

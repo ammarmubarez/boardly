@@ -19,11 +19,14 @@ export type NativeStore = {
   installUpdateQuietly?(url: string): void; // the overnight update: nothing on screen, and no Install screen left waiting;
                                             // progress → window.boardlyQuietUpdate({state, message})
   // app 0.7+
-  restartApp?(): void;            // start the app afresh (the dashboard's "Restart the TV")
+  restartApp?(): void;            // start the app afresh (the dashboard's "Restart the TV"); 0.9+ ends and reopens the whole app
   captureScreen?(): void;         // a small JPEG of the screen → window.boardlySnapshot("data:image/jpeg;base64,…" | null)
   // app 0.8+
   diagnostics?(): string;         // JSON { events: [{id, t, k, m}], vitals: {...} }: the app's own log (power, Wi-Fi, standby, crashes)
   diagnosticsSent?(upTo: string): void; // the events up to this time (ms) reached Boardly: the app drops them
+  // app 0.9+
+  restartFor?(reason: string): boolean; // the TV restarts the whole app itself (it ran out of video decoders); false if
+                                        // it already did in the last 10 minutes. restartApp() also restarts the whole app.
   /** the TV simulator's stand-in: its storage is the only storage (no localStorage shared with other tabs) */
   isolated?: boolean;
 };

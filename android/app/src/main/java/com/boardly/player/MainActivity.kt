@@ -123,6 +123,7 @@ class MainActivity : Activity() {
             val how = when (intent?.getStringExtra(EXTRA_FROM)) {
                 "boot" -> "after the box started"
                 "updated" -> "after an app update"
+                "restart" -> "restarted: " + (intent?.getStringExtra(Restarter.EXTRA_REASON) ?: "asked to")
                 else -> "opened"
             }
             Thread { Diag.appStarted(applicationContext, how) }.start()
@@ -326,7 +327,12 @@ class MainActivity : Activity() {
                 override fun installUpdateQuietly(url: String) { handler.post { updater.start(url, quiet = true) } }
                 override fun listen() { handler.post { listenForSpeech() } }
                 override fun canListen() = speechAvailable()
-                override fun restartApp() { handler.post { restartPlayer() } }
+                override fun restartApp() { handler.post { restartPlayer("Restart the TV, from the dashboard") } }
+                override fun restartFor(reason: String): Boolean {
+                    if (!Restarter.mayRestartItself(context)) return false
+                    handler.post { restartPlayer(reason) }
+                    return true
+                }
                 override fun captureScreen() { handler.post { capture() } }
             }), "BoardlyNative")
             webViewClient = object : WebViewClient() {
@@ -520,12 +526,16 @@ class MainActivity : Activity() {
     }
 
     /**
-     * 0.7, "Restart the TV" on the dashboard: a fresh page and a fresh WebView (its drawing process too), as if the
-     * app had just been opened. The app itself stays open, so the TV never ends up on Android's home screen.
+     * "Restart the TV" on the dashboard (0.7), and from 0.9 the TV itself when it runs out of video decoders: the
+     * whole app ends and opens again ([Restarter]), which gives back everything Android lent it, video decoders
+     * included. 0.7 and 0.8 only made a fresh WebView, which left decoders the old one still held. Saved files stay.
      */
-    private fun restartPlayer() {
-        web?.clearCache(false)
-        recreateWebView()
+    private fun restartPlayer(reason: String) {
+        try { android.webkit.CookieManager.getInstance().flush() } catch (_: Exception) { }
+        try { Restarter.restart(this, reason) } catch (e: Exception) {
+            Diag.add(this, "app_restart", "couldn't restart the app (${e.javaClass.simpleName}); fresh screen instead")
+            recreateWebView()
+        }
     }
 
     /**
@@ -588,12 +598,13 @@ class MainActivity : Activity() {
             fun listen()
             fun canListen(): Boolean
             fun restartApp()
+            fun restartFor(reason: String): Boolean
             fun captureScreen()
         }
         private val p = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         @JavascriptInterface fun get(key: String): String? = p.getString(key, null)
-        @JavascriptInterface fun set(key: String, value: String) { p.edit().putString(key, value).apply() }
-        @JavascriptInterface fun remove(key: String) { p.edit().remove(key).apply() }
+        @JavascriptInterface fun set(key: String, value: String) { p.edit().putString(key, value).commit() }
+        @JavascriptInterface fun remove(key: String) { p.edit().remove(key).commit() }
         @JavascriptInterface fun setServer(url: String) = host.moveTo(url)
         @JavascriptInterface fun appInfo(): String = JSONObject()
             .put("versionCode", BuildConfig.VERSION_CODE)
@@ -614,6 +625,8 @@ class MainActivity : Activity() {
         @JavascriptInterface fun canListen(): Boolean = host.canListen()
         // 0.7: "Restart the TV" and "See the screen" on the dashboard
         @JavascriptInterface fun restartApp() = host.restartApp()
+        // 0.9: the TV restarts itself, e.g. when it ran out of video decoders; false if it did so in the last 10 minutes
+        @JavascriptInterface fun restartFor(reason: String): Boolean = host.restartFor(reason.take(200))
         @JavascriptInterface fun captureScreen() = host.captureScreen()
         // 0.8: the diagnostic log (power, Wi-Fi, standby, crashes) and the TV's readings, for Boardly
         @JavascriptInterface fun diagnostics(): String = Diag.report(context)

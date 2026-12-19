@@ -6,6 +6,7 @@ import { PROVIDER_NAME, type Provider } from "@/lib/ai-providers";
 import { PageHead, Section, StatusPill, Tile, Tiles } from "@/components/page";
 import { fmtTokens } from "@/components/AiUsage";
 import { AiPrices } from "@/components/AiPrices";
+import { usage } from "@/lib/usage";
 
 export const dynamic = "force-dynamic";
 
@@ -14,6 +15,7 @@ export default async function AnalyticsPage() {
   const u = await requireUser();
   if (u.role !== "platform_admin") notFound();
   const a = await analytics();
+  const render = (await usage()).find((m) => m.key === "render")!;
   const t = a.totals;
   const priced = a.ai.filter((r) => r.cost !== null);
   const aiCost = priced.reduce((s, r) => s + r.cost!, 0);
@@ -159,7 +161,9 @@ export default async function AnalyticsPage() {
         <ul className="kv">
           <li><span>Database</span><b>{bytes(a.platform.dbBytes)} of {a.platform.dbLimitMb >= 1024 ? `${a.platform.dbLimitMb / 1024} GB` : `${a.platform.dbLimitMb} MB`}
             <span className="meter" aria-hidden><i style={{ width: `${dbPct}%` }} className={dbPct > 80 ? "hot" : ""} /></span></b></li>
-          <li><span>Data out this month</span><b>{bytes(out.month)} of {out.limitGb} GB
+          <li><span>Render data out this month</span><b>{bytes(render.used)} of {bytes(render.limit)}
+            <span className="meter" aria-hidden><i style={{ width: `${Math.min(100, render.pct)}%` }} className={render.pct >= 80 ? "hot" : ""} /></span></b></li>
+          <li><span>Supabase data out this month</span><b>{bytes(out.month)} of {out.limitGb} GB
             <span className="meter" aria-hidden><i style={{ width: `${outPct}%` }} className={outEnd > outLimit * 0.8 ? "hot" : ""} /></span></b></li>
           <li><span>Data out lately</span><b>{out.perDay ? `about ${bytes(out.perDay)} a day · ${bytes(outEnd)} by the month's end` : "nothing counted yet"}</b></li>
           <li><span>Uploaded pictures and videos</span><b>{a.platform.uploads.files} files · {bytes(a.platform.uploads.bytes)}</b></li>
@@ -167,7 +171,7 @@ export default async function AnalyticsPage() {
           <li><span>Running version</span><b>{a.platform.commit || "local"} · player {a.platform.player}</b></li>
           <li><span>Where it runs</span><b>{a.platform.hosted ? "Render (online)" : "This computer"} · {a.platform.database}</b></li>
         </ul>
-        <p className="muted small">The limits are Supabase&apos;s free plan: 500 MB of database and 5 GB of data out a month. After upgrading, set <code>DB_LIMIT_MB</code> (Pro: 8192) and <code>DB_EGRESS_LIMIT_GB</code> (Pro: 250) on Render.
+        <p className="muted small">The limits are Render&apos;s Hobby workspace (5 GB sent a month; set <code>RENDER_DATA_OUT_GB</code>, Pro: 25) and Supabase&apos;s free plan: 500 MB of database and 5 GB of data out a month. After upgrading, set <code>DB_LIMIT_MB</code> (Pro: 8192) and <code>DB_EGRESS_LIMIT_GB</code> (Pro: 250) on Render.
           Data out is what Boardly reads from the database (TV check-ins, menus, pictures and videos), counted by Boardly{out.since ? ` since ${out.since}` : ""}; Supabase&apos;s own count also includes a little for the connection itself. Months start on the 1st (UTC).</p>
       </Section>
     </>
