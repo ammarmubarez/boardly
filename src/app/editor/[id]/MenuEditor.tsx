@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { fitDesign } from "@/lib/fit";
-import { dropCoveredVideos, fillsCanvas, movieKey, movieOf, sceneIndex, withoutFile, FORMATS, TRANSITIONS, DEFAULT_TRANSITION, type TransitionStyle, mediaSlide, canvasOf, formatKey, type Canvas, DEFAULT_SHINE, EFFECTS, EFFECT_NAMES, type EffectType, shineTiming, FONTS, blankSlide, tableHeight, uid, type Design, type El, type HtmlEl, type ImageEl, type MenuEl, type Slide, type TableEl, type TextEl, type VideoEl, videoPlan } from "@/lib/design";
+import { staggerStart, dropCoveredVideos, fillsCanvas, movieKey, movieOf, sceneIndex, withoutFile, FORMATS, TRANSITIONS, DEFAULT_TRANSITION, type TransitionStyle, mediaSlide, canvasOf, formatKey, type Canvas, DEFAULT_SHINE, EFFECTS, EFFECT_NAMES, type EffectType, shineTiming, FONTS, blankSlide, tableHeight, uid, type Design, type El, type HtmlEl, type ImageEl, type MenuEl, type Slide, type TableEl, type TextEl, type VideoEl, videoPlan } from "@/lib/design";
 import { SlideView, assetUrl } from "@/components/SlideView";
 import { MediaThumb } from "@/components/MediaThumb";
 import { MAX_UPLOAD, MEDIA_ACCEPT, MEDIA_NAMES, cantPlay, mediaKind, videoInfo, uploadFile } from "@/lib/media";
@@ -38,7 +38,10 @@ interface Props {
   aiSetup: { href: string | null; scope: string; store: boolean };
   /** open on this tab (the Suggested looks link opens on Looks) */
   startTab?: "looks";
+  /** the TVs showing this menu, by store in the order of their names, for "Out of sync" */
+  tvs?: Tv[];
 }
+interface Tv { id: string; name: string; storeId: string; store: string }
 
 /**
  * "Match another menu": copies another menu's style (background, sparkles, table type and colours, title letters,
@@ -109,7 +112,7 @@ function Looks({ slide, onPick, cv }: { slide: Slide; onPick: (l: Look) => void;
   );
 }
 
-export default function MenuEditor({ menu, scopeLabel, back, ai, aiSetup, startTab, filesHref, importStores = [] }: Props) {
+export default function MenuEditor({ menu, scopeLabel, back, ai, aiSetup, startTab, filesHref, importStores = [], tvs = [] }: Props) {
   // videos stacked under a full-screen one (TVs can't play them all) are taken off when the menu opens
   const [design, setDesign] = useState<Design>(() => dropCoveredVideos(menu.design));
   const designRef = useRef(design);
@@ -803,8 +806,18 @@ export default function MenuEditor({ menu, scopeLabel, back, ai, aiSetup, startT
                     onClick={() => change((d) => ({ ...d, playback: "staggered" }))}>Out of sync</button>
                 </div>
                 <p className="hint">{design.playback === "staggered"
-                  ? "Each TV in a store starts at a different point of the menu (in the order of their names), so TVs next to each other show different things at the same time."
+                  ? "Each TV starts with its own scene, so TVs next to each other never show the same thing at the same time. Choose which scene each TV starts with."
                   : "Every TV in a store shows the same moment of the menu at the same time."}</p>
+                {design.playback === "staggered" && (
+                  <StartScenes design={design} tvs={tvs}
+                    onPick={(tvId, slideId) => change((d) => {
+                      const starts = { ...(d.starts ?? {}) };
+                      if (slideId) starts[tvId] = slideId; else delete starts[tvId];
+                      const { starts: _s, ...rest } = d;
+                      return Object.keys(starts).length ? { ...rest, starts } : rest;
+                    })}
+                    onShow={(i) => { setSlideIdx(i); setSelectedId(null); }} />
+                )}
               </>
             )}
             {movieKey(design) && (
@@ -1323,6 +1336,62 @@ function RebuildNote({ assetId, stores }: { assetId: string; stores: { id: strin
       )}
       <a className="btn primary sm" href={`/admin/locations/${store}/import?asset=${assetId}`}>Rebuild as an editable menu</a>
       <button type="button" className="linkbtn" onClick={() => setShut(true)} aria-label="Hide this note">Keep it as a picture</button>
+    </div>
+  );
+}
+
+/**
+ * "Out of sync": which scene each TV showing this menu starts with, by store. A TV left on Automatic is spread evenly
+ * over the scenes (staggerStart, as the TVs themselves work it out). Two TVs of a store on the same scene are flagged.
+ */
+function StartScenes({ design, tvs, onPick, onShow }: {
+  design: Design; tvs: Tv[]; onPick: (tvId: string, slideId: string | null) => void; onShow: (slideIndex: number) => void;
+}) {
+  const stores = useMemo(() => {
+    const m = new Map<string, { name: string; tvs: Tv[] }>();
+    for (const t of tvs) { const g = m.get(t.storeId) ?? { name: t.store, tvs: [] }; g.tvs.push(t); m.set(t.storeId, g); }
+    return [...m.entries()].map(([id, g]) => ({ id, ...g }));
+  }, [tvs]);
+  const slides = design.slides;
+  if (tvs.length === 0) return <p className="hint">No TV shows this menu yet. Once a store&apos;s TVs show it, choose here which scene each starts with.</p>;
+  if (slides.length < 2) return <p className="hint">Add a second scene: with one, every TV shows the same thing.</p>;
+  const label = (i: number) => `Scene ${i + 1} · ${slides[i].duration}s`;
+  return (
+    <div className="starts">
+      {stores.map((st) => {
+        const peers = st.tvs.map((t) => t.id);
+        const at = st.tvs.map((t) => staggerStart(slides, design.starts, peers, t.id));
+        const clash = new Set(at.filter((v, i) => at.indexOf(v) !== i));
+        return (
+          <div key={st.id} className="starts-store">
+            {stores.length > 1 && <b className="starts-name">{st.name}</b>}
+            {st.tvs.map((t, k) => {
+              const own = design.starts?.[t.id];
+              const valid = !!own && slides.some((s) => s.id === own);
+              return (
+                <div key={t.id} className={`starts-row ${clash.has(at[k]) ? "clash" : ""}`}>
+                  <button type="button" className="starts-thumb" onClick={() => onShow(at[k])} title={`Show ${label(at[k])}`} aria-label={`Show scene ${at[k] + 1}`}>
+                    <SlideView slide={slides[at[k]]} scale={Math.min(64 / canvasOf(design).w, 36 / canvasOf(design).h)} playVideo={false} canvas={canvasOf(design)} />
+                  </button>
+                  <label className="starts-field">
+                    <span>{t.name}</span>
+                    <select value={valid ? own : ""} onChange={(e) => onPick(t.id, e.target.value || null)}>
+                      <option value="">Automatic ({label(staggerStart(slides, undefined, peers, t.id))})</option>
+                      {slides.map((s, i) => <option key={s.id} value={s.id}>Starts with {label(i)}</option>)}
+                    </select>
+                  </label>
+                </div>
+              );
+            })}
+            {clash.size > 0 && (
+              <p className="starts-warn">{st.tvs.length > slides.length
+                ? `${st.tvs.length} TVs and ${slides.length} scenes: some TVs show the same scene at the same time. Add scenes to keep them apart.`
+                : "Two TVs start with the same scene, so they show the same thing at the same time. Give each its own scene."}</p>
+            )}
+          </div>
+        );
+      })}
+      <p className="hint small">The TVs pick this up within a minute of saving. Click a picture to open that scene.</p>
     </div>
   );
 }

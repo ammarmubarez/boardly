@@ -42,6 +42,14 @@ export default async function EditorPage({ params, searchParams }: { params: Pro
     : u.role === "location_manager"
       ? await q<{ id: string; name: string }>("select id, name from locations where id = $1 and org_id = $2", [u.location_id, menu.org_id])
       : await q<{ id: string; name: string }>("select id, name from locations where org_id = $1 order by name", [menu.org_id]);
+  // the TVs showing this menu (as their store's own or chosen menu), for "Out of sync": which scene each starts with.
+  // In each store, in the order of their names (as /api/device/config spreads them)
+  const tvs = await q<{ id: string; name: string; storeId: string; store: string }>(
+    `select s.id, s.name, l.id as "storeId", l.name as store
+       from screens s join locations l on l.id = s.location_id
+      where coalesce(s.menu_id, l.default_menu_id) = $1 and l.org_id = $2 and ($3::uuid is null or l.id = $3)
+      order by lower(l.name), l.id, lower(s.name), s.created_at, s.id`,
+    [menu.id, menu.org_id, u.role === "location_manager" ? u.location_id : null]);
   return (
     <MenuEditor
       menu={{ id: menu.id, name: menu.name, version: menu.version, design: menu.design, orgId: menu.org_id, locationId: menu.location_id }}
@@ -50,6 +58,7 @@ export default async function EditorPage({ params, searchParams }: { params: Pro
       back={back}
       startTab={tab === "looks" ? "looks" : undefined}
       importStores={importStores}
+      tvs={tvs}
       ai={ai ? PROVIDER_NAME[ai.provider] : null}
       aiSetup={{
         href: canManageAi(u, menu.org_id) ? (menu.location_id ? `/admin/locations/${menu.location_id}/ai` : `/admin/orgs/${menu.org_id}/ai`) : null,

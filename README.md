@@ -430,9 +430,13 @@ more than two videos at once. Videos stacked under a full-screen one are dropped
 
 **In sync or out of sync.** A one-TV menu's panel has *TVs showing this menu*: **In sync** (the default) plays every TV
 showing it at the same moment of the menu; **Out of sync** (`Design.playback = "staggered"`) spreads the TVs of one store
-showing it evenly through the menu, so at any moment each shows a different item (two TVs: half a round apart). The
-check-in (`/api/device/config`) works out each TV's `offset`: its place among the store's TVs on that menu (by name),
-times the round's length over their number; the player moves its clock by that much.
+showing it through the menu, so at any moment each shows a different item. The
+panel then lists every TV showing the menu, by store, each with **Starts with** a scene (`Design.starts`, screen id →
+slide id); a TV left on *Automatic* is spread evenly over the scenes in the order of the store's TV names (2 TVs and 4
+scenes: scenes 1 and 3). Two TVs of a store on the same scene are flagged. The check-in (`/api/device/config`) turns
+the TV's scene into its `offset` (how far into the menu that scene starts, `staggerStart()` and `slideStartMs()` in
+`src/lib/design.ts`, shared with the editor); the player moves its clock by that much, so every TV changes scene at
+the same moment, each on its own scene.
 
 **Videos start fast.** Uploaded videos are rewritten so their index (`moov`) comes first (`src/lib/faststart.ts`, in
 the browser before upload and once on the server for older files), so a TV can show a frame after the first piece

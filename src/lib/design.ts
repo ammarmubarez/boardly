@@ -322,6 +322,32 @@ export interface Design {
    * each TV at a different point, spread evenly round the menu, so TVs side by side show different things at once.
    */
   playback?: "together" | "staggered";
+  /**
+   * With "staggered": the slide (scene) each TV starts with, by screen id → slide id. A TV not listed, or whose slide
+   * was deleted, starts where [[staggerStart]] spreads it.
+   */
+  starts?: Record<string, string>;
+}
+
+/**
+ * "Out of sync": which slide a TV starts with. Its own choice when it has one; otherwise the store's TVs on this menu
+ * (`peers`, in the order of their names) are spread evenly over the slides: 2 TVs and 4 slides start on 1 and 3.
+ * Returns the slide's index.
+ */
+export function staggerStart(slides: { id: string }[], starts: Record<string, string> | undefined, peers: string[], screenId: string): number {
+  if (!slides.length) return 0;
+  const chosen = starts?.[screenId];
+  const i = chosen ? slides.findIndex((s) => s.id === chosen) : -1;
+  if (i >= 0) return i;
+  const k = Math.max(0, peers.indexOf(screenId));
+  return peers.length ? Math.floor((k * slides.length) / peers.length) % slides.length : 0;
+}
+
+/** How far into the menu (ms) the slide at this index starts: the TV's clock moves on by that much. */
+export function slideStartMs(slides: { duration: number }[], index: number): number {
+  let t = 0;
+  for (let j = 0; j < index && j < slides.length; j++) t += Number(slides[j].duration) || 0;
+  return Math.round(t * 1000);
 }
 export interface Movie { assetId: string; seconds: number; key: string }
 
@@ -481,6 +507,9 @@ export function validateDesign(d: any): d is Design {
   if (d.transition !== undefined && !isTransition(d.transition)) return false;
   if (d.motion !== undefined && d.motion !== "slow-zoom") return false;
   if (d.playback !== undefined && d.playback !== "together" && d.playback !== "staggered") return false;
+  if (d.starts !== undefined && !(d.starts && typeof d.starts === "object" && !Array.isArray(d.starts)
+    && Object.keys(d.starts).length <= 500
+    && Object.entries(d.starts).every(([k, v]) => /^[0-9a-f-]{36}$/.test(k) && typeof v === "string" && v.length <= 64))) return false;
   if (d.movie !== undefined && !(d.movie && typeof d.movie === "object" && typeof d.movie.assetId === "string"
     && typeof d.movie.key === "string" && typeof d.movie.seconds === "number" && d.movie.seconds > 0)) return false;
   return d.slides.every(

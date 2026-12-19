@@ -10,6 +10,7 @@ import { logTv, minutesText } from "@/lib/diagnostics";
 import { latestTvApp } from "@/lib/tv-app";
 import { shouldAutoUpdate } from "@/lib/tv-updates";
 import { screenBack } from "@/lib/alerts";
+import { slideStartMs, staggerStart } from "@/lib/design";
 
 /**
  * The TV polls this every ~30s. It doubles as the heartbeat (updates last_seen_at).
@@ -26,6 +27,9 @@ export const GET = route(async (req) => {
             coalesce(s.device_info->>'ua', '') like '%BoardlySim%' as simulated, l.name as location_name, l.id as location_id,
             m.id as menu_id, m.version, m.design->>'playback' as playback, coalesce((m.design->'screen'->>'across')::int, 1) as across,
             (select coalesce(sum((x->>'duration')::numeric), 0) from jsonb_array_elements(m.design->'slides') x) as cycle,
+            case when m.design->>'playback' = 'staggered' then
+              (select jsonb_agg(jsonb_build_object('id', x->>'id', 'duration', (x->>'duration')::numeric)) from jsonb_array_elements(m.design->'slides') x) end as slide_list,
+            case when m.design->>'playback' = 'staggered' then m.design->'starts' end as starts,
             case when s.identify_until > now() then (extract(epoch from s.identify_until) * 1000)::bigint::text end as identify_id,
             case when s.update_requested_at > now() - interval '10 minutes' then (extract(epoch from s.update_requested_at) * 1000)::bigint::text end as update_id,
             case when s.restart_requested_at > now() - interval '2 minutes' then (extract(epoch from s.restart_requested_at) * 1000)::bigint::text end as restart_id,
@@ -86,15 +90,16 @@ export const GET = route(async (req) => {
     : [];
   const priceTag = overrides.length ? ":" + sha256(JSON.stringify(overrides)).slice(0, 12) : "";
   const etag = row.menu_id ? `${row.menu_id}:${row.version}${priceTag}` : "none";
-  // "Out of sync": TVs in this store showing the same menu each start at a different point (in the order of their names)
+  // "Out of sync": each TV starts with the scene chosen for it in the editor, or the store's TVs on this menu are
+  // spread evenly over its scenes (in the order of their names)
   let offset = 0;
-  if (row.menu_id && row.playback === "staggered" && Number(row.across) === 1 && Number(row.cycle) > 0) {
+  if (row.menu_id && row.playback === "staggered" && Number(row.across) === 1 && Number(row.cycle) > 0 && Array.isArray(row.slide_list)) {
     const peers = await q<{ id: string }>(
       `select s.id from screens s join locations l on l.id = s.location_id
         where s.location_id = $1 and coalesce(s.menu_id, l.default_menu_id) = $2
         order by lower(s.name), s.created_at, s.id`, [row.location_id, row.menu_id]);
-    const k = peers.findIndex((p) => p.id === row.screen_id);
-    if (k > 0) offset = Math.round((k * Number(row.cycle) * 1000) / peers.length);
+    const i = staggerStart(row.slide_list, row.starts ?? undefined, peers.map((p) => p.id), row.screen_id);
+    offset = slideStartMs(row.slide_list, i);
   }
   const base = { offset, screenName: row.screen_name, locationName: row.location_name, etag, identifyId: row.identify_id ?? null, updateId: row.update_id && behind(app?.code ?? row.app_code) ? row.update_id : null, autoUpdate, restartId: row.restart_id ?? null, snapshotId: row.snapshot_id ?? null,
     rotation: row.rotation ?? 0, part: row.span_part ?? null, moveTo: moveTo(req),
