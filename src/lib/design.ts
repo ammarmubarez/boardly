@@ -317,6 +317,11 @@ export interface Design {
    * made from: once they change (and until the next save makes it again) TVs play the scenes one by one instead.
    */
   movie?: Movie;
+  /**
+   * Several TVs in a store showing this menu: "together" (unset) plays it in step on all of them; "staggered" starts
+   * each TV at a different point, spread evenly round the menu, so TVs side by side show different things at once.
+   */
+  playback?: "together" | "staggered";
 }
 export interface Movie { assetId: string; seconds: number; key: string }
 
@@ -475,6 +480,7 @@ export function validateDesign(d: any): d is Design {
     || (d.screen.across !== undefined && !(Number.isInteger(d.screen.across) && d.screen.across >= 1 && d.screen.across <= 4)))) return false;
   if (d.transition !== undefined && !isTransition(d.transition)) return false;
   if (d.motion !== undefined && d.motion !== "slow-zoom") return false;
+  if (d.playback !== undefined && d.playback !== "together" && d.playback !== "staggered") return false;
   if (d.movie !== undefined && !(d.movie && typeof d.movie === "object" && typeof d.movie.assetId === "string"
     && typeof d.movie.key === "string" && typeof d.movie.seconds === "number" && d.movie.seconds > 0)) return false;
   return d.slides.every(

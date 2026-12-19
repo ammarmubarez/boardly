@@ -36,6 +36,8 @@ export interface Config {
   screenName: string; locationName: string; etag: string; design: Design | null;
   /** how the TV is mounted (90 / 270: on its side), and which part of a menu spread over several TVs it shows */
   rotation?: Rotation; part?: number | null;
+  /** "Out of sync": ms this TV runs ahead of the others showing the same menu, so each shows a different part */
+  offset?: number;
 }
 
 type State =
@@ -127,10 +129,10 @@ export default function Player() {
       if (measure(sent, received, Number(data.now))) setClockEpoch((n) => n + 1);
       if (data.unchanged && cached.current) {
         const was = cached.current;
-        cached.current = { ...was, screenName: data.screenName, locationName: data.locationName, rotation: data.rotation ?? 0, part: data.part ?? null };
+        cached.current = { ...was, screenName: data.screenName, locationName: data.locationName, rotation: data.rotation ?? 0, part: data.part ?? null, offset: data.offset ?? 0 };
         if (was.rotation !== cached.current.rotation || was.part !== cached.current.part) ls.set(CACHE_KEY, JSON.stringify(cached.current));
       } else {
-        cached.current = { screenName: data.screenName, locationName: data.locationName, etag: data.etag, design: data.design, rotation: data.rotation ?? 0, part: data.part ?? null };
+        cached.current = { screenName: data.screenName, locationName: data.locationName, etag: data.etag, design: data.design, rotation: data.rotation ?? 0, part: data.part ?? null, offset: data.offset ?? 0 };
         ls.set(CACHE_KEY, JSON.stringify(cached.current));
         keepAssets(data.design);
       }
@@ -177,7 +179,7 @@ export default function Player() {
       }
       setState((prev) => {
         // keep the same object identity when nothing changed so the slideshow doesn't restart
-        if (data.unchanged && prev.kind === "running" && !prev.offline && prev.config.rotation === cached.current!.rotation && prev.config.part === cached.current!.part) return prev;
+        if (data.unchanged && prev.kind === "running" && !prev.offline && prev.config.rotation === cached.current!.rotation && prev.config.part === cached.current!.part && (prev.config.offset ?? 0) === (cached.current!.offset ?? 0)) return prev;
         return { kind: "running", config: cached.current!, offline: false };
       });
     } catch (e) {
@@ -232,15 +234,19 @@ export default function Player() {
     return () => { window.removeEventListener("keydown", key); delete w.boardlyBack; delete w.boardlyHome; };
   }, [running, home]);
 
+  // the shared clock, shifted by this TV's place when its menu plays "out of sync"
+  const shift = state.kind === "running" ? state.config.offset ?? 0 : 0;
+  const clock = useCallback(() => serverNow() + shift, [shift]);
   if (state.kind === "loading") return <div className="player-bg" />;
   if (state.kind === "enroll") return <EnrollScreen onDone={() => { etag.current = ""; cached.current = null; poll(); }} />;
 
   const { config, offline } = state;
+  const offset = config.offset ?? 0;
   const hasMenu = config.design && config.design.slides.length > 0;
   shown.current.home = home; shown.current.menu = !!hasMenu;
   return (
     <>
-      {hasMenu ? <Slideshow key={clockEpoch} design={config.design!} paused={home} onIndex={onIndex} clock={serverNow}
+      {hasMenu ? <Slideshow key={`${clockEpoch}:${offset}`} design={config.design!} paused={home} onIndex={onIndex} clock={clock}
         rotate={config.rotation ?? 0} part={config.part ?? null} /> : (
         <TvStage>
           <div className="kicker">{config.locationName.toUpperCase()}</div>

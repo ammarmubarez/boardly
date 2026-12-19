@@ -793,6 +793,20 @@ export default function MenuEditor({ menu, scopeLabel, back, ai, aiSetup, startT
                 ? `${cv.w} × ${cv.h}: each TV shows one part (the dashed lines). On the store page, set which part each TV shows.`
                 : cv.orientation === "portrait" ? "1080 × 1920. On the store page, set the TV as turned on its side." : "1920 × 1080, the usual TV."}</p>
             </div>
+            {canvasOf(design).across === 1 && (
+              <>
+                <h3>TVs showing this menu</h3>
+                <div className="seg" role="group" aria-label="TVs showing this menu">
+                  <button type="button" className={design.playback !== "staggered" ? "on" : ""} aria-pressed={design.playback !== "staggered"}
+                    onClick={() => change((d) => { const { playback: _p, ...rest } = d; return rest; })}>In sync</button>
+                  <button type="button" className={design.playback === "staggered" ? "on" : ""} aria-pressed={design.playback === "staggered"}
+                    onClick={() => change((d) => ({ ...d, playback: "staggered" }))}>Out of sync</button>
+                </div>
+                <p className="hint">{design.playback === "staggered"
+                  ? "Each TV in a store starts at a different point of the menu (in the order of their names), so TVs next to each other show different things at the same time."
+                  : "Every TV in a store shows the same moment of the menu at the same time."}</p>
+              </>
+            )}
             {movieKey(design) && (
               <>
                 <h3>One video</h3>
