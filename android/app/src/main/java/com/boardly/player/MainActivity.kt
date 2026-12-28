@@ -40,9 +40,11 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.EditText
 import android.widget.FrameLayout
+import android.widget.ImageView
 import android.widget.TextView
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
+import java.util.Calendar
 
 /**
  * Kiosk shell for the Boardly web player.
@@ -77,12 +79,62 @@ class MainActivity : Activity() {
     private val handler = Handler(Looper.getMainLooper())
     private val retry = Runnable { web?.reload() }
 
-    // Long-running WebViews slowly accumulate memory; a reload every 6h keeps a screen healthy for months.
+    // Long-running WebViews slowly accumulate memory; a fresh page once a night keeps a screen healthy for months.
+    // (Before 0.9.1: every 6 hours, also while the store was open, and the screen went black for a moment each time.)
     private val periodicReload = object : Runnable {
         override fun run() {
-            web?.reload()
-            handler.postDelayed(this, SIX_HOURS_MS)
+            refreshPage("the nightly refresh")
+            handler.postDelayed(this, untilNight())
         }
+    }
+
+    /** From now to the next 4 AM on the box's clock, in ms. */
+    private fun untilNight(): Long {
+        val now = Calendar.getInstance()
+        val next = (now.clone() as Calendar).apply {
+            set(Calendar.HOUR_OF_DAY, 4); set(Calendar.MINUTE, 0); set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
+            if (timeInMillis <= now.timeInMillis + 60_000) add(Calendar.DAY_OF_YEAR, 1)
+        }
+        return next.timeInMillis - now.timeInMillis
+    }
+
+    // 0.9.1: the picture of the menu shown while the page loads again behind it
+    private var cover: ImageView? = null
+    private val uncover = Runnable {
+        cover?.let { it.setImageDrawable(null); it.visibility = View.GONE }
+        covering = false
+    }
+    private var covering = false
+    /** the page under the picture is the new one, so its "painted" counts (the old one may still have one to say) */
+    private var freshPage = false
+
+    /**
+     * Load the page again without the screen going black: a picture of the screen goes on top first, and comes off
+     * once the new page says its menu is drawn ([Store.painted]), or after COVER_MS whatever happens. Where Android
+     * won't give a picture the page just reloads.
+     */
+    private fun refreshPage(why: String?) {
+        if (covering) return
+        covering = true
+        freshPage = false
+        if (why != null) getSharedPreferences(Store.PREFS, Context.MODE_PRIVATE).edit().putString("boardly.reloadReason", why).apply()
+        val plain = { covering = false; web?.reload(); Unit }
+        val w = window.decorView.width
+        val h = window.decorView.height
+        val view = cover
+        if (w <= 0 || h <= 0 || view == null) return plain()
+        try {
+            val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+            PixelCopy.request(window, bmp, { result ->
+                if (result != PixelCopy.SUCCESS || view !== cover) { bmp.recycle(); plain(); return@request }
+                view.setImageBitmap(bmp)
+                view.visibility = View.VISIBLE
+                handler.removeCallbacks(uncover)
+                handler.postDelayed(uncover, COVER_MS)
+                // the picture is on the screen before the page under it goes
+                handler.postDelayed({ freshPage = false; web?.reload() }, 150)
+            }, handler)
+        } catch (e: Throwable) { plain() }
     }
 
     private val prefs by lazy { getSharedPreferences("boardly", Context.MODE_PRIVATE) }
@@ -280,6 +332,9 @@ class MainActivity : Activity() {
     private fun createLayout(): View {
         val frame = FrameLayout(this).apply { setBackgroundColor(Color.BLACK) }
         frame.addView(createWebView())
+        cover = ImageView(this).apply { scaleType = ImageView.ScaleType.FIT_XY; visibility = View.GONE }
+        covering = false
+        frame.addView(cover, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         notice = TextView(this).apply {
             setTextColor(Color.WHITE)
             setBackgroundColor(Color.argb(220, 0, 0, 0))
@@ -334,10 +389,13 @@ class MainActivity : Activity() {
                     return true
                 }
                 override fun captureScreen() { handler.post { capture() } }
+                override fun refresh() { handler.post { refreshPage(null) } }
+                override fun painted() { handler.post { if (covering && freshPage) { handler.removeCallbacks(uncover); handler.postDelayed(uncover, 300) } } }
             }), "BoardlyNative")
             webViewClient = object : WebViewClient() {
                 override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
                     failed = false
+                    freshPage = true
                 }
 
                 override fun onPageFinished(view: WebView, url: String) {
@@ -421,7 +479,8 @@ class MainActivity : Activity() {
     override fun onResume() {
         super.onResume()
         Updater.InstallResult.listener = { state, message -> updateStatus(state, message, null) }
-        handler.postDelayed(periodicReload, SIX_HOURS_MS)
+        handler.removeCallbacks(periodicReload)
+        handler.postDelayed(periodicReload, untilNight())
         web?.onResume()
     }
 
@@ -600,6 +659,8 @@ class MainActivity : Activity() {
             fun restartApp()
             fun restartFor(reason: String): Boolean
             fun captureScreen()
+            fun refresh()
+            fun painted()
         }
         private val p = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         @JavascriptInterface fun get(key: String): String? = p.getString(key, null)
@@ -628,6 +689,9 @@ class MainActivity : Activity() {
         // 0.9: the TV restarts itself, e.g. when it ran out of video decoders; false if it did so in the last 10 minutes
         @JavascriptInterface fun restartFor(reason: String): Boolean = host.restartFor(reason.take(200))
         @JavascriptInterface fun captureScreen() = host.captureScreen()
+        // 0.9.1: load the page again behind a picture of the menu; the page says when its menu is drawn
+        @JavascriptInterface fun refresh() = host.refresh()
+        @JavascriptInterface fun painted() = host.painted()
         // 0.8: the diagnostic log (power, Wi-Fi, standby, crashes) and the TV's readings, for Boardly
         @JavascriptInterface fun diagnostics(): String = Diag.report(context)
         @JavascriptInterface fun diagnosticsSent(upTo: String) { upTo.toLongOrNull()?.let { Diag.dropUpTo(context, it) } }
@@ -640,7 +704,8 @@ class MainActivity : Activity() {
         private const val KEY_URL = "player_url"
         private const val KEY_AUTOSTART_ASKED = "autostart_asked"
         private const val RETRY_MS = 10_000L
-        private const val SIX_HOURS_MS = 6 * 60 * 60 * 1000L
+        /** the longest a picture of the menu stays up while the page loads again */
+        private const val COVER_MS = 20_000L
         private const val SNAPSHOT_WIDTH = 960
         /** how the app was opened, from [BootReceiver]: "boot" or "updated" */
         const val EXTRA_FROM = "boardly_from"

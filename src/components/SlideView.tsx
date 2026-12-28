@@ -181,8 +181,9 @@ function shineAnim(sh: Shine, base: string | undefined, startedAt: number | null
  * pages (dashboard previews) start without it, so the server's clock never fixes a shine's position.
  */
 function useStartedAt() {
+  const epoch = useContext(ClockEpoch);
   const [t, setT] = useState<number | null>(null);
-  useEffect(() => setT(serverNow()), []);
+  useEffect(() => setT(serverNow()), [epoch]);
   return t;
 }
 
@@ -238,6 +239,11 @@ function HtmlBlock({ el }: { el: HtmlEl }) {
  * that comes on halfway through shows the same moment as the TVs beside it.
  */
 export const SlideClock = createContext<{ began: number; now: () => number } | null>(null);
+/**
+ * Goes up when the TV's idea of the server's clock is corrected: shines take their place again on the new time. The
+ * menu itself stays as it is; drawing it afresh would show black for a moment.
+ */
+export const ClockEpoch = createContext(0);
 /** This slide is next, loading out of sight (Slideshow.tsx): its videos load and wait on their first picture. */
 export const SlidePrepare = createContext(false);
 

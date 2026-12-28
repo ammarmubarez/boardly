@@ -3,6 +3,7 @@ import "./sim"; // the TV simulator, when this page runs inside it
 import { useCallback, useEffect, useRef, useState } from "react";
 import { canvasOf, movieOf, sceneIndex, type Design } from "@/lib/design";
 import { Slideshow, type Rotation } from "@/components/Slideshow";
+import { ClockEpoch } from "@/components/SlideView";
 import { measure, serverNow } from "@/lib/clock";
 import { PLAYER_VERSION } from "@/lib/player-version";
 import { appHeader, followMove, ls, native } from "./native";
@@ -71,6 +72,26 @@ function keepAssets(design: Design | null) {
   } catch {}
 }
 
+/** Load the page again: the TV app (0.9.1+) keeps a picture of the menu on the screen meanwhile, a browser just reloads. */
+function refreshPage() {
+  const n = native();
+  if (n?.refresh) n.refresh(); else window.location.reload();
+}
+/** Calls `done` once what's on the page is really drawn: its fonts, pictures and videos are in (or after 10 s). */
+function whenDrawn(done: () => void): () => void {
+  let stopped = false;
+  const until = Date.now() + 10_000;
+  const check = () => {
+    if (stopped) return;
+    const ready = document.fonts?.status !== "loading" && [...document.images].every((i) => i.complete)
+      && [...document.querySelectorAll("video")].every((v) => v.readyState >= 2 || v.error);
+    if (!ready && Date.now() < until) return void setTimeout(check, 100);
+    requestAnimationFrame(() => requestAnimationFrame(() => { if (!stopped) done(); }));
+  };
+  const t = setTimeout(check, 100);
+  return () => { stopped = true; clearTimeout(t); };
+}
+
 /** 32 random bytes, base64url. getRandomValues works on plain http (crypto.subtle / randomUUID don't). */
 function newDeviceToken(): string {
   const a = new Uint8Array(32);
@@ -81,7 +102,7 @@ function newDeviceToken(): string {
 export default function Player() {
   const [state, setState] = useState<State>({ kind: "loading" });
   const [banner, setBanner] = useState<{ id: string; name: string } | null>(null);
-  // bumped when this TV's idea of the server clock moves, so running shines restart in step with the others
+  // bumped when this TV's idea of the server clock moves, so slides and shines fall in step with the others again
   const [clockEpoch, setClockEpoch] = useState(0);
   const etag = useRef<string>("");
   const cached = useRef<Config | null>(null);
@@ -124,7 +145,7 @@ export default function Player() {
       // the server has a newer player page: load it (at most once every 10 minutes, in case something is off)
       if (data.player && data.player !== PLAYER_VERSION) {
         const last = Number(ls.get(RELOADED_KEY) || 0);
-        if (Date.now() - last > 10 * 60_000) { ls.set(RELOADED_KEY, String(Date.now())); reloadBecause("a newer menu page from Boardly"); window.location.reload(); return; }
+        if (Date.now() - last > 10 * 60_000) { ls.set(RELOADED_KEY, String(Date.now())); reloadBecause("a newer menu page from Boardly"); refreshPage(); return; }
       }
       if (measure(sent, received, Number(data.now))) setClockEpoch((n) => n + 1);
       if (data.unchanged && cached.current) {
@@ -236,18 +257,20 @@ export default function Player() {
 
   // the shared clock, shifted by this TV's place when its menu plays "out of sync"
   const shift = state.kind === "running" ? state.config.offset ?? 0 : 0;
-  const clock = useCallback(() => serverNow() + shift, [shift]);
+  // (a new function when the clock is corrected: the slideshow works out its place again, without being redrawn)
+  const clock = useCallback(() => serverNow() + shift, [shift, clockEpoch]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (state.kind !== "loading") return whenDrawn(() => native()?.painted?.()); }, [state.kind]);
   if (state.kind === "loading") return <div className="player-bg" />;
   if (state.kind === "enroll") return <EnrollScreen onDone={() => { etag.current = ""; cached.current = null; poll(); }} />;
 
   const { config, offline } = state;
-  const offset = config.offset ?? 0;
   const hasMenu = config.design && config.design.slides.length > 0;
   shown.current.home = home; shown.current.menu = !!hasMenu;
   return (
     <>
-      {hasMenu ? <Slideshow key={`${clockEpoch}:${offset}`} design={config.design!} paused={home} onIndex={onIndex} clock={clock}
-        rotate={config.rotation ?? 0} part={config.part ?? null} /> : (
+      {/* never keyed by the clock: a new key throws the whole menu away and draws it again, a flash of black on a TV */}
+      {hasMenu ? <ClockEpoch.Provider value={clockEpoch}><Slideshow design={config.design!} paused={home} onIndex={onIndex} clock={clock}
+        rotate={config.rotation ?? 0} part={config.part ?? null} /></ClockEpoch.Provider> : (
         <TvStage>
           <div className="kicker">{config.locationName.toUpperCase()}</div>
           <p className="lead">“{config.screenName}” is connected.<br />Choose a menu for it in the Boardly dashboard.</p>

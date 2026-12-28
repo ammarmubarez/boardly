@@ -183,7 +183,8 @@ Updates: every push to this repository's branch makes Render build and restart t
 ## The Android TV app (`android/`)
 
 A small Kotlin kiosk that loads `/player` in a full-screen WebView, keeps the screen awake, retries every 10 s when the
-network drops (showing the last menu it had meanwhile), reloads every 6 h, and relaunches after a power cut.
+network drops (showing the last menu it had meanwhile), loads a fresh page once a night (4 AM on the TV's clock), and
+relaunches after a power cut.
 
 **When the internet or Boardly is down.** A TV that loses its connection keeps showing its menu. A TV that is
 *switched on* while the store's internet (or Boardly) is down also shows its last menu: the player page keeps a copy of
@@ -274,6 +275,13 @@ which can leave decoders held; a browser reloads the page. Each request is answe
 `boardly.snapshotRequest`). **The TV restarts itself** (app 0.9) when a video fails with *kTooManyDecoders*
 (`src/app/player/diag.ts` → `BoardlyNative.restartFor()`), at most once in 10 minutes, which the app keeps count of;
 the TV log shows *App restarting* and the page's start says why, or *Didn't restart again*.
+
+**The screen never goes black for a refresh.** Loading the page again (nightly, or for a newer player version) used to
+show black for up to a second, and apps before 0.9.1 did it every 6 hours, also while the store was open. App 0.9.1
+puts a picture of the screen on top first (`refreshPage()` in `MainActivity.kt`, Android `PixelCopy`) and takes it away
+once the new page says its menu is drawn (`BoardlyNative.painted()`), or after 20 s. When a TV corrects its clock the
+player keeps the menu as it is and only moves slides and shines to the right time (`ClockEpoch`); the `Slideshow` must
+never be given a `key` that changes with the clock, which draws the whole menu again.
 
 **Offline alerts during opening hours.** Each store has opening hours (store page → *Opening hours*; 7 AM – 9 PM
 every day until someone sets them; a closing time before the opening time runs past midnight, the same time for both is

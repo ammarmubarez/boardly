@@ -27,6 +27,9 @@ export type NativeStore = {
   // app 0.9+
   restartFor?(reason: string): boolean; // the TV restarts the whole app itself (it ran out of video decoders); false if
                                         // it already did in the last 10 minutes. restartApp() also restarts the whole app.
+  // app 0.9.1+
+  refresh?(): void;               // load the page again behind a picture of the menu, so the screen never goes black
+  painted?(): void;               // the menu is drawn: the app takes that picture away
   /** the TV simulator's stand-in: its storage is the only storage (no localStorage shared with other tabs) */
   isolated?: boolean;
 };
