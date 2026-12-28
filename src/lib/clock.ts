@@ -5,6 +5,10 @@
  */
 let offset = 0;
 let bestRtt = Infinity;
+let lastRtt = 0;
+
+/** How long check-ins take to come back, for the TV's readings (ms). */
+export const roundTrips = () => ({ checkinMs: Math.round(lastRtt), checkinBestMs: Number.isFinite(bestRtt) ? Math.round(bestRtt) : 0 });
 
 /** Milliseconds since 1970 on the server's clock (this device's clock until the first measurement). */
 export const serverNow = () => Date.now() + offset;
@@ -16,6 +20,7 @@ export const serverNow = () => Date.now() + offset;
  */
 export function measure(sent: number, received: number, server: number, threshold = 60): boolean {
   const rtt = received - sent;
+  lastRtt = rtt;
   if (!(server > 0) || rtt < 0 || rtt > 5000) return false;
   // a much better (shorter) round trip, or the old one is stale enough to trust a new one anyway
   if (rtt > bestRtt * 1.5 && Math.abs(server + rtt / 2 - received - offset) < 1000) return false;

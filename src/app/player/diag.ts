@@ -1,4 +1,5 @@
 "use client";
+import { roundTrips } from "@/lib/clock";
 import { PLAYER_VERSION } from "@/lib/player-version";
 import { ls, native } from "./native";
 
@@ -59,6 +60,28 @@ async function internetWorks(): Promise<boolean> {
 
 let errors = 0;
 let watching = false;
+
+/**
+ * What could show as a flicker, counted since the page opened: clock corrections, times the whole menu was drawn from
+ * scratch (once is normal), freezes (over half a second without a new picture while the page is showing), and times the
+ * box's graphics were reset under the page.
+ */
+const steady = { clockFixes: 0, menuDraws: 0, freezes: 0, longestFreezeMs: 0, graphicsLost: 0 };
+export const count = (what: "clockFixes" | "menuDraws") => { steady[what]++; };
+function watchFrames() {
+  let last = 0;
+  const frame = (now: number) => {
+    const gap = now - last;
+    // (the first seconds, while everything loads, and time spent in the background don't count)
+    if (last && now > 15_000 && gap > 500) { steady.freezes++; steady.longestFreezeMs = Math.max(steady.longestFreezeMs, Math.round(gap)); }
+    last = now;
+    requestAnimationFrame(frame);
+  };
+  document.addEventListener("visibilitychange", () => { last = 0; });
+  // (this event doesn't bubble: caught on its way down)
+  window.addEventListener("contextlost", () => { steady.graphicsLost++; }, true);
+  requestAnimationFrame(frame);
+}
 /** Start of the page: note why it started, and watch for errors, network changes and being hidden. */
 export function watchPage() {
   if (watching || typeof window === "undefined") return;
@@ -66,6 +89,7 @@ export function watchPage() {
   const why = ls.get(RELOAD_REASON_KEY);
   if (why) ls.del(RELOAD_REASON_KEY);
   note("page_start", why || "the app or browser opened it");
+  watchFrames();
   const err = (text: string) => { if (++errors <= 5) note("js_error", text); };
   window.addEventListener("error", (e) => err(`${e.message || "error"}${e.filename ? ` (${e.filename.split("/").pop()}:${e.lineno})` : ""}`));
   window.addEventListener("unhandledrejection", (e) => err(String((e.reason as Error)?.message ?? e.reason ?? "promise rejected")));
@@ -142,5 +166,6 @@ function pageVitals(): Record<string, unknown> {
     ...(mem ? { pageMemMb: Math.round(mem.usedJSHeapSize / 1048576), pageMemLimitMb: Math.round(mem.jsHeapSizeLimit / 1048576) } : {}),
     screen: `${window.innerWidth}×${window.innerHeight}`,
     online: navigator.onLine,
+    ...steady, ...roundTrips(),
   };
 }

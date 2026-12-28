@@ -8,7 +8,7 @@ import { measure, serverNow } from "@/lib/clock";
 import { PLAYER_VERSION } from "@/lib/player-version";
 import { appHeader, followMove, ls, native } from "./native";
 import { TvStage } from "./TvStage";
-import { failReason, note, reloadBecause, sendDiag, watchPage } from "./diag";
+import { count, failReason, note, reloadBecause, sendDiag, watchPage } from "./diag";
 import { Home } from "./Home";
 import { probeVideos } from "./probe";
 
@@ -72,6 +72,11 @@ function keepAssets(design: Design | null) {
   } catch {}
 }
 
+/** Notes each time the menu is drawn from scratch: more than once for a page is a flash of black on the TV. */
+function CountDraws({ children }: { children: React.ReactNode }) {
+  useEffect(() => { count("menuDraws"); }, []);
+  return <>{children}</>;
+}
 /** Load the page again: the TV app (0.9.1+) keeps a picture of the menu on the screen meanwhile, a browser just reloads. */
 function refreshPage() {
   const n = native();
@@ -147,7 +152,7 @@ export default function Player() {
         const last = Number(ls.get(RELOADED_KEY) || 0);
         if (Date.now() - last > 10 * 60_000) { ls.set(RELOADED_KEY, String(Date.now())); reloadBecause("a newer menu page from Boardly"); refreshPage(); return; }
       }
-      if (measure(sent, received, Number(data.now))) setClockEpoch((n) => n + 1);
+      if (measure(sent, received, Number(data.now))) { count("clockFixes"); setClockEpoch((n) => n + 1); }
       if (data.unchanged && cached.current) {
         const was = cached.current;
         cached.current = { ...was, screenName: data.screenName, locationName: data.locationName, rotation: data.rotation ?? 0, part: data.part ?? null, offset: data.offset ?? 0 };
@@ -269,8 +274,8 @@ export default function Player() {
   return (
     <>
       {/* never keyed by the clock: a new key throws the whole menu away and draws it again, a flash of black on a TV */}
-      {hasMenu ? <ClockEpoch.Provider value={clockEpoch}><Slideshow design={config.design!} paused={home} onIndex={onIndex} clock={clock}
-        rotate={config.rotation ?? 0} part={config.part ?? null} /></ClockEpoch.Provider> : (
+      {hasMenu ? <ClockEpoch.Provider value={clockEpoch}><CountDraws><Slideshow design={config.design!} paused={home} onIndex={onIndex} clock={clock}
+        rotate={config.rotation ?? 0} part={config.part ?? null} /></CountDraws></ClockEpoch.Provider> : (
         <TvStage>
           <div className="kicker">{config.locationName.toUpperCase()}</div>
           <p className="lead">“{config.screenName}” is connected.<br />Choose a menu for it in the Boardly dashboard.</p>

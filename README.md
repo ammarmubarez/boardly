@@ -288,6 +288,10 @@ puts a picture of the screen on top first (`refreshPage()` in `MainActivity.kt`,
 once the new page says its menu is drawn (`BoardlyNative.painted()`), or after 20 s. When a TV corrects its clock the
 player keeps the menu as it is and only moves slides and shines to the right time (`ClockEpoch`); the `Slideshow` must
 never be given a `key` that changes with the clock, which draws the whole menu again.
+How often a clock correction happens depends on how long check-ins take (rarely at 0.2 s, every few minutes at 0.5 s).
+To check a TV that flickers, its readings (`screens.vitals`) count, since its page opened: `clockFixes`, `menuDraws`
+(1 is normal; more is a redraw, seen as black), `freezes` / `longestFreezeMs`, `graphicsLost`, and `checkinMs`.
+If all of those are quiet, the flicker is not drawn by the page: look at the box, its HDMI cable or the TV.
 
 **Offline alerts during opening hours.** Each store has opening hours (store page → *Opening hours*; 7 AM – 9 PM
 every day until someone sets them; a closing time before the opening time runs past midnight, the same time for both is
