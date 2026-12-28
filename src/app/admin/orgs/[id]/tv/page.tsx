@@ -29,7 +29,7 @@ export default async function FranchiseTvPage({ params }: { params: Promise<{ id
     `select id, name, city, timezone, tv_update_from as "from", tv_update_to as "to", open_hours from locations where org_id = $1 order by name`, [id]);
   const alerts = await alertSettings(id);
   const screens = await q<ScreenUpdateState & { id: string; name: string; location_id: string; app_version: string; simulated: boolean }>(
-    `select s.id, s.name, s.location_id, s.app_code, s.app_version, s.app_silent, s.auto_update_at, s.auto_update_code, s.auto_update_note,
+    `select s.id, s.name, s.location_id, s.app_code, s.app_version, s.app_silent, s.auto_update_at, s.auto_update_code, s.auto_update_note, s.vitals->>'android' as android,
             coalesce(s.device_info->>'ua', '') like '%BoardlySim%' as simulated
        from screens s join locations l on l.id = s.location_id
       where l.org_id = $1 and s.token_hash is not null order by l.name, s.name`, [id]);

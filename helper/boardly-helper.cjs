@@ -19,7 +19,7 @@ const os = require("node:os");
 const path = require("node:path");
 const readline = require("node:readline");
 
-const VERSION = "1.1.0";
+const VERSION = "1.2.0";
 // replaced when the .exe is built for a particular Boardly
 const BUILT_FOR = "__BOARDLY_SERVER__";
 const PKG = "com.boardly.player";
@@ -250,6 +250,9 @@ async function install(job, report, token) {
   // lets the app reopen by itself after a power cut (Android 10+)
   await run(a, ["-s", serial, "shell", "appops", "set", PKG, "SYSTEM_ALERT_WINDOW", "allow"], 20_000);
   await report("Allowed it to come back after a power cut");
+  // "Install unknown apps" for Boardly only: with it on, Android 12+ lets the app install its own updates without an OK
+  await run(a, ["-s", serial, "shell", "appops", "set", PKG, "REQUEST_INSTALL_PACKAGES", "allow"], 20_000);
+  await report("Allowed it to update itself");
 
   const hw = await hardware(a, serial);
   if (hw.serial || hw.mac) await report(`Noted its serial number${hw.mac ? " and MAC address" : ""}`);

@@ -48,6 +48,8 @@ export interface ScreenUpdateState {
   auto_update_code: number | null;
   auto_update_at: string | Date | null;
   auto_update_note: string | null;
+  /** its Android version ("12"), from the TV's own readings, when it has sent them */
+  android?: string | null;
 }
 
 /** A failed try that won't fix itself by trying again (the TV asked for an OK, or Boardly isn't allowed to install). */
@@ -56,13 +58,14 @@ export const stuckNote = (note: string | null) => !!note && /^(needs-ok|permissi
 /**
  * Whether to tell this TV to update now. `now` and the store's time zone and hours decide the quiet hours;
  * the screen's own record keeps it to one try every RETRY_MINUTES, and none after a try that can't work.
+ * `rush`: this app is being sent out now, whatever the hour.
  */
 export function shouldAutoUpdate(o: {
-  on: boolean; latest: number | null; screen: ScreenUpdateState; timeZone: string; from: number; to: number; now: Date;
+  on: boolean; latest: number | null; screen: ScreenUpdateState; timeZone: string; from: number; to: number; now: Date; rush?: boolean;
 }): boolean {
   const s = o.screen;
   if (!o.on || !o.latest || s.app_code < QUIET_UPDATE_APP || !s.app_silent || s.app_code >= o.latest) return false;
-  if (!inHours(localMinutes(o.now, o.timeZone), o.from, o.to)) return false;
+  if (!o.rush && !inHours(localMinutes(o.now, o.timeZone), o.from, o.to)) return false;
   if (s.auto_update_code === o.latest) {
     if (stuckNote(s.auto_update_note)) return false;
     if (s.auto_update_at && o.now.getTime() - new Date(s.auto_update_at).getTime() < RETRY_MINUTES * 60_000) return false;
@@ -84,6 +87,8 @@ export function updateStatus(s: ScreenUpdateState, latest: number | null, on: bo
   if (!latest || s.app_code >= latest) return { kind: "current" };
   if (s.app_code < 4) return { kind: "needs-ok", why: "Its app is too old to update itself. Install the new app once with Downloader." };
   if (s.app_code < QUIET_UPDATE_APP) return { kind: "needs-ok", why: "Press “Update the TV app” once while someone is at the store. After that it updates by itself." };
+  // Android could do it, but the TV's "Install unknown apps" switch is off for Boardly
+  if (!s.app_silent && Number.parseInt(s.android ?? "", 10) >= 12) return { kind: "needs-ok", why: "“Install unknown apps” is off for Boardly on this TV. Press “Update now” while someone is at the store and turn it on when the TV asks, or install from the Boardly Helper, which turns it on by itself. After that this TV updates by itself." };
   if (!s.app_silent) return { kind: "needs-ok", why: "This TV asks for an OK on every update (Fire TV, or Android before 12). Press “Update the TV app” while someone is at the store." };
   if (!on) return { kind: "off" };
   if (s.auto_update_code === latest && s.auto_update_note) {

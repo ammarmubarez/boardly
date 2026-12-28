@@ -804,6 +804,7 @@ check("TV app downloads without signing in", apk.status === 200 && apk.headers.g
   const installed = await jobDone(inst.id);
   check("helper: installs the app and connects the screen", installed?.status === "done" && installed.result?.screenName === "Helper TV" && installed.steps.some((s) => /Installing/.test(s)), JSON.stringify(installed));
   const calls = fs.readFileSync(adbLog, "utf8").trim().split("\n").map((l) => JSON.parse(l));
+  check("helper: lets the app install its own updates", calls.some((c) => c.includes("appops") && c.includes("REQUEST_INSTALL_PACKAGES")));
   check("helper: lets the app reopen after a power cut", calls.some((c) => c.includes("appops") && c.includes("SYSTEM_ALERT_WINDOW")));
   const start = calls.find((c) => c.includes("am") && c.includes("start"));
   const tvToken = start?.[start.indexOf("token") + 1];

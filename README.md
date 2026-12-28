@@ -261,6 +261,12 @@ So: getting 0.6 onto a TV with an older app needs one OK (*Update now* on the ta
 TV / Android 9–11 ask for an OK every time; those TVs are never updated at night, so no Install screen is left over a
 menu board. If Android asks for an OK during a quiet update anyway, the app calls it off and the tab says *Needs one OK*.
 TVs must be switched on during the hours.
+"Allowed to install apps" is Android's *Install unknown apps* switch for Boardly. The Boardly Helper (1.2+) turns it on
+when it installs the app; a TV set up before that needs it turned on once (*Update now* opens the setting on the TV), or
+the app installed again from the Helper.
+To send a new app out right away instead of waiting for the night, add `"rushUntil"` (an ISO time a few hours ahead) to
+`android/dist/version.json`: TVs that can update by themselves do so at their next check-in, one TV of a store at a time,
+the next once the one before is back on the new app.
 
 **See the screen and Restart the TV (app 0.7 for the picture).** In a screen's ··· menu on the store page.
 *See the screen* asks the TV what it shows (`snapshot_requested_at`, sent as `snapshotId` at its next check-in, so

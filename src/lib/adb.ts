@@ -146,6 +146,9 @@ export async function installOnTv(addr: { host: string; port: number }, serverPo
   const serverUrl = cloud ? `${cloud}/player` : `http://${me}:${serverPort}/player`;
   await run(adb, ["-s", serial, "shell", "appops", "set", PKG, "SYSTEM_ALERT_WINDOW", "allow"], 20_000);
   steps.push("Allowed it to start after a power cut");
+  // "Install unknown apps" for Boardly only: with it on, Android 12+ lets the app install its own updates without an OK
+  await run(adb, ["-s", serial, "shell", "appops", "set", PKG, "REQUEST_INSTALL_PACKAGES", "allow"], 20_000);
+  steps.push("Allowed it to update itself");
   const start = await run(adb, ["-s", serial, "shell", "am", "start", "-n", `${PKG}/.MainActivity`, "--es", "url", serverUrl], 20_000);
   if (/Error/i.test(start.out)) throw new AdbError(`Installed, but couldn't open the app: ${start.out.slice(-200)}`, "other");
   steps.push(`Opened it, pointed at ${serverUrl}`);

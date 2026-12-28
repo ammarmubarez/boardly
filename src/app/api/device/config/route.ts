@@ -7,7 +7,7 @@ import { moveTo } from "@/lib/cloud";
 import { PLAYER_VERSION } from "@/lib/player-version";
 import { appVersionOf, OUTAGE_MIN_MS, recordGap } from "@/lib/device";
 import { logTv, minutesText } from "@/lib/diagnostics";
-import { latestTvApp } from "@/lib/tv-app";
+import { latestTvApp, rushingTvApp } from "@/lib/tv-app";
 import { shouldAutoUpdate } from "@/lib/tv-updates";
 import { screenBack } from "@/lib/alerts";
 import { slideStartMs, staggerStart } from "@/lib/design";
@@ -75,13 +75,17 @@ export const GET = route(async (req) => {
   // the store's quiet hours and a newer TV app: tell this TV to update itself, quietly (see tv-updates.ts)
   const latest = latestTvApp();
   let autoUpdate: number | null = null;
-  if (app && latest && shouldAutoUpdate({
-    on: row.tv_auto_update, latest: latest.versionCode, timeZone: row.timezone, from: row.update_from, to: row.update_to, now: new Date(),
-    screen: { app_code: app.code, app_silent: app.silent, auto_update_at: row.auto_update_at, auto_update_code: row.auto_update_code, auto_update_note: row.auto_update_note },
-  })) {
-    autoUpdate = latest.versionCode;
-    await q("update screens set auto_update_at = now(), auto_update_code = $2, auto_update_note = case when auto_update_code = $2 then auto_update_note end where id = $1",
-      [row.screen_id, latest.versionCode]);
+  const due = { on: row.tv_auto_update, latest: latest?.versionCode ?? null, timeZone: row.timezone, from: row.update_from, to: row.update_to, now: new Date(),
+    screen: { app_code: app?.code ?? 0, app_silent: !!app?.silent, auto_update_at: row.auto_update_at, auto_update_code: row.auto_update_code, auto_update_note: row.auto_update_note } };
+  const quietHours = shouldAutoUpdate(due);
+  if (latest && (quietHours || shouldAutoUpdate({ ...due, rush: rushingTvApp() }))) {
+    // sent out during the day: one TV of a store at a time, the next only once the one before is back on the new app
+    const told = await q(
+      `update screens set auto_update_at = now(), auto_update_code = $2, auto_update_note = case when auto_update_code = $2 then auto_update_note end
+        where id = $1 and ($3 or not exists (select 1 from screens o where o.location_id = $4 and o.id <> $1 and o.auto_update_code = $2 and o.app_code < $2))
+        returning id`,
+      [row.screen_id, latest.versionCode, quietHours, row.location_id]);
+    if (told.length) autoUpdate = latest.versionCode;
   }
 
   // this store's own prices for a franchise-wide menu; they are part of the etag so a price change reaches the TV
