@@ -6,6 +6,7 @@ import { Avatar } from "./Avatar";
 import { Field, Kebab, Modal } from "./ui";
 import { Footer, useAction } from "./forms";
 import { Empty } from "./page";
+import { find } from "@/lib/match";
 
 export interface TeamRow {
   avatar_color?: string;
@@ -26,10 +27,8 @@ export function TeamTable({ rows, me, orgs, stores, showOrg }: { rows: TeamRow[]
   const [edit, setEdit] = useState<TeamRow | null>(null);
   const [reset, setReset] = useState<TeamRow | null>(null);
   const { run, error } = useAction();
-  const t = term.trim().toLowerCase();
-  const shown = useMemo(() => rows.filter((r) =>
-    (!t || [r.name, r.email, r.org_name, r.location_name].some((v) => v?.toLowerCase().includes(t)))
-    && (!store || (store === "owners" ? r.role === "org_owner" : r.location_id === store))), [rows, t, store]);
+  const shown = useMemo(() => find(rows, term, (r) => [r.name, r.email, r.org_name, r.location_name].join(" "), true).filter((r) =>
+    (!store || (store === "owners" ? r.role === "org_owner" : r.location_id === store))), [rows, term, store]);
 
   if (rows.length === 0) {
     return <Empty icon="org" title="No logins yet" text="Add a login for each owner and store manager. Everyone gets their own, so you can remove one person without affecting anyone else."

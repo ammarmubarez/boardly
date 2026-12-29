@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import type { OrgRef } from "@/lib/current-org";
 import { pickOrg, pickedOrg } from "@/lib/pick-org";
 import { CreateOrgDialog } from "./forms";
+import { find } from "@/lib/match";
 
 
 /** On a franchise's or store's own page: the sidebar follows to that franchise, however the page was reached. */
@@ -42,8 +43,7 @@ export function OrgSwitch({ name, sub, orgs, current }: { name: string; sub: str
     <span className="biz-text"><b>{name}</b><span>{sub}</span></span>
   </>);
   if (!orgs) return <div className="biz"><Link href="/admin" className="biz-btn">{face}</Link></div>;
-  const t = term.trim().toLowerCase();
-  const shown = orgs.filter((o) => !t || o.name.toLowerCase().includes(t)).slice(0, 50);
+  const shown = find(orgs, term, (o) => o.name, true).slice(0, 50);
   return (
     <div className="biz" ref={ref}>
       <button type="button" className={`biz-btn${open ? " on" : ""}`} aria-haspopup="menu" aria-expanded={open} aria-label={`${name}: switch franchise`} onClick={() => setOpen((o) => !o)}>

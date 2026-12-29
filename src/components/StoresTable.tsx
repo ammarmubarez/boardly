@@ -8,6 +8,7 @@ import { AddScreenDialog, EditLocationDialog } from "./forms";
 import { Empty } from "./page";
 import { FilterPill, Kebab, SearchBox } from "./ui";
 import type { OrgRef } from "@/lib/current-org";
+import { find } from "@/lib/match";
 
 const same = (v: string | null | undefined) => (v ?? "").trim().replace(/\s+/g, " ").toLowerCase();
 /** "ny" and "NY" are one state */
@@ -84,10 +85,9 @@ export function StoresTable({ rows, menus, emptyAction, franchises, franchise }:
   const place = locations.some((o) => o.value === f.place) ? f.place : "";
   const tvs = TV_STATES.find((s) => s.value === f.tvs);
   const menu = names.some((n) => (n || "-") === f.menu) ? f.menu : "";
-  const words = same(f.q).split(" ").filter(Boolean);
-  const text = (l: LocationRow) => same([l.name, l.address, l.city, l.state, l.zip, l.phone, l.enroll_code, `${l.enroll_code.slice(0, 4)} ${l.enroll_code.slice(4)}`, l.org_name].join(" "));
-  const shown = rows.filter((l) => words.every((w) => text(l).includes(w)) && inPlace(l, place) && (!tvs || tvs.has(l)) && (!menu || (menuOf(l) || "-") === menu));
-  const narrowed = !!(words.length || place || tvs || menu);
+  const text = (l: LocationRow) => [l.name, l.address, l.city, l.state, l.zip, l.phone, l.enroll_code, `${l.enroll_code.slice(0, 4)} ${l.enroll_code.slice(4)}`, l.org_name].join(" ");
+  const shown = find(rows, f.q, text, true).filter((l) => inPlace(l, place) && (!tvs || tvs.has(l)) && (!menu || (menuOf(l) || "-") === menu));
+  const narrowed = !!(f.q.trim() || place || tvs || menu);
   const clear = () => setF({ q: "", place: "", tvs: "", menu: "" });
   function pickFranchise(id: string) {
     const next = new URLSearchParams({ franchise: id });

@@ -240,10 +240,12 @@ select.ghost { background-color: transparent; }
 .main { padding: 32px 40px 80px; max-width: 1360px; width: 100%; min-width: 0; }
 
 /* ---------- page header / sections ---------- */
-.crumb { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--muted); margin-bottom: 10px; }
-.crumb a { text-decoration: none; }
-.crumb a:hover { color: var(--ink); text-decoration: underline; }
-.crumb i { font-style: normal; color: var(--faint); }
+.back-row { display: flex; align-items: center; gap: 14px; margin-bottom: 16px; }
+.back-btn { gap: 8px; padding: 0 16px 0 12px; min-width: 0; }
+.back-btn svg { flex: none; }
+.back-btn span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.back-above { font-size: 14px; color: var(--muted); white-space: nowrap; }
+.back-above:hover { color: var(--ink); text-decoration: underline; }
 .page-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; margin-bottom: 24px; flex-wrap: wrap; }
 .page-title h1 { font-size: 28px; font-weight: 700; line-height: 1.2; letter-spacing: -.02em; }
 .page-title p { margin: 6px 0 0; color: var(--muted); }
@@ -1885,7 +1887,7 @@ span.imp-col { display: inline-block; }
   .acct-item, .menu button { min-height: 44px; font-size: 15px; }
   .seg button { height: 36px; line-height: 36px; }
   .nav-toggle { height: 42px; }
-  .crumb a, .tbl .rowlink { display: inline-block; padding: 8px 0; margin: -8px 0; }
+  .back-above, .tbl .rowlink { display: inline-block; padding: 8px 0; margin: -8px 0; }
   button.hist-toggle, button.link { position: relative; }
   button.hist-toggle::after, button.link::after { content: ""; position: absolute; inset: -10px -6px; }
   .name-edit svg { opacity: 1; }

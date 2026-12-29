@@ -6,6 +6,7 @@ import { Kebab } from "./ui";
 import { TvLog } from "./TvLog";
 import { TvHardware } from "./TvHardware";
 import { HardwareField } from "./forms";
+import { find } from "@/lib/match";
 
 /**
  * Every TV in the user's stores: which are down (store, its address, which TV, since when), and each box's serial
@@ -17,9 +18,7 @@ export function TvList({ rows, initial }: { rows: TvRow[]; initial: "offline" | 
   const [diag, setDiag] = useState<TvRow | null>(null);
   const [hw, setHw] = useState<TvRow | null>(null);
   const offline = rows.filter((r) => !r.online);
-  const t = term.trim().toLowerCase();
-  const shown = (only === "offline" ? offline : rows).filter((r) => !t ||
-    [r.name, r.store, r.org_name, r.address, r.serial, r.mac, r.model].some((x) => x?.toLowerCase().includes(t)));
+  const shown = find(only === "offline" ? offline : rows, term, (r) => [r.name, r.store, r.org_name, r.address, r.serial, r.mac, r.model].join(" "), true);
   const since = (r: TvRow) => {
     if (!r.last_seen_at) return "Never checked in";
     const d = new Date(r.last_seen_at);
@@ -41,7 +40,7 @@ export function TvList({ rows, initial }: { rows: TvRow[]; initial: "offline" | 
         </label>
       </div>
       {shown.length === 0 ? (
-        <p className="muted tvs-none">{only === "offline" && !t ? "Every TV is online." : "No TVs match."}</p>
+        <p className="muted tvs-none">{only === "offline" && !term.trim() ? "Every TV is online." : "No TVs match."}</p>
       ) : (
         <div className="tbl-wrap"><table className="tbl tvs">
           <thead>

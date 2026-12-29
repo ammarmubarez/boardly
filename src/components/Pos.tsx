@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation";
 import { api } from "@/lib/client";
 import { cashCents, MAX_CARD_FEE, SYNC_CHOICES } from "@/lib/prices";
 import { Field, Kebab, Modal } from "./ui";
+import { find as matching, fold } from "@/lib/match";
 
 /** Connect a Square account: sign in with Square, or paste an access token from the seller's own Square app. */
 export function ConnectSquare({ orgId, oauth, another, storeId }: { orgId: string; oauth: boolean; another?: boolean; storeId?: string }) {
@@ -283,7 +284,7 @@ export function PosItems({ conn, rows, options, provider = "Square" }: { conn: s
   const linkedNow = (r: ItemRow) => (r.how === "auto" && !!r.variation) || r.how === "picked";
   const inView = (r: ItemRow) => only === "all" || (only === "linked" ? linkedNow(r) : only === "off" ? r.how === "off" : only === "suggested" ? r.how === "suggested" : !linkedNow(r) && r.how !== "off");
   const categories = useMemo(() => [...new Set(rows.map((r) => r.category).filter(Boolean))].sort((a, b) => a.localeCompare(b)), [rows]);
-  const shown = rows.filter((r) => inView(r) && matches(r.category, cat) && matches(`${r.name} ${r.size} ${r.category}`, find));
+  const shown = matching(matching(rows.filter(inView), cat, (r) => r.category), find, (r) => `${r.name} ${r.size} ${r.category}`);
   async function change(key: string, v: string) {
     setBusy(key); setErr(""); setNote("");
     try {
@@ -354,16 +355,9 @@ export function PosItems({ conn, rows, options, provider = "Square" }: { conn: s
   );
 }
 
-/** Lower case, accents dropped ("Café" finds "cafe"), punctuation as spaces. */
-const norm = (t: string) => t.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9.]+/g, " ").trim();
-/** Every word typed appears somewhere in the text, in any order ("pist crois" finds "Pistachio Croissant"). */
-function matches(text: string, typed: string) {
-  const t = norm(text);
-  return norm(typed).split(" ").every((w) => !w || t.includes(w));
-}
 /** How alike two names are, by the words they share (for "Closest names"). */
 function likeness(a: string, b: string) {
-  const wa = new Set(norm(a).split(" ").filter((w) => w.length > 2)), wb = norm(b).split(" ").filter((w) => w.length > 2);
+  const wa = new Set(fold(a).split(" ").filter((w) => w.length > 2)), wb = fold(b).split(" ").filter((w) => w.length > 2);
   let n = 0;
   for (const w of wb) if (wa.has(w) || [...wa].some((x) => x.startsWith(w.slice(0, 4)) || w.startsWith(x.slice(0, 4)))) n++;
   return n / Math.max(1, Math.max(wa.size, wb.length));
@@ -393,7 +387,7 @@ function ItemPicker({ label, value, autoLabel, options, want, provider, disabled
     if (!open) return [];
     const fixed = [{ id: "auto", label: `Link by name (${autoLabel.startsWith("Matched") ? autoLabel.replace("Matched by name: ", "") : "none found"})`, group: "" },
       { id: "off", label: "Don't sync this price", group: "" }];
-    if (typed.trim()) return [...fixed.filter((f) => matches(f.label, typed)), ...options.filter((o) => matches(o.label, typed)).slice(0, 200).map((o) => ({ ...o, group: `${provider} items` }))];
+    if (typed.trim()) return [...matching(fixed, typed, (f) => f.label), ...matching(options, typed, (o) => o.label).slice(0, 200).map((o) => ({ ...o, group: `${provider} items` }))];
     const close = options.map((o) => ({ o, s: likeness(o.label.replace(/ — .*$/, ""), want) })).filter((x) => x.s >= 0.34)
       .sort((a, b) => b.s - a.s).slice(0, 6).map(({ o }) => ({ ...o, group: "Closest names" }));
     const ids = new Set(close.map((c) => c.id));

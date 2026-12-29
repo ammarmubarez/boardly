@@ -921,4 +921,15 @@ check("TV app downloads without signing in", apk.status === 200 && apk.headers.g
   fs.rmSync(tmp, { recursive: true, force: true });
 }
 
+// ------------------------------------------------------------ searching forgives accents and typos
+{
+  const { find } = await import("../src/lib/match.ts");
+  const stores = ["Mokafé - Steinway", "Mokafe - Test", "Mokafé - Bay Ridge", "Harbor - Boston"];
+  const got = (t) => find(stores, t, (s) => s, true).join("|");
+  check("search: “mokafe” and “Mokafé” find the same stores", got("mokafe") === stores.slice(0, 3).join("|") && got("Mokafé") === got("mokafe"));
+  check("search: a typo still finds the store", got("stienway") === stores[0] && got("bay rigde") === stores[2] && got("bayridge") === stores[2] && got("harbour") === stores[3], got("stienway"));
+  check("search: something else finds nothing", got("pizza") === "" && got("12345") === "");
+  check("search: an exact match isn't mixed with near ones", find(["Mocha", "Matcha", "Latte"], "mocha", (s) => s).join() === "Mocha");
+}
+
 console.log(`\n${passed} checks passed${process.exitCode ? ", with FAILURES" : ""}`);

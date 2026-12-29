@@ -25,13 +25,13 @@ export async function StoreHead({ u, loc, on, inside, sub, actions }: {
   const stores = manager || inside ? [] : await q<{ id: string; name: string }>("select id, name from locations where org_id = $1 order by name", [loc.org_id]);
   // where the store sits: the Boardly team came through its company, an owner from their stores
   const org = u.role === "platform_admin" ? await q1<{ name: string }>("select name from organizations where id = $1", [loc.org_id]) : null;
-  const up = org ? <><Link href="/admin/franchises">Franchises</Link><i>/</i><Link href={`/admin/locations?franchise=${loc.org_id}`}>{org.name}</Link></> : <Link href="/admin/locations">Stores</Link>;
+  const up = org ? { href: `/admin/locations?franchise=${loc.org_id}`, label: org.name } : { href: "/admin/locations", label: "Stores" };
   const tabs = (Object.keys(TITLE) as Tab[]).filter((t) => t !== "files" || managesFiles(u));
   return (
     <>
       <PageHead
-        crumb={inside ? <>{!manager && <>{up}<i>/</i><Link href={base}>{loc.name}</Link><i>/</i></>}<Link href={href(on)}>{TITLE[on]}</Link><i>/</i><span>{inside}</span></>
-          : manager ? undefined : up}
+        back={inside ? { href: href(on), label: TITLE[on] } : manager ? undefined : up}
+        above={manager ? undefined : inside ? { href: base, label: loc.name } : org ? { href: "/admin/franchises", label: "All franchises" } : undefined}
         title={inside ?? (manager ? (on === "tvs" ? loc.name : TITLE[on]) : stores.length > 1 ? <StoreSwitch stores={stores} current={loc.id} tab={on === "tvs" ? "" : `/${on}`} /> : loc.name)}
         sub={sub ?? (place || undefined)} actions={actions} />
       {!manager && !inside && (

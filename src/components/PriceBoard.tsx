@@ -7,6 +7,7 @@ import { api } from "@/lib/client";
 import { FilterPill, SearchBox } from "./ui";
 import { PriceEverywhere } from "./PriceEverywhere";
 import { PriceMany, type ManyPrices } from "./PriceMany";
+import { find } from "@/lib/match";
 
 /** One line of the list: an item with its sizes. */
 interface PriceRow { name: string; category: string; cells: Record<string, PriceItem> }
@@ -107,12 +108,11 @@ export function PriceBoard({ list, store, ai, others }: {
     } catch (e: any) { setError(e.message); } finally { setSending(false); }
   }
 
-  const words = same(term).split(" ").filter(Boolean);
   const names = [...new Map(list.items.map((it) => [same(it.category), it.category || "Other"]))].map(([value, label]) => ({ value: value || "-", label }));
-  const shown = list.items.filter((it) => words.every((w) => `${it.category} ${it.name} ${it.size}`.toLowerCase().includes(w)) && (!section || (same(it.category) || "-") === section));
+  const shown = find(list.items, term, (it) => `${it.category} ${it.name} ${it.size}`).filter((it) => (!section || (same(it.category) || "-") === section));
   const differs = new Set(list.items.filter((it) => Object.keys(it.own).length).map((it) => `${same(it.category)}|${same(it.name)}`));
   const visible = only ? shown.filter((it) => differs.has(`${same(it.category)}|${same(it.name)}`)) : shown;
-  const narrowed = words.length > 0 || !!section || !!only;
+  const narrowed = !!term.trim() || !!section || !!only;
 
   function change(m: ManyPrices) {
     const pool = m.items === "shown" ? visible : m.items ? list.items.filter((it) => (same(it.category) || "-") === m.items) : list.items;

@@ -7,6 +7,7 @@ import { api } from "@/lib/client";
 import { FitThumb } from "./FitThumb";
 import { Kebab, Modal, SearchBox } from "./ui";
 import { Footer, useAction } from "./forms";
+import { find } from "@/lib/match";
 
 type Store = { id: string; name: string };
 /** `menu`: what it shows now, its own pick or its store's default */
@@ -29,8 +30,8 @@ export function MenuCards({ menus, tvs, store, others, from, create, manager }: 
   const [dialog, setDialog] = useState<{ k: "tvs" | "own" | "copy"; menu: MenuCard } | null>(null);
   const [note, setNote] = useState("");
   const { error, run } = useAction();
-  const t = term.trim().toLowerCase();
-  const found = menus.filter((m) => m.name.toLowerCase().includes(t));
+  const t = term.trim();
+  const found = find(menus, term, (m) => m.name);
   const elsewhere = (m: MenuCard) => new Set(tvs.filter((x) => x.menu === m.id && x.location_id !== store.id).map((x) => x.location_id)).size;
   function del(m: MenuCard) {
     const n = elsewhere(m);
@@ -126,7 +127,7 @@ function CopyToStores({ menu, stores, onClose, onDone }: { menu: MenuCard; store
   const { busy, error, run } = useAction();
   const [picked, setPicked] = useState<string[]>([]);
   const [term, setTerm] = useState("");
-  const shown = stores.filter((s) => s.name.toLowerCase().includes(term.trim().toLowerCase()));
+  const shown = find(stores, term, (s) => s.name, true);
   const all = shown.length > 0 && shown.every((s) => picked.includes(s.id));
   return (
     <Modal open onClose={onClose} title={`Copy “${short(menu)}” to`}>

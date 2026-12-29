@@ -10,6 +10,7 @@ import type { FileRow } from "@/lib/files";
 import { Field, FilterPill, Kebab, Modal, SearchBox } from "./ui";
 import { MediaThumb } from "./MediaThumb";
 import { Footer, useAction } from "./forms";
+import { find as matching } from "@/lib/match";
 
 type Store = { id: string; name: string };
 type MenuOpt = { id: string; name: string; shared: boolean };
@@ -64,11 +65,9 @@ export function FilesManager({ orgId, store, files, menus, manager }: {
   /** the menus this store can show that have it */
   const here = (f: FileRow) => f.usedOn.filter((m) => !m.location_id || m.location_id === store.id);
   const unused = files.filter((f) => !here(f).length), used = files.filter((f) => here(f).length);
-  const words = find.trim().toLowerCase();
-  const narrowed = !!(words || kind);
-  const shown = useMemo(() => files.filter((f) =>
-    (!kind || (kind === "videos") === isVideo(f))
-    && (!words || f.filename.toLowerCase().includes(words) || f.usedOn.some((m) => m.name.toLowerCase().includes(words)))), [files, kind, words]);
+  const narrowed = !!(find.trim() || kind);
+  const shown = useMemo(() => matching(files, find, (f) => [f.filename.replace(/[._]/g, " "), f.filename, ...f.usedOn.map((m) => m.name)].join(" "))
+    .filter((f) => !kind || (kind === "videos") === isVideo(f)), [files, kind, find]);
   const selected = files.filter((f) => picked.has(f.id));
   const toggle = (id: string) => setPicked((p) => { const n = new Set(p); if (n.has(id)) n.delete(id); else n.add(id); return n; });
 

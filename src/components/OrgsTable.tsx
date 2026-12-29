@@ -7,6 +7,7 @@ import { CreateLocationDialog, CreateOrgButton, EditOrgDialog } from "./forms";
 import { Empty } from "./page";
 import { pickOrg } from "@/lib/pick-org";
 import { Kebab, SearchBox } from "./ui";
+import { find } from "@/lib/match";
 
 /** Matching stores named under a company while searching; the rest are a click away on its stores list. */
 const STORES_NAMED = 5;
@@ -18,12 +19,12 @@ export function OrgsTable({ orgs, stores }: { orgs: StoreFormOrg[]; stores: Pick
   const [dialog, setDialog] = useState<{ k: "store" | "name"; org: StoreFormOrg } | null>(null);
   const router = useRouter();
   if (orgs.length === 0) return <Empty icon="org" title="No franchises yet" text="Create the first brand and give its owner a login." action={<CreateOrgButton />} />;
-  const words = term.trim().toLowerCase().split(/\s+/).filter(Boolean);
-  const hit = (...v: string[]) => { const t = v.join(" ").toLowerCase(); return words.every((w) => t.includes(w)); };
+  const found = term.trim() ? find(stores, term, (s) => [s.name, s.address, s.city, s.state, s.enroll_code].join(" "), true) : [];
+  const named = new Set(find(orgs, term, (o) => o.name, true));
   const rows = orgs.map((org) => {
     const list = stores.filter((s) => s.org_id === org.id);
-    const found = words.length ? list.filter((s) => hit(s.name, s.address, s.city, s.state, s.enroll_code)) : [];
-    return { org, list, found, show: !words.length || hit(org.name) || found.length > 0 };
+    const here = found.filter((s) => s.org_id === org.id);
+    return { org, list, found: here, show: named.has(org) || here.length > 0 };
   }).filter((r) => r.show);
   // these pages are about the franchise being worked in, so it becomes this one
   const go = (id: string, href: string) => { pickOrg(id); router.push(href); router.refresh(); };

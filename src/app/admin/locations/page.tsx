@@ -1,4 +1,3 @@
-import Link from "next/link";
 import { redirect } from "next/navigation";
 import { LiveRefresh } from "@/components/LiveRefresh";
 import { requireUser } from "@/lib/auth";
@@ -25,7 +24,7 @@ export default async function StoresPage({ searchParams }: { searchParams: Promi
     <>
       {!all && asked && <InOrg id={org.id} />}
       {admin
-        ? <PageHead crumb={<Link href="/admin/franchises">Franchises</Link>} title={all ? "All stores" : org.name} actions={add}
+        ? <PageHead back={{ href: "/admin/franchises", label: "All franchises" }} title={all ? "All stores" : org.name} actions={add}
             sub={`${rows.length} store${rows.length === 1 ? "" : "s"}${all ? ` in ${franchises.length} franchises` : ""}`} />
         : <PageHead title="Stores" sub={org.name} actions={add} />}
       <LiveRefresh every={20} />

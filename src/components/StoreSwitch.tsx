@@ -1,6 +1,7 @@
 "use client";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
+import { find } from "@/lib/match";
 
 /** The store's name at the top of its page: press it for the franchise's other stores, each opening on the same tab. */
 export function StoreSwitch({ stores, current, tab }: { stores: { id: string; name: string }[]; current: string; tab: string }) {
@@ -15,8 +16,7 @@ export function StoreSwitch({ stores, current, tab }: { stores: { id: string; na
     return () => { removeEventListener("pointerdown", away); removeEventListener("keydown", key); };
   }, [open]);
   const name = stores.find((s) => s.id === current)?.name ?? "";
-  const t = term.trim().toLowerCase();
-  const shown = stores.filter((s) => s.name.toLowerCase().includes(t));
+  const shown = find(stores, term, (s) => s.name, true);
   return (
     <span className="swap" ref={ref}>
       <button type="button" className="swap-btn" aria-haspopup="menu" aria-expanded={open} aria-label={`${name}: switch store`} onClick={() => { setOpen((o) => !o); setTerm(""); }}>

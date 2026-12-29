@@ -2,10 +2,21 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
 
-export function PageHead({ title, sub, actions, crumb }: { title: ReactNode; sub?: ReactNode; actions?: ReactNode; crumb?: ReactNode }) {
+export interface Up { href: string; label: string }
+
+/** A page's top: its name, its buttons, and on a page inside another a Back button to that one (`above`: the one over it, as a link). */
+export function PageHead({ title, sub, actions, back, above }: { title: ReactNode; sub?: ReactNode; actions?: ReactNode; back?: Up; above?: Up }) {
   return (
     <>
-      {crumb && <div className="crumb">{crumb}</div>}
+      {back && (
+        <nav className="back-row" aria-label="Back">
+          <Link className="btn secondary back-btn" href={back.href}>
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="M19 12H5M11 6l-6 6 6 6" /></svg>
+            <span>{back.label}</span>
+          </Link>
+          {above && <Link className="back-above" href={above.href}>{above.label}</Link>}
+        </nav>
+      )}
       <div className="page-head">
         <div className="page-title"><h1>{title}</h1>{sub && <p>{sub}</p>}</div>
         {actions && <div className="page-actions">{actions}</div>}
