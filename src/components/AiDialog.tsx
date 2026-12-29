@@ -5,7 +5,7 @@ import type { AiStatus } from "@/lib/ai-config";
 import { Modal } from "./ui";
 import { AiSettings } from "./AiSettings";
 
-/** Set up a store's (or the franchise's) AI key in a dialog, from the Stores tree or the franchise's AI tab. */
+/** Set up a store's (or the franchise's) AI key in a dialog, from the Stores list or the franchise's AI tab. */
 export function AiDialog({ orgId, storeId, name, onClose }: { orgId: string; storeId?: string; name: string; onClose: () => void }) {
   const router = useRouter();
   const [status, setStatus] = useState<AiStatus | null>(null);

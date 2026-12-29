@@ -4,7 +4,8 @@
  * Reference: Square Dashboard dialogs (X close top-left, title, footer with Cancel + black Save) and the
  * bordered inputs with the label inside the box.
  */
-import { cloneElement, isValidElement, useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { cloneElement, isValidElement, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
+import { createPortal } from "react-dom";
 
 /**
  * Closes a dialog when the dark area around it is pressed. The press has to start and end there: selecting text out of a
@@ -74,30 +75,53 @@ function FieldSlot({ id, children }: { id: string; children: ReactNode }) {
 
 export interface MenuItem { label: string; onClick: () => void; danger?: boolean; disabled?: boolean }
 
+/**
+ * The list a "···" or Actions button opens. It's drawn over the page, not inside the button's table or window, so a short
+ * list can't cut it off; it opens upward when there's no room below, and closes when the page moves under it.
+ */
+function DropMenu({ from, items, onClose }: { from: RefObject<HTMLElement | null>; items: MenuItem[]; onClose: () => void }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [at, setAt] = useState<{ top: number; left: number } | null>(null);
+  const closing = useRef(onClose);
+  useEffect(() => { closing.current = onClose; });
+  useLayoutEffect(() => {
+    if (!from.current || !ref.current) return;
+    const b = from.current.getBoundingClientRect(), w = ref.current.offsetWidth, h = ref.current.offsetHeight, edge = 8, gap = 4;
+    const below = b.bottom + gap, above = b.top - gap - h;
+    const top = below + h <= innerHeight - edge || above < edge ? Math.min(below, Math.max(edge, innerHeight - edge - h)) : above;
+    setAt({ top, left: Math.max(edge, Math.min(b.right, document.documentElement.clientWidth - edge) - w) });
+  }, [from]);
+  // the keyboard goes along into the list, and back to its button on Escape
+  useEffect(() => { if (at) ref.current?.querySelector<HTMLElement>("button:not(:disabled)")?.focus({ preventScroll: true }); }, [at]);
+  useEffect(() => {
+    const inside = (t: EventTarget | null) => t instanceof Node && (ref.current?.contains(t) || from.current?.contains(t));
+    const away = (e: Event) => { if (!inside(e.target)) closing.current(); };
+    const moved = (e: Event) => { if (!(e.target instanceof Node && ref.current?.contains(e.target))) closing.current(); };
+    const key = (e: KeyboardEvent) => { if (e.key !== "Escape") return; from.current?.querySelector("button")?.focus(); closing.current(); };
+    addEventListener("pointerdown", away); addEventListener("keydown", key); addEventListener("scroll", moved, true); addEventListener("resize", moved);
+    return () => { removeEventListener("pointerdown", away); removeEventListener("keydown", key); removeEventListener("scroll", moved, true); removeEventListener("resize", moved); };
+  }, [from]);
+  return createPortal(
+    <div className="menu" role="menu" ref={ref} style={at ? at : { top: 0, left: 0, visibility: "hidden" }}>
+      {items.map((it) => (
+        <button type="button" key={it.label} role="menuitem" className={it.danger ? "danger" : ""} disabled={it.disabled}
+          onClick={() => { onClose(); it.onClick(); }}>{it.label}</button>
+      ))}
+    </div>,
+    document.body,
+  );
+}
+
 /** "···" overflow button with a dropdown. */
 export function Kebab({ items, label = "More actions" }: { items: MenuItem[]; label?: string }) {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (!open) return;
-    const close = (e: MouseEvent) => { if (!ref.current?.contains(e.target as Node)) setOpen(false); };
-    const key = (e: KeyboardEvent) => { if (e.key === "Escape") setOpen(false); };
-    window.addEventListener("pointerdown", close); window.addEventListener("keydown", key);
-    return () => { window.removeEventListener("pointerdown", close); window.removeEventListener("keydown", key); };
-  }, [open]);
   return (
     <div className="kebab" ref={ref}>
       <button type="button" className="icon" aria-label={label} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
         <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden><circle cx="5" cy="12" r="2" /><circle cx="12" cy="12" r="2" /><circle cx="19" cy="12" r="2" /></svg>
       </button>
-      {open && (
-        <div className="menu" role="menu">
-          {items.map((it) => (
-            <button type="button" key={it.label} role="menuitem" className={it.danger ? "danger" : ""} disabled={it.disabled}
-              onClick={() => { setOpen(false); it.onClick(); }}>{it.label}</button>
-          ))}
-        </div>
-      )}
+      {open && <DropMenu from={ref} items={items} onClose={() => setOpen(false)} />}
     </div>
   );
 }
@@ -106,25 +130,12 @@ export function Kebab({ items, label = "More actions" }: { items: MenuItem[]; la
 export function ActionsMenu({ items, label = "Actions" }: { items: MenuItem[]; label?: string }) {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (!open) return;
-    const close = (e: MouseEvent) => { if (!ref.current?.contains(e.target as Node)) setOpen(false); };
-    window.addEventListener("pointerdown", close);
-    return () => window.removeEventListener("pointerdown", close);
-  }, [open]);
   return (
     <div className="kebab" ref={ref}>
       <button type="button" className="secondary" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
         {label} <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden><path d="M6 9l6 6 6-6" /></svg>
       </button>
-      {open && (
-        <div className="menu" role="menu">
-          {items.map((it) => (
-            <button type="button" key={it.label} role="menuitem" className={it.danger ? "danger" : ""} disabled={it.disabled}
-              onClick={() => { setOpen(false); it.onClick(); }}>{it.label}</button>
-          ))}
-        </div>
-      )}
+      {open && <DropMenu from={ref} items={items} onClose={() => setOpen(false)} />}
     </div>
   );
 }

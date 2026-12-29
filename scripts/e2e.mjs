@@ -191,6 +191,14 @@ check("owner can't open another franchise's page", (await page(owner, `/admin/or
   check("a store's Settings tab leads to Point of sale and AI", set.status === 200 && set.text.includes(`/admin/locations/${locB.id}/pos`) && set.text.includes(`/admin/locations/${locB.id}/ai`));
   check("a manager opens only their own store's Settings", (await page(mgr, `/admin/locations/${locB.id}/settings`)).status === 200 && (await page(mgr, `/admin/locations/${locA.id}/settings`)).status === 404);
   check("the Franchises page is the Boardly team's", (await page(owner, "/admin/franchises")).status === 404 && (await page(admin, "/admin/franchises")).status === 200);
+  {
+    const list = await full(admin, "/admin/franchises"), one = await full(admin, `/admin/locations?franchise=${otherOrg.id}`), ownSide = await full(owner, "/admin/locations"), peek = await full(owner, `/admin/locations?franchise=${otherOrg.id}`);
+    const side = (t) => t.slice(t.indexOf('id="nav-list"'), t.indexOf("</nav>", t.indexOf('id="nav-list"')));
+    check("Franchises lists the companies, each leading to its stores", list.text.includes(`/admin/locations?franchise=${org.id}`) && list.text.includes(`/admin/locations?franchise=${otherOrg.id}`));
+    check("opening a franchise lists only its stores", one.text.includes(otherLoc.name) && !one.text.includes(`/admin/locations/${locB.id}"`));
+    check("the Boardly team has Franchises in the sidebar, an owner has Stores", side(list.text).includes("Franchises") && !side(list.text).includes("Stores") && side(ownSide.text).includes("Stores") && !side(ownSide.text).includes("Franchises"));
+    check("an owner can't list another franchise's stores by its address", peek.text.includes(locB.name) && !peek.text.includes(otherLoc.name));
+  }
   // the switcher's cookie never opens a franchise the login may not see
   check("the franchise switcher can't open another franchise", (await full({ cookie: `${owner.cookie}; boardly_org=${otherOrg.id}` }, "/admin")).text.includes(org.name)
     && !(await full({ cookie: `${owner.cookie}; boardly_org=${otherOrg.id}` }, "/admin")).text.includes(otherOrg.name));

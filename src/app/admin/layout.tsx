@@ -28,13 +28,14 @@ export default async function AdminLayout({ children }: { children: React.ReactN
     { href: `${base}/settings`, label: "Settings", icon: "gear", match: `${base}/settings`, also: [`${base}/pos`, `${base}/ai`] },
   ] : [
     { href: "/admin", label: "Home", icon: "home", also: ["/admin/tvs"] },
-    { href: "/admin/locations", label: "Stores", icon: "store" },
+    // the Boardly team goes company → stores; an owner has one company, so its stores
+    admin ? { href: "/admin/franchises", label: "Franchises", icon: "franchise", also: ["/admin/locations"] } : { href: "/admin/locations", label: "Stores", icon: "store" },
     { href: "/admin/team", label: "Team", icon: "team" },
     { href: "/admin/history", label: "History", icon: "history", also: org ? [`/admin/orgs/${org.id}/history`] : undefined },
     ...(org ? [{ href: `/admin/orgs/${org.id}`, label: "Settings", icon: "gear" } as NavItem] : []),
   ];
   const team: NavItem[] = [
-    ...(admin ? [{ href: "/admin/franchises", label: "Franchises", icon: "franchise" }, { href: "/admin/analytics", label: "Analytics", icon: "chart" }] as NavItem[] : []),
+    ...(admin ? [{ href: "/admin/analytics", label: "Analytics", icon: "chart" }] as NavItem[] : []),
     { href: "/admin/simulator", label: "TV simulator", icon: "remote" },
   ];
   const online = cloudUrl();

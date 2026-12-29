@@ -470,7 +470,7 @@ export type ScreenForActions = {
 
 /**
  * A TV's ··· menu with everything that can be done to it (see the screen, diagnostic log, restart, update the app,
- * swap, disconnect, delete, …) and the dialogs those open. The store page and the Stores tree both use it.
+ * swap, disconnect, delete, …) and the dialogs those open. A TV's window uses it.
  */
 export function ScreenActions({ screen, others, lead = [], extra = [], label, buttons, onDeleted }: {
   screen: ScreenForActions;
@@ -803,39 +803,6 @@ export function AddScreenDialog({ locationId, storeName, menus, defaultMenuId, o
         </div>
         {error && <div className="err">{error}</div>}
         <div className="dialog-foot inner"><Footer busy={busy} onCancel={close} submit="Add TV" /></div>
-      </form>
-    </Modal>
-  );
-}
-
-/** Rename a screen, change what it shows, or delete it, from anywhere (the Stores tree). */
-export function EditScreenDialog({ screen, menus, defaultMenuId, onClose }: {
-  screen: { id: string; name: string; menu_id: string | null; claimed: boolean };
-  menus: PickerMenu[];
-  defaultMenuId?: string | null;
-  onClose: () => void;
-}) {
-  const { busy, error, run, setError } = useAction();
-  const [name, setName] = useState(screen.name);
-  const [menuId, setMenuId] = useState(screen.menu_id ?? "");
-  const close = () => { setError(""); onClose(); };
-  return (
-    <Modal open onClose={close} title={`Edit ${screen.name}`} width={776}>
-      <form onSubmit={(e) => { e.preventDefault(); run(() => api("PATCH", `/api/screens/${screen.id}`, { name: name.trim(), menuId: menuId || null }), close); }}>
-        <Field label="Screen name"><input value={name} onChange={(e) => setName(e.target.value)} required maxLength={100} autoFocus /></Field>
-        <div className="fld-wrap"><div className="mpick-label">Shows</div>
-          <MenuPicker menus={menus} value={menuId} onChange={setMenuId} defaultMenuId={defaultMenuId} />
-          {screen.claimed && <div className="fld-hint">The TV changes within 30 seconds.</div>}
-        </div>
-        {error && <div className="err">{error}</div>}
-        <div className="dialog-foot inner">
-          <Footer busy={busy} onCancel={close} submit="Save" extra={
-            <button type="button" className="link danger" disabled={busy}
-              onClick={() => { if (confirm(`Delete "${screen.name}"?${screen.claimed ? " Its TV will return to the code-entry screen." : ""}`)) run(() => api("DELETE", `/api/screens/${screen.id}`), close); }}>
-              Delete screen
-            </button>
-          } />
-        </div>
       </form>
     </Modal>
   );

@@ -319,7 +319,7 @@ a.tile-link small { white-space: nowrap; overflow: hidden; text-overflow: ellips
 
 /* overflow menus */
 .kebab { position: relative; display: inline-block; }
-.menu { position: absolute; right: 0; top: calc(100% + 4px); min-width: 200px; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 8px 24px #0000001f; padding: 6px; z-index: 20; display: flex; flex-direction: column; }
+.menu { position: fixed; max-height: calc(100dvh - 16px); overflow-y: auto; min-width: 200px; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 8px 24px #0000001f; padding: 6px; z-index: 200; display: flex; flex-direction: column; }
 .menu button { justify-content: flex-start; background: transparent; border-radius: 6px; height: 36px; font-weight: 500; padding: 0 10px; width: 100%; }
 .menu button:hover { background: var(--soft); }
 
@@ -716,22 +716,7 @@ ul.list li:last-child { border-bottom: 0; }
 .job-steps li.done::before { content: ""; width: 14px; height: 14px; flex: none; border-radius: 50%; background: var(--ok) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='3.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 12.5l4 4 8-9'/%3E%3C/svg%3E") center/10px no-repeat; }
 .job-steps li.now { color: var(--muted); }
 
-/* Stores tree: franchise → store → TV */
 .toolbar-end { margin-left: auto; display: inline-flex; gap: 8px; align-items: center; font-size: 13px; }
-.tbl.tree .t-name { display: inline-flex; align-items: center; gap: 8px; }
-.tbl.tree .t-name small { display: block; font-weight: 400; color: var(--muted); font-size: 12px; }
-.tbl.tree .t-chev { display: inline-grid; place-items: center; width: 22px; height: 22px; padding: 0; border: 0; border-radius: 6px; background: none; color: var(--muted); cursor: pointer; flex: none; }
-.tbl.tree .t-chev:hover { background: var(--soft); color: var(--ink); }
-.tbl.tree .t-chev svg { transition: transform .15s; }
-.tbl.tree .t-chev-space { display: inline-block; width: 22px; flex: none; }
-.tbl.tree .t-icon { color: var(--muted); flex: none; }
-.tbl.tree tr.t-org td { background: var(--row-hover); border-top: 1px solid var(--line); }
-.tbl.tree tr.t-org .rowlink { font-size: 14.5px; }
-.tbl.tree tr.t-screen td { font-size: 13px; padding-top: 8px; padding-bottom: 8px; }
-.t-status { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
-.t-status .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--line-2); display: inline-block; }
-.t-status .dot.on { background: var(--ok); }
-.t-status .dot.off { background: var(--bad); }
 
 /* Team */
 .avatar.sm { width: 32px; height: 32px; font-size: 12px; flex: none; }
@@ -1134,14 +1119,6 @@ button.hist-toggle:hover { background: none; text-decoration: underline; }
 .th-dots span.on { width: 40px; background: #fff; }
 .th-count { margin-left: 16px; font-size: 22px; color: #ffffff99; }
 
-/* Stores tree: the menu a store or TV shows, with a picture of its first slide (bigger on hover) */
-.t-showing { display: inline-flex; align-items: center; gap: 12px; vertical-align: middle; }
-.t-thumb { position: relative; flex: none; width: 80px; height: 45px; border-radius: 6px; background: #111; border: 1px solid var(--line); line-height: 0; }
-.t-thumb > div:first-child { border-radius: 5px; overflow: hidden; }
-.t-thumb-none { display: block; width: 100%; height: 100%; }
-.t-thumb-big { position: absolute; z-index: 30; left: 0; top: calc(100% + 8px); width: 400px; height: 225px; border-radius: 10px; overflow: hidden;
-  background: #111; border: 1px solid var(--line); box-shadow: 0 18px 48px #0006; pointer-events: none; }
-tr:nth-last-child(-n+2) .t-thumb-big { top: auto; bottom: calc(100% + 8px); }
 
 .mpick-label { font-size: 12px; color: var(--muted); margin: 0 2px 8px; }
 /* Menu picker in the screen dialogs: cards with a picture of each menu, like the TV's "Choose the menu" */
@@ -1256,8 +1233,6 @@ tr:nth-last-child(-n+2) .t-thumb-big { top: auto; bottom: calc(100% + 8px); }
 .mcard-new:hover { border-color: var(--border-hover); color: var(--ink); background: transparent; }
 .mcard-new b { color: var(--ink); font-size: 15px; }
 .mcard-plus { width: 40px; height: 40px; border-radius: 50%; border: 1.5px solid currentColor; display: grid; place-items: center; font-size: 26px; line-height: 1; }
-.t-store-menus { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
-.t-store code.mono { white-space: nowrap; }
 
 /* ---------- display settings (Profile & settings → Appearance), set on <html> by THEME_SCRIPT ---------- */
 :root { --accent-hover: color-mix(in srgb, var(--accent) 84%, var(--bg)); }
@@ -1917,8 +1892,6 @@ span.imp-col { display: inline-block; }
   .shell .tbl select.ghost { padding-right: 26px; text-overflow: ellipsis; }
   /* 16px to the iPad, drawn at three quarters so a table still fits its columns */
   .shell .hw-field input.ghost { font-size: 16px; width: 188px; max-width: none; margin: -4px -47px -4px 0; transform: scale(.75); transform-origin: left center; }
-  .shell .t-chev { position: relative; }
-  .shell .t-chev::after { content: ""; position: absolute; inset: -11px; }
   .editor .rebuild-note .btn, .editor .rebuild-note button:not(.link) { height: 40px; line-height: 40px; }
   /* the editor */
   .editor .bar button.icon { width: 42px; height: 42px; }
@@ -2040,3 +2013,5 @@ button.more { margin-top: 14px; }
 .toolbar.filters { flex-wrap: wrap; gap: 8px; }
 .toolbar.filters .linkbtn { margin-left: 6px; font-size: 13.5px; }
 .tbl .linkbtn { height: auto; font-weight: 400; }
+/* the stores a search found, under their franchise */
+.found { list-style: none; margin: 6px 0 0; padding: 0; display: grid; gap: 4px; }

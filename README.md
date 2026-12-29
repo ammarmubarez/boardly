@@ -47,7 +47,7 @@ switches franchise at the top (kept in the `boardly_org` cookie; `src/lib/curren
 | Page | What it's for |
 |---|---|
 | **Home** | every TV as a picture of what it shows, store by store. Press a TV to edit its menu, show another one, see it live, or fix it. *List* shows the same TVs with serial numbers and app versions |
-| **Stores** | the stores. Open one for its tabs: **TVs**, **Menus**, **Prices**, **Files**, **History**, **Settings** (details, opening hours, store code, editor PIN, point of sale, AI, managers) |
+| **Stores** | an owner's stores (Boardly's team has **Franchises** here instead, see below). Open one for its tabs: **TVs**, **Menus**, **Prices**, **Files**, **History**, **Settings** (details, opening hours, store code, editor PIN, point of sale, AI, managers) |
 | **Team**, **History**, **Settings** | logins; every change with Undo; the logo screen, owners, TV alerts & updates, AI assistant |
 
 **Stores** has a search box (name, address, city, ZIP, phone, store code) and filters: *Location* (a city or a whole
@@ -59,8 +59,10 @@ On a store's page, pressing its name lists the other stores; picking one opens i
 with every store's menus, prices or files: the old addresses (`/admin/menus`, `/admin/prices`, `/admin/orgs/{id}/files`)
 go to the stores (`src/lib/to-store.ts`).
 
-Boardly's team also has **Franchises** (every franchise with its stores and TVs folded under it) and **Analytics**
-(including hosting usage and storage). A store manager's sidebar has only their store: TVs, Menus, Prices, Files (when
+Boardly's team has **Franchises** in place of Stores: one row per company using Boardly, with its number of stores and
+TVs. Opening one lists its stores (the same list an owner sees), and *All stores in one list* lists everyone's. ··· adds a
+store, renames the franchise, or opens its Team, History or Settings. The search finds a franchise or a store in one.
+They also have **Analytics** (including hosting usage and storage). A store manager's sidebar has only their store: TVs, Menus, Prices, Files (when
 the owners let them manage files), History, Settings.
 
 ### Menus: a store's own, or shared
@@ -79,8 +81,8 @@ Copies are made by `POST /api/menus/{id}/copy` (`src/lib/menu-copy.ts`), which w
 
 ## How a store gets connected
 
-1. You create the franchise (and owner login) with **Create franchise** (on Franchises, or the switcher at the top of the sidebar). Then click **Add store** on Stores. One dialog takes the store's name, address, phone and time zone, and which menu its TVs show: a franchise-wide menu, a copy of another location's menu, a new menu from a template, or "later". **Save & add another** keeps the dialog open for brands with many locations. A new store page shows a setup checklist until it has details, a menu, a screen and a connected TV.
-2. Each store has an **8-digit code** (on Stores, and in the store's Settings). Give it to the store.
+1. You create the franchise (and owner login) with **Create franchise** (on Franchises, or the switcher at the top of the sidebar). Then open it and click **Add store**. One dialog takes the store's name, address, phone and time zone, and which menu its TVs show: a franchise-wide menu, a copy of another location's menu, a new menu from a template, or "later". **Save & add another** keeps the dialog open for brands with many locations. A new store page shows a setup checklist until it has details, a menu, a screen and a connected TV.
+2. Each store has an **8-digit code** (on the list of stores, and in the store's Settings). Give it to the store.
 3. Optionally define the store's **screens** ahead of time (*Connect a TV* → *Add it now, connect it later*, e.g. "TV 1 – Drinks", "TV 2 – Food"), each with its own menu.
 4. Connect each TV. Either way works, and the TV's setup screen offers both:
    - **From a laptop (no remote needed):** open the Boardly app on the TV. It shows a 6-character code (e.g. `XUJ WMN`, valid 15 minutes, then a new one). On the store page click **Connect a TV**, type the code, and pick which screen it is (an existing one, which replaces any TV already on it, or a new screen with its name and menu). The TV switches over within ~3 seconds.

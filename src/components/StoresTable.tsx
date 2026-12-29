@@ -7,7 +7,6 @@ import { AiDialog } from "./AiDialog";
 import { AddScreenDialog, EditLocationDialog } from "./forms";
 import { Empty } from "./page";
 import { FilterPill, Kebab, SearchBox } from "./ui";
-import { pickOrg } from "@/lib/pick-org";
 import type { OrgRef } from "@/lib/current-org";
 
 const same = (v: string | null | undefined) => (v ?? "").trim().replace(/\s+/g, " ").toLowerCase();
@@ -91,13 +90,10 @@ export function StoresTable({ rows, menus, emptyAction, franchises, franchise }:
   const narrowed = !!(words.length || place || tvs || menu);
   const clear = () => setF({ q: "", place: "", tvs: "", menu: "" });
   function pickFranchise(id: string) {
-    if (id !== "all") pickOrg(id);
-    const next = new URLSearchParams();
-    if (id === "all") next.set("franchise", "all");
+    const next = new URLSearchParams({ franchise: id });
     if (f.q.trim()) next.set("q", f.q);
     if (f.tvs) next.set("tvs", f.tvs);
-    router.replace(`${path}${next.size ? `?${next}` : ""}`);
-    router.refresh();
+    router.replace(`${path}?${next}`);
   }
   const menusAt = (l: LocationRow) => menus.filter((m) => m.org_id === l.org_id && (!m.location_id || m.location_id === l.id));
   const close = () => setDialog(null);
