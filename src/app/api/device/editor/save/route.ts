@@ -3,6 +3,7 @@ import { q, q1 } from "@/lib/db";
 import { HttpError } from "@/lib/auth";
 import { dropCoveredVideos, validateDesign } from "@/lib/design";
 import { logActivity, screenSnapshot } from "@/lib/activity";
+import { copyName } from "@/lib/menu-copy";
 import { editorScreen, shownMenu, tvUser } from "@/lib/tv-editor";
 
 /**
@@ -33,10 +34,7 @@ export const POST = route(async (req) => {
 
   // a franchise-wide menu: a copy for this store
   const store = (await q1<{ name: string }>("select name from locations where id = $1", [s.location_id]))!.name;
-  let name = `${m.name} – ${store}`.slice(0, 100);
-  for (let i = 2; await q1("select 1 from menus where org_id = $1 and location_id = $2 and name = $3", [m.org_id, s.location_id, name]); i++) {
-    name = `${m.name} – ${store} ${i}`.slice(0, 100);
-  }
+  const name = await copyName(m, { id: s.location_id, name: store });
   const copy = (await q1<{ id: string; version: number }>(
     "insert into menus (org_id, location_id, name, design) values ($1,$2,$3,$4) returning id, version",
     [m.org_id, s.location_id, name, JSON.stringify(b.design)]))!;

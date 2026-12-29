@@ -1,5 +1,6 @@
 import { notFound } from "next/navigation";
-import { requireUser, getMenuFor, HttpError } from "@/lib/auth";
+import { requireUser, getMenuFor, HttpError, managesFiles } from "@/lib/auth";
+import { isId } from "@/lib/ids";
 import { q, q1 } from "@/lib/db";
 import MenuEditor from "./MenuEditor";
 import { aiFor } from "@/lib/ai-config";
@@ -8,21 +9,21 @@ import { PROVIDER_NAME } from "@/lib/ai-providers";
 
 export const dynamic = "force-dynamic";
 
-export default async function EditorPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ from?: string; tab?: string }> }) {
+export default async function EditorPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ from?: string; tab?: string; store?: string }> }) {
   const u = await requireUser();
   const { id } = await params;
-  const { from, tab } = await searchParams;
+  const { from, tab, store } = await searchParams;
   let menu: any;
   try { menu = await getMenuFor(u, id); } catch (e) { if (e instanceof HttpError) notFound(); throw e; }
   const org = await q1<{ name: string }>("select name from organizations where id = $1", [menu.org_id]);
   const loc = menu.location_id ? await q1<{ name: string }>("select name from locations where id = $1", [menu.location_id]) : null;
 
-  // Back goes to the store / franchise page the editor was opened from; otherwise the menu's own store or the franchise's Menus page.
-  let back = { href: "/admin/menus", label: "Menus" };
+  // Back goes to the store / franchise page the editor was opened from; otherwise the menu's own store or Home.
+  let back = { href: "/admin", label: "Home" };
   const fromStore = from?.match(/^\/admin\/locations\/([0-9a-f-]{36})(?:\/[a-z]+)?$/)?.[1];
   const fromOrg = from?.match(/^\/admin\/orgs\/([0-9a-f-]{36})(?:\/[a-z]+)?$/)?.[1];
-  if (u.role !== "location_manager" && (from === "/admin" || from === "/admin/menus")) {
-    back = { href: from, label: from === "/admin" ? "Home" : "Menus" };
+  if (u.role !== "location_manager" && from === "/admin") {
+    // Home, as it is
   } else if (fromStore) {
     const l = await q1<{ name: string }>("select name from locations where id = $1 and org_id = $2", [fromStore, menu.org_id]);
     if (l) back = { href: from!, label: l.name };
@@ -50,10 +51,16 @@ export default async function EditorPage({ params, searchParams }: { params: Pro
       where coalesce(s.menu_id, l.default_menu_id) = $1 and l.org_id = $2 and ($3::uuid is null or l.id = $3)
       order by lower(l.name), l.id, lower(s.name), s.created_at, s.id`,
     [menu.id, menu.org_id, u.role === "location_manager" ? u.location_id : null]);
+  // the store it was opened for. On a menu other stores' TVs show too, Save asks whether they should change as well
+  const at = menu.location_id ?? (u.role === "location_manager" ? u.location_id : store && isId(store) ? store : fromStore);
+  const here = at ? await q1<{ id: string; name: string }>("select id, name from locations where id = $1 and org_id = $2", [at, menu.org_id]) : null;
+  const others = new Set(tvs.filter((t) => t.storeId !== here?.id).map((t) => t.storeId)).size;
   return (
     <MenuEditor
+      key={menu.id}
       menu={{ id: menu.id, name: menu.name, version: menu.version, design: menu.design, orgId: menu.org_id, locationId: menu.location_id }}
-      filesHref={u.role === "location_manager" ? null : `/admin/orgs/${menu.org_id}/files`}
+      filesHref={here && managesFiles(u) ? `/admin/locations/${here.id}/files` : null}
+      share={!menu.location_id && here && others ? { id: here.id, name: here.name, others, from: from ?? `/admin/locations/${here.id}/menus` } : null}
       scopeLabel={loc ? `${org?.name} · ${loc.name} only` : `${org?.name} · all stores`}
       back={back}
       startTab={tab === "looks" ? "looks" : undefined}

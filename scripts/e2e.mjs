@@ -180,9 +180,14 @@ check("owner opens their franchise's AI tab", (await page(owner, `/admin/orgs/${
 check("owner can't open another franchise's page", (await page(owner, `/admin/orgs/${otherOrg.id}`)).status === 404);
 {
   const full = async (c, path) => { const r = await fetch(BASE + path, { headers: { cookie: c.cookie }, redirect: "manual" }); return { status: r.status, text: await r.text() }; };
-  const stores = await full(owner, "/admin/locations"), menus = await full(owner, "/admin/menus"), set = await full(owner, `/admin/locations/${locB.id}/settings`);
+  const stores = await full(owner, "/admin/locations"), menus = await full(owner, `/admin/locations/${locA.id}/menus`), set = await full(owner, `/admin/locations/${locB.id}/settings`);
   check("owner's Stores page lists their stores only", stores.status === 200 && stores.text.includes(locA.name) && stores.text.includes(locB.name) && !stores.text.includes(otherOrg.name));
-  check("owner's Menus page has the franchise's menus and each store's own", menus.status === 200 && menus.text.includes(storeMenu.name) && menus.text.includes(menu.name) && menus.text.includes("New menu"));
+  check("a store's Menus tab has its own menus and the shared ones, not another store's", menus.status === 200 && menus.text.includes(storeMenu.name) && menus.text.includes(menu.name) && menus.text.includes("New menu")
+    && !(await full(owner, `/admin/locations/${locB.id}/menus`)).text.includes(storeMenu.name));
+  // the pages that used to be the whole franchise's
+  check("old Menus, Prices and Files addresses go to the stores", (await page(owner, "/admin/menus")).to.endsWith("/admin/locations") && (await page(owner, `/admin/orgs/${org.id}/files`)).to.endsWith("/admin/locations")
+    && (await page(owner, `/admin/prices?store=${locB.id}`)).to.endsWith(`/admin/locations/${locB.id}/prices`) && (await page(mgr, "/admin/menus")).to.endsWith(`/admin/locations/${locB.id}/menus`));
+  check("a store's Files tab: owners, and managers who may manage files", (await page(owner, `/admin/locations/${locB.id}/files`)).status === 200 && (await page(mgr, `/admin/locations/${locB.id}/files`)).status === 404);
   check("a store's Settings tab leads to Point of sale and AI", set.status === 200 && set.text.includes(`/admin/locations/${locB.id}/pos`) && set.text.includes(`/admin/locations/${locB.id}/ai`));
   check("a manager opens only their own store's Settings", (await page(mgr, `/admin/locations/${locB.id}/settings`)).status === 200 && (await page(mgr, `/admin/locations/${locA.id}/settings`)).status === 404);
   check("the Franchises page is the Boardly team's", (await page(owner, "/admin/franchises")).status === 404 && (await page(admin, "/admin/franchises")).status === 200);
@@ -271,6 +276,35 @@ check("a franchise price reaches stores with their own copy of the menu", (await
 check("one of those stores can charge something else", (await setPrices(owner, [copyShop.id, "5.50"])).status === 200 && (await copyLatte()) === "5.50" && (await tvLatte()) === "4.50" && (await latteOf(owner)).own[copyShop.id] === "5.50");
 check("and keeps it when the franchise price changes", (await setPrices(owner, [null, "4.25"])).status === 200 && (await copyLatte()) === "5.50" && (await tvLatte()) === "4.25");
 check("until it goes back to the franchise price", (await setPrices(owner, [copyShop.id, null])).status === 200 && (await copyLatte()) === "4.25");
+{
+  // a store's new price, saved for every store
+  const every = (who, how, price, store = locB.id) => who.req("PUT", "/api/prices", { org: org.id, everywhere: how, changes: [{ key: LATTE, store, price }] });
+  await setPrices(owner, [copyShop.id, "5.50"]); await setPrices(owner, [locB.id, "4.10"]);
+  check("a store's price saved at every store keeps the ones that differ", (await every(owner, "same", "4.60")).status === 200 && (await tvLatte()) === "4.60" && (await copyLatte()) === "5.50"
+    && (await latteOf(owner)).price === "4.60" && !(await latteOf(owner)).own[locB.id]);
+  check("or changes those too", (await every(owner, "all", "4.25")).status === 200 && (await tvLatte()) === "4.25" && (await copyLatte()) === "4.25" && !Object.keys((await latteOf(owner)).own).length);
+  check("a manager can't save at every store", (await every(mgr, "same", "9")).status === 404);
+}
+{
+  // a store's own copy of a shared menu
+  await setPrices(owner, [locB.id, "4.75"]);
+  const copy = (who, id, storeId, more) => who.req("POST", `/api/menus/${id}/copy`, { storeId, ...more });
+  const here = (await owner.req("GET", `/api/locations?orgId=${org.id}`)).data.find((l) => l.id === locB.id).name; // renamed above
+  const made = await copy(mgr, menu.id, locB.id, { swap: true });
+  const own = (await owner.req("GET", `/api/menus/${made.data.id}`)).data;
+  const defaultOf = async () => (await owner.req("GET", `/api/locations?orgId=${org.id}`)).data.find((l) => l.id === locB.id).default_menu_id;
+  check("a manager makes their store's own copy of a shared menu", made.status === 201 && own.location_id === locB.id && own.name.endsWith(` – ${here}`), JSON.stringify(made.data));
+  check("which takes its place at the store, with the store's prices", (await defaultOf()) === own.id && (await tvLatte()) === "4.75" && latteIn({ design: own.design }) === "4.75");
+  check("other stores keep the shared one", latteIn({ design: (await owner.req("GET", `/api/menus/${menu.id}`)).data.design }) === "4.25");
+  check("a manager can't copy into another store, or another store's menu", (await copy(mgr, menu.id, locA.id)).status === 404 && (await copy(mgr, storeMenu.id, locB.id)).status === 404);
+  check("a copy with edits made on an old version is refused", (await copy(owner, menu.id, locB.id, { version: 0 })).status === 409);
+  check("no copying to another franchise's store", (await copy(owner, menu.id, otherLoc.id)).status === 404);
+  const again = await copy(owner, own.id, locA.id);
+  check("a store's menu copied to another store is named for that store", again.status === 201 && again.data.name.endsWith(locA.name) && !again.data.name.includes(here), again.data?.name);
+  await owner.req("PATCH", `/api/locations/${locB.id}`, { defaultMenuId: menu.id });
+  await owner.req("DELETE", `/api/menus/${own.id}`); await owner.req("DELETE", `/api/menus/${again.data.id}`);
+  await setPrices(owner, [locB.id, null]);
+}
 check("the extra store is deleted", (await owner.req("DELETE", `/api/locations/${copyShop.id}`)).status === 200);
 const menu4 = (await owner.req("GET", `/api/menus/${menu.id}`)).data;
 const board = { id: "h1", type: "html", x: 0, y: 0, w: 1920, h: 1080, html: "<h1>Mochas {{price:m1}}</h1>", prices: [{ id: "m1", category: "Hot", name: "Mocha", size: "12 oz", price: "5" }] };
@@ -351,7 +385,7 @@ check("reject html upload", (await owner.req("POST", "/api/assets", badFd)).stat
         { id: "f2", duration: 10, background: "#000", elements: [{ id: "t", type: "text", x: 0, y: 0, w: 400, h: 100, text: "Hi", fontSize: 40, fontWeight: 700, fontFamily: "Inter", color: "#fff", align: "left" },
           { id: "v2", type: "video", x: 0, y: 0, w: 400, h: 300, assetId: id, fit: "contain" }] }] };
       await owner.req("PUT", `/api/menus/${fm.id}`, { version: fm.version ?? 1, design: d });
-      const page = await fetch(`${BASE}/admin/orgs/${org.id}/files`, { headers: { cookie: owner.cookie } });
+      const page = await fetch(`${BASE}/admin/locations/${locB.id}/files`, { headers: { cookie: owner.cookie } });
       const html = await page.text();
       check("the Files tab lists the file and the menu it's on", page.status === 200 && html.includes("Loop 3.mov") && html.includes("Files test"));
       check("a store manager can't delete the franchise's files", (await mgr.req("DELETE", `/api/assets/${id}`)).status === 403);
@@ -382,6 +416,7 @@ check("reject html upload", (await owner.req("POST", "/api/assets", badFd)).stat
         await owner.req("DELETE", `/api/menus/${otherMenu.id}`); await mgr.req("DELETE", `/api/menus/${ownMenu.id}`);
         await owner.req("DELETE", `/api/assets/${onOther}`);
       }
+      check("a file a menu shows is kept when only unused ones are cleared", (await owner.req("DELETE", `/api/assets/${id}?unused=1`)).data.kept === true && (await fetch(`${BASE}/api/assets/${id}`, { method: "HEAD" })).status === 200);
       const del = await owner.req("DELETE", `/api/assets/${id}`);
       const after = (await owner.req("GET", `/api/menus/${fm.id}`)).data;
       check("deleting a file takes it off its menus", del.status === 200 && del.data.menus?.includes("Files test")

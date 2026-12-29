@@ -76,10 +76,10 @@ export const PUT = route(async (req, { params }: { params: Promise<{ id: string 
   return json({ done, received: got.bytes });
 });
 
-/** Delete a file; it comes off the menus that show it too (src/lib/files.ts). Owners and Boardly's team. */
-export const DELETE = route(async (_req, { params }: { params: Promise<{ id: string }> }) => {
+/** Delete a file; it comes off the menus that show it too (src/lib/files.ts), or with ?unused=1 only if none does. Owners and Boardly's team. */
+export const DELETE = route(async (req, { params }: { params: Promise<{ id: string }> }) => {
   const u = await apiUser();
   const { id } = await params;
   if (!ID.test(id)) throw new HttpError(404, "Not found");
-  return json(await deleteFile(u, id));
+  return json(await deleteFile(u, id, new URL(req.url).searchParams.get("unused") === "1"));
 });

@@ -18,19 +18,16 @@ export default async function AdminLayout({ children }: { children: React.ReactN
   const { org, orgs } = await currentOrg();
   const store = manager ? await q1<{ name: string }>("select name from locations where id = $1", [u.location_id]) : null;
   const base = `/admin/locations/${u.location_id}`;
-  // one page per job, all about the franchise named at the top (a store manager's: about their store)
+  // what's about the franchise; everything about a store (its menus, prices, files) is on that store's page
   const items: NavItem[] = manager ? [
     { href: base, label: "TVs", icon: "tv" },
     { href: `${base}/menus`, label: "Menus", icon: "menu", also: [`${base}/import`] },
     { href: `${base}/prices`, label: "Prices", icon: "tag" },
-    ...(managesFiles(u) ? [{ href: `/admin/orgs/${u.org_id}/files`, label: "Files", icon: "file" } as NavItem] : []),
+    ...(managesFiles(u) ? [{ href: `${base}/files`, label: "Files", icon: "file" } as NavItem] : []),
     { href: "/admin/history", label: "History", icon: "history" },
     { href: `${base}/settings`, label: "Settings", icon: "gear", match: `${base}/settings`, also: [`${base}/pos`, `${base}/ai`] },
   ] : [
     { href: "/admin", label: "Home", icon: "home", also: ["/admin/tvs"] },
-    { href: "/admin/menus", label: "Menus", icon: "menu" },
-    { href: "/admin/prices", label: "Prices", icon: "tag" },
-    ...(org ? [{ href: `/admin/orgs/${org.id}/files`, label: "Files", icon: "file" } as NavItem] : []),
     { href: "/admin/locations", label: "Stores", icon: "store" },
     { href: "/admin/team", label: "Team", icon: "team" },
     { href: "/admin/history", label: "History", icon: "history", also: org ? [`/admin/orgs/${org.id}/history`] : undefined },

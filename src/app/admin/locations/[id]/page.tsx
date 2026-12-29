@@ -64,7 +64,7 @@ export default async function StorePage({ params }: { params: Promise<{ id: stri
         </section>
       )}
 
-      <TvWall stores={[loc]} tvs={tvs} menus={menus} from={here} add={connect({ card: true })} />
+      <TvWall stores={[loc]} tvs={tvs} menus={menus} from={here} add={connect({ card: true })} manager={!canManage} />
     </>
   );
 }

@@ -7,122 +7,157 @@ import { api } from "@/lib/client";
 import { FitThumb } from "./FitThumb";
 import { Kebab, Modal, SearchBox } from "./ui";
 import { Footer, useAction } from "./forms";
-import { StoreFolds } from "./StoreFold";
 
-export interface MenuTv { id: string; name: string; location_id: string; store: string; menu_id: string | null; claimed: boolean }
+type Store = { id: string; name: string };
+/** `menu`: what it shows now, its own pick or its store's default */
+export interface MenuTv { id: string; name: string; location_id: string; store: string; menu: string | null; claimed: boolean }
 
 /**
- * Menus as pictures: open one to edit it, or put it on TVs from its "···" menu. A store's own page (no `stores`)
- * shows what's on its TVs, then the rest. The franchise's page shows the menus every store can use, then one line
- * per store that has menus of its own, which opens to show them: however many stores there are, it stays short.
+ * A store's menus as pictures, the ones on its TVs first: open one to edit it, or put it on TVs, copy or delete it from
+ * its "···" menu. The menus every store shares are among them, and say so.
  */
-export function MenuCards({ menus, tvs, stores, from, create, ownStore }: {
-  menus: MenuCard[]; tvs: MenuTv[]; stores?: { id: string; name: string }[]; from: string; create: ReactNode;
-  /** a store manager: only this store's own menus can be deleted */
-  ownStore?: string;
+export function MenuCards({ menus, tvs, store, others, from, create, manager }: {
+  menus: MenuCard[]; store: Store;
+  /** the franchise's TVs; for a store manager only their store's */
+  tvs: MenuTv[];
+  /** the franchise's other stores */
+  others: Store[]; from: string; create: ReactNode;
+  /** a store manager changes their own store's menus only: a shared one through a copy */
+  manager?: boolean;
 }) {
   const [term, setTerm] = useState("");
-  const [put, setPut] = useState<MenuCard | null>(null);
+  const [dialog, setDialog] = useState<{ k: "tvs" | "own" | "copy"; menu: MenuCard } | null>(null);
+  const [note, setNote] = useState("");
   const { error, run } = useAction();
   const t = term.trim().toLowerCase();
-  const used = [...menus].sort((a, b) => Number(!!b.on.length) - Number(!!a.on.length));
-  const found = used.filter((m) => `${m.name} ${m.location_name ?? ""}`.toLowerCase().includes(t));
-  const actions = { from, ownStore, onPut: setPut, onDelete: (m: MenuCard) => {
-    if (confirm(`Delete "${m.name}"? TVs showing it fall back to their store's default menu.`)) run(() => api("DELETE", `/api/menus/${m.id}`));
-  } };
-  const cards = (list: MenuCard[], where: Where, last?: ReactNode) => (
-    <div className="mcards">{list.map((m) => <Card key={m.id} m={m} where={where} {...actions} />)}{last && <Fragment key="new">{last}</Fragment>}</div>
+  const found = menus.filter((m) => m.name.toLowerCase().includes(t));
+  const elsewhere = (m: MenuCard) => new Set(tvs.filter((x) => x.menu === m.id && x.location_id !== store.id).map((x) => x.location_id)).size;
+  function del(m: MenuCard) {
+    const n = elsewhere(m);
+    if (confirm(`Delete "${m.name}"?${n ? ` It's also on TVs at ${n} other store${n === 1 ? "" : "s"}.` : ""} TVs showing it fall back to their store's default menu.`)) run(() => api("DELETE", `/api/menus/${m.id}`));
+  }
+  const cards = (list: MenuCard[], last?: ReactNode) => (
+    <div className="mcards">
+      {list.map((m) => {
+        const shared = !m.location_id, n = elsewhere(m);
+        return <Card key={m.id} m={m} from={from} locked={manager && shared} onLocked={() => setDialog({ k: "own", menu: m })}
+          shared={!shared || (!others.length && !manager) ? "" : n ? `Shared, also at ${n} other store${n === 1 ? "" : "s"}` : "Shared with every store"}
+          items={[
+            { label: "Show on TVs…", onClick: () => setDialog({ k: "tvs", menu: m }) },
+            ...(shared && (others.length || manager) ? [{ label: "Make a copy for this store only…", onClick: () => setDialog({ k: "own", menu: m }) }] : []),
+            ...(others.length ? [{ label: "Copy to other stores…", onClick: () => setDialog({ k: "copy", menu: m }) }] : []),
+            ...(!manager || !shared ? [{ label: "Delete menu", danger: true, onClick: () => del(m) }] : []),
+          ]} />;
+      })}
+      {last && <Fragment key="new">{last}</Fragment>}
+    </div>
   );
-  const shared = used.filter((m) => !m.location_id);
-  const own = (stores ?? []).map((s) => ({ ...s, menus: used.filter((m) => m.location_id === s.id) })).filter((s) => s.menus.length);
-  const on = used.filter((m) => m.on.length), off = used.filter((m) => !m.on.length);
+  const on = menus.filter((m) => m.on.length), off = menus.filter((m) => !m.on.length);
   return (
     <>
-      {(menus.length > 8 || own.length > 0) && <div className="toolbar"><SearchBox value={term} onChange={setTerm} placeholder={stores ? "Search menus or stores" : "Search menus"} label="Search menus" /></div>}
+      {menus.length > 8 && <div className="toolbar"><SearchBox value={term} onChange={setTerm} placeholder="Search menus" label="Search menus" /></div>}
       {error && <div className="err">{error}</div>}
-      {t ? (found.length ? cards(found, stores ? "found" : "store") : <p className="muted">No menus match “{term}”.</p>)
-        : !stores ? (on.length && off.length ? (
+      {note && <div className="notice ok" role="status">{note}</div>}
+      {t ? (found.length ? cards(found) : <p className="muted">No menus match “{term}”.</p>)
+        : on.length && off.length ? (
           <>
-            <section className="sec"><div className="sec-head"><h2>On the TVs</h2></div>{cards(on, "store")}</section>
-            <section className="sec"><div className="sec-head"><h2>Not on a TV</h2></div>{cards(off, "store", create)}</section>
+            <section className="sec"><div className="sec-head"><h2>On the TVs</h2></div>{cards(on)}</section>
+            <section className="sec"><div className="sec-head"><h2>Not on a TV</h2></div>{cards(off, create)}</section>
           </>
-        ) : cards(used, "store", create))
-        : (
-          <>
-            <section className="sec">
-              {own.length > 0 && <div className="sec-head"><div><h2>For every store</h2><p>Change one of these and every TV showing it changes.</p></div></div>}
-              {cards(shared, "franchise", create)}
-            </section>
-            {own.length > 0 && (
-              <section className="sec">
-                <div className="sec-head"><div><h2>For one store</h2><p>Menus made for a single store, or its own copy of a shared one.</p></div></div>
-                <StoreFolds rows={own.map((s) => {
-                  const on = s.menus.filter((m) => m.on.length).length;
-                  return { id: s.id, name: s.name, note: `${s.menus.length} menu${s.menus.length === 1 ? "" : "s"} · ${on ? `${on} on its TVs` : "none on a TV"}`,
-                    pics: s.menus.map((m) => <FitThumb key={m.id} slide={m.slide} screen={m.screen} />), children: () => cards(s.menus, "fold") };
-                })} />
-              </section>
-            )}
-          </>
-        )}
-      {put && <PutOnTvs menu={put} tvs={tvs.filter((x) => !put.location_id || x.location_id === put.location_id)} onClose={() => setPut(null)} />}
+        ) : cards(menus, create)}
+      {dialog?.k === "tvs" && <PutOnTvs menu={dialog.menu} store={store} tvs={tvs.filter((x) => !dialog.menu.location_id || x.location_id === dialog.menu.location_id)} onClose={() => setDialog(null)} />}
+      {dialog?.k === "own" && <OwnCopy menu={dialog.menu} store={store} from={from} onClose={() => setDialog(null)} />}
+      {dialog?.k === "copy" && <CopyToStores menu={dialog.menu} stores={others} onClose={() => setDialog(null)}
+        onDone={(names) => setNote(`Copied “${dialog.menu.name}” to ${names.length > 3 ? `${names.length} stores` : names.join(", ").replace(/, ([^,]*)$/, " and $1")}. It's on ${names.length === 1 ? "that store's" : "each store's"} Menus tab, ready to show on TVs.`)} />}
     </>
   );
 }
 
-/** the page a card is on: one store's, the franchise's shared ones, under a store there, or a search */
-type Where = "store" | "franchise" | "fold" | "found";
-
-/** A store's copy of a menu carries the store's name ("Drinks – Mokafé - Steinway"); under that store it's noise. */
+/** A store's copy of a menu carries the store's name ("Drinks – Mokafé - Steinway"); on that store's page it's noise. */
 const short = (m: MenuCard) => (m.location_name && m.name.endsWith(m.location_name) ? m.name.slice(0, -m.location_name.length).replace(/[\s–—·|:-]+$/, "") || m.name : m.name);
 
-function Card({ m, where, from, ownStore, onPut, onDelete }: {
-  m: MenuCard; where: Where; from: string; ownStore?: string; onPut: (m: MenuCard) => void; onDelete: (m: MenuCard) => void;
+function Card({ m, from, shared, locked, onLocked, items }: {
+  m: MenuCard; from: string; shared: string; locked?: boolean; onLocked: () => void; items: { label: string; danger?: boolean; onClick: () => void }[];
 }) {
   const router = useRouter();
   const href = `/editor/${m.id}?from=${encodeURIComponent(from)}`;
-  const about = [
-    ...(where === "found" ? [m.location_name ?? "Every store"] : where === "store" ? [m.location_id ? "This store only" : "Shared by every store"] : []),
-    `${m.slides} slide${m.slides === 1 ? "" : "s"}`, ...(m.is_default ? ["store default"] : []),
-  ].join(" · ");
+  const about = [shared, `${m.slides} slide${m.slides === 1 ? "" : "s"}`, m.is_default && "store default"].filter(Boolean).join(" · ");
+  const names = m.on.map((o) => o.name), n = names.length;
+  const pic = <>
+    {m.slide ? <FitThumb slide={m.slide} screen={m.screen} /> : <span className="tvc-blank">Empty</span>}
+    <span className="mcard-edit" aria-hidden>Edit</span>
+  </>;
+  const text = <>
+    <b>{short(m)}</b>
+    <span className="tvc-menu">{about}</span>
+    <span className={`tvc-state ${n ? "on" : "none"}`}><i aria-hidden />{n ? `On ${n <= 3 ? names.join(", ") : `${names.slice(0, 2).join(", ")} and ${n - 2} more`}` : "Not on a TV"}</span>
+  </>;
   return (
     <article className="mcard">
-      <Link href={href} className="mcard-pic" aria-label={`Edit ${m.name}`}>
-        {m.slide ? <FitThumb slide={m.slide} screen={m.screen} /> : <span className="tvc-blank">Empty</span>}
-        <span className="mcard-edit" aria-hidden>Edit</span>
-      </Link>
+      {locked ? <button type="button" className="mcard-pic" aria-label={`Edit ${m.name}`} onClick={onLocked}>{pic}</button>
+        : <Link href={href} className="mcard-pic" aria-label={`Edit ${m.name}`}>{pic}</Link>}
       <div className="tvc-body">
-        <Link href={href} className="tvc-text" title={m.name}>
-          <b>{short(m)}</b>
-          <span className="tvc-menu">{about}</span>
-          <span className={`tvc-state ${m.on.length ? "on" : "none"}`}><i aria-hidden />{m.on.length ? `On ${showing(m, (where === "franchise" || where === "found") && !m.location_id)}` : "Not on a TV"}</span>
-        </Link>
-        <Kebab label={`${m.name} actions`} items={[
-          { label: "Edit", onClick: () => router.push(href) },
-          { label: "Show on TVs…", onClick: () => onPut(m) },
-          ...(!ownStore || m.location_id === ownStore ? [{ label: "Delete menu", danger: true, onClick: () => onDelete(m) }] : []),
-        ]} />
+        {locked ? <button type="button" className="tvc-text" title={m.name} tabIndex={-1} onClick={onLocked}>{text}</button> : <Link href={href} className="tvc-text" title={m.name}>{text}</Link>}
+        <Kebab label={`${m.name} actions`} items={[...(locked ? [] : [{ label: "Edit", onClick: () => router.push(href) }]), ...items]} />
       </div>
     </article>
   );
 }
 
-/** Where a menu is on: its TVs by name at one store, or how many TVs at how many stores. */
-function showing(m: MenuCard, many: boolean) {
-  const n = m.on.length, at = [...new Set(m.on.map((o) => o.store))];
-  if (many) return `${n} TV${n === 1 ? "" : "s"} at ${at.length === 1 ? at[0] : `${at.length} stores`}`;
-  const all = m.on.map((o) => o.name);
-  return n <= 3 ? all.join(", ") : `${all.slice(0, 2).join(", ")} and ${n - 2} more`;
+/** A shared menu, changed for one store: its own copy, which takes the shared one's place on its TVs. */
+export function OwnCopy({ menu, store, from, onClose }: { menu: { id: string; name: string }; store: Store; from: string; onClose: () => void }) {
+  const { busy, error, run, router } = useAction();
+  return (
+    <Modal open onClose={onClose} title={`Change it for ${store.name} only`}>
+      <form onSubmit={(e) => { e.preventDefault(); run(async () => {
+        const c = await api<{ id: string }>("POST", `/api/menus/${menu.id}/copy`, { storeId: store.id, swap: true });
+        router.push(`/editor/${c.id}?from=${encodeURIComponent(from)}`);
+      }); }}>
+        <p className="dialog-lead">“{menu.name}” is shared by your stores. {store.name} gets its own copy to change as you like: its TVs showing this menu switch to the copy, and other stores don&apos;t change.</p>
+        {error && <div className="err">{error}</div>}
+        <div className="dialog-foot inner"><Footer busy={busy} onCancel={onClose} submit="Make a copy and edit it" busyText="Copying…" /></div>
+      </form>
+    </Modal>
+  );
 }
 
-/** Ticks the TVs a menu shows on, all at once, store by store. A store opens to its TVs, or is ticked whole. */
-function PutOnTvs({ menu, tvs, onClose }: { menu: MenuCard; tvs: MenuTv[]; onClose: () => void }) {
+/** The same menu for other stores, each with its own copy. */
+function CopyToStores({ menu, stores, onClose, onDone }: { menu: MenuCard; stores: Store[]; onClose: () => void; onDone: (names: string[]) => void }) {
   const { busy, error, run } = useAction();
-  const was = new Set(menu.on.map((o) => o.id));
-  const [picked, setPicked] = useState<Set<string>>(new Set());
+  const [picked, setPicked] = useState<string[]>([]);
   const [term, setTerm] = useState("");
-  const stores = [...new Map(tvs.map((t) => [t.location_id, t.store])).entries()].map(([id, name]) => ({ id, name, tvs: tvs.filter((t) => t.location_id === id) })).sort((a, b) => a.name.localeCompare(b.name));
   const shown = stores.filter((s) => s.name.toLowerCase().includes(term.trim().toLowerCase()));
+  const all = shown.length > 0 && shown.every((s) => picked.includes(s.id));
+  return (
+    <Modal open onClose={onClose} title={`Copy “${short(menu)}” to`}>
+      <form onSubmit={(e) => { e.preventDefault(); run(async () => {
+        for (const id of picked) await api("POST", `/api/menus/${menu.id}/copy`, { storeId: id });
+        onDone(stores.filter((s) => picked.includes(s.id)).map((s) => s.name));
+      }, onClose); }}>
+        {stores.length > 5 && <div className="toolbar"><SearchBox value={term} onChange={setTerm} placeholder="Find a store" label="Find a store" /><span className="sp" />
+          <button type="button" className="linkbtn" onClick={() => setPicked((p) => (all ? p.filter((id) => !shown.some((s) => s.id === id)) : [...new Set([...p, ...shown.map((s) => s.id)])]))}>{all ? "Deselect all" : "Select all"}</button></div>}
+        <div className="pick-list">
+          {shown.map((s) => (
+            <label key={s.id} className="radio-row"><input type="checkbox" checked={picked.includes(s.id)} onChange={(e) => setPicked((p) => (e.target.checked ? [...p, s.id] : p.filter((x) => x !== s.id)))} /><span>{s.name}</span></label>
+          ))}
+          {!shown.length && <p className="muted small">No store matches.</p>}
+        </div>
+        <p className="muted small">Each store gets its own copy, so changing one later doesn&apos;t change the others. Nothing changes on their TVs yet.</p>
+        {error && <div className="err">{error}</div>}
+        <div className="dialog-foot inner"><Footer busy={busy} disabled={!picked.length} onCancel={onClose} submit={picked.length > 1 ? `Copy to ${picked.length} stores` : "Copy"} busyText="Copying…" /></div>
+      </form>
+    </Modal>
+  );
+}
+
+/** Ticks the store's TVs a menu shows on, all at once; a shared menu's can be put on other stores' TVs from here too. */
+function PutOnTvs({ menu, store, tvs, onClose }: { menu: MenuCard; store: Store; tvs: MenuTv[]; onClose: () => void }) {
+  const { busy, error, run } = useAction();
+  const was = new Set(tvs.filter((t) => t.menu === menu.id).map((t) => t.id));
+  const [picked, setPicked] = useState<Set<string>>(new Set());
+  const [more, setMore] = useState(false);
+  const here = tvs.filter((t) => t.location_id === store.id);
+  const rest = [...new Map(tvs.filter((t) => t.location_id !== store.id).map((t) => [t.location_id, t.store])).entries()].map(([id, name]) => ({ id, name, tvs: tvs.filter((t) => t.location_id === id) }));
   const flip = (ids: string[], on: boolean) => setPicked((p) => { const n = new Set(p); for (const id of ids) { if (on) n.add(id); else n.delete(id); } return n; });
   const row = (t: MenuTv) => (
     <label key={t.id} className="radio-row">
@@ -132,13 +167,13 @@ function PutOnTvs({ menu, tvs, onClose }: { menu: MenuCard; tvs: MenuTv[]; onClo
     </label>
   );
   return (
-    <Modal open onClose={onClose} title={`Show “${menu.name}” on`}>
+    <Modal open onClose={onClose} title={`Show “${short(menu)}” on`}>
       <form onSubmit={(e) => { e.preventDefault(); run(async () => { for (const id of picked) await api("PATCH", `/api/screens/${id}`, { menuId: menu.id }); }, onClose); }}>
-        {tvs.length === 0 && <p className="muted">{menu.location_name ?? "This franchise"} has no TVs yet. Connect one on the store&apos;s page first.</p>}
-        {stores.length > 5 && <div className="toolbar"><SearchBox value={term} onChange={setTerm} placeholder="Find a store" label="Find a store" /></div>}
-        {stores.length === 1 ? <div className="radio-list">{stores[0].tvs.map(row)}</div> : stores.length > 1 && (
+        {here.length ? <div className="radio-list">{here.map(row)}</div> : <p className="muted">{store.name} has no TVs yet. Connect one on its TVs tab first.</p>}
+        {rest.length > 0 && !more && <button type="button" className="linkbtn put-more" onClick={() => setMore(true)}>Also at other stores…</button>}
+        {more && (
           <div className="put-stores">
-            {shown.map((s) => {
+            {rest.map((s) => {
               const free = s.tvs.filter((t) => !was.has(t.id)).map((t) => t.id), on = free.filter((id) => picked.has(id)).length;
               const all = on === free.length, some = !all && (on > 0 || free.length < s.tvs.length);
               return (
@@ -153,7 +188,6 @@ function PutOnTvs({ menu, tvs, onClose }: { menu: MenuCard; tvs: MenuTv[]; onClo
                 </details>
               );
             })}
-            {!shown.length && <p className="muted small">No store matches.</p>}
           </div>
         )}
         {error && <div className="err">{error}</div>}

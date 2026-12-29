@@ -6,7 +6,7 @@ import { withoutFile, type Design } from "./design";
 
 /**
  * A franchise's files (the pictures and videos it uploaded): where each is used, which store it belongs to, and how
- * much room they take in the database. Shown on the franchise's Files tab and on Boardly's home page.
+ * much room they take in the database. Shown on each store's Files tab and in Analytics.
  */
 
 export interface MenuRef { id: string; name: string; location_id: string | null }
@@ -49,6 +49,15 @@ export async function listFiles(orgId: string): Promise<FileRow[]> {
 }
 
 /**
+ * The files of one store: on a menu it can show (its own or a shared one), uploaded for it, or uploaded for the whole
+ * franchise and not used yet. Files only other stores use are on those stores' pages.
+ */
+export async function storeFiles(orgId: string, storeId: string) {
+  return (await listFiles(orgId)).filter((f) => f.location_id === storeId
+    || (f.usedOn.length ? f.usedOn.some((m) => !m.location_id || m.location_id === storeId) : !f.location_id));
+}
+
+/**
  * Who may delete a file: Boardly's team and the franchise's owners any of its files; a store manager the files
  * uploaded for their own store (a franchise-wide file stays the owners'), or any of them once the owners let them
  * manage files (Team → Edit → Can manage files).
@@ -61,14 +70,15 @@ export function canDeleteFile(u: User, a: { org_id: string; location_id: string 
 
 /**
  * Remove a file. It comes off every menu that shows it too (a slide that was only that file goes; a menu is never
- * left without a slide), so no TV is left with a blank space. A store manager can't delete a file that other stores'
+ * left without a slide), so no TV is left with a blank space. `unusedOnly`: a file a menu still shows is kept. A store manager can't delete a file that other stores'
  * or franchise-wide menus show. Returns the menus it came off, with their new versions.
  */
-export async function deleteFile(u: User, id: string) {
+export async function deleteFile(u: User, id: string, unusedOnly = false) {
   const a = await q1<{ id: string; org_id: string; filename: string; location_id: string | null }>("select id, org_id, filename, location_id from assets where id = $1", [id]);
   if (!a || (u.role !== "platform_admin" && a.org_id !== u.org_id)) throw new HttpError(404, "Not found");
   if (!canDeleteFile(u, a)) throw new HttpError(403, "Only the franchise's owners can delete files uploaded for the whole franchise");
   const menus = (await menusOf([a.org_id])).filter((m) => mentions(m.d, id));
+  if (unusedOnly && menus.length) return { menus: [], versions: {}, kept: true };
   if (!managesFiles(u) && menus.some((m) => m.location_id !== u.location_id)) {
     throw new HttpError(403, "This file is also on menus outside your store, so only the franchise's owners can delete it");
   }

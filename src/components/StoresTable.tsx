@@ -49,7 +49,10 @@ export function StoresTable({ rows, menus, emptyAction }: { rows: LocationRow[];
               {/* the menu's own clicks mustn't reach the row */}
               <td className="right" onClick={(e) => e.stopPropagation()}>
                 <Kebab label={`${l.name} actions`} items={[
-                  { label: "Open store", onClick: () => router.push(`/admin/locations/${l.id}`) },
+                  { label: "TVs", onClick: () => router.push(`/admin/locations/${l.id}`) },
+                  { label: "Menus", onClick: () => router.push(`/admin/locations/${l.id}/menus`) },
+                  { label: "Prices", onClick: () => router.push(`/admin/locations/${l.id}/prices`) },
+                  { label: "Files", onClick: () => router.push(`/admin/locations/${l.id}/files`) },
                   { label: "Edit store details", onClick: () => setDialog({ k: "edit", store: l }) },
                   { label: "Add a TV", onClick: () => setDialog({ k: "screen", store: l }) },
                   { label: "AI assistant", onClick: () => setDialog({ k: "ai", store: l }) },

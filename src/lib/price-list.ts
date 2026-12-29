@@ -127,11 +127,13 @@ export async function priceList(u: User, orgId: string, storeId?: string | null)
  * Saves price changes wherever those prices are kept. A new price for every store reaches each store that charged
  * the old one, on shared menus and on its own menus alike; a store that charges something else, or whose price follows
  * its point of sale, keeps its price. Who may do it is checked here: a store manager changes their own store's only.
+ * `everywhere`: the edits are a store's, to charge at every store: "same" leaves the stores that charge something else
+ * as they are, "all" changes those too.
  */
-export async function savePrices(u: User, orgId: string, edits: PriceEdit[]) {
+export async function savePrices(u: User, orgId: string, edits: PriceEdit[], everywhere?: "same" | "all") {
   if (u.role !== "platform_admin" && u.org_id !== orgId) throw new HttpError(404, "Not found");
-  if (u.role === "location_manager" && edits.some((e) => e.store !== u.location_id)) throw new HttpError(404, "Not found");
-  const [d, pos] = await Promise.all([load(orgId), edits.some((e) => !e.store) ? posPrices(orgId) : {}]);
+  if (u.role === "location_manager" && (everywhere || edits.some((e) => e.store !== u.location_id))) throw new HttpError(404, "Not found");
+  const [d, pos] = await Promise.all([load(orgId), everywhere || edits.some((e) => !e.store) ? posPrices(orgId) : {}]);
   const known = new Set(d.stores.map((s) => s.id));
   const follows = new Map(Object.entries(pos as Record<string, PosPrices>).map(([id, p]) => [id, new Set(p.keys)]));
 
@@ -139,20 +141,21 @@ export async function savePrices(u: User, orgId: string, edits: PriceEdit[]) {
   /** store|key → the price it should end up with; null = what every store charges */
   const want = new Map<string, { store: string; key: string; price: string | null }>();
   const now = new Map<string, string>();
-  for (const e of [...edits].sort((a, b) => Number(!!a.store) - Number(!!b.store))) { // every store's price first
+  for (const e of edits.map((x) => ({ ...x })).sort((a, b) => Number(!!a.store) - Number(!!b.store))) { // every store's price first
     const everyone = d.everyone(e.key);
     if (e.store && !known.has(e.store)) throw new HttpError(404, "Store not found");
     const was = e.store ? d.at(e.store, e.key) : everyone;
     if (was === null || everyone === null) throw new HttpError(400, `Unknown item: ${e.key}`);
     if (e.was !== undefined && !samePrice(e.was, was)) throw new HttpError(409, "Someone else just changed one of these prices. Reload to see the latest.");
-    if (e.store) { want.set(`${e.store}|${e.key}`, { store: e.store, key: e.key, price: e.price }); continue; }
+    if (e.store && !everywhere) { want.set(`${e.store}|${e.key}`, { store: e.store, key: e.key, price: e.price }); continue; }
+    if (everywhere) e.price ??= everyone; // emptied: back to what every store charges
     if (e.price === null) throw new HttpError(400, "Type a price");
     now.set(e.key, e.price);
     for (const m of d.shared) if (m.entries.has(e.key)) (base[m.id] ??= {})[e.key] = e.price;
     for (const s of d.stores) {
       const p = d.at(s.id, e.key);
       if (p === null) continue;
-      const keeps = !samePrice(p, everyone) || follows.get(s.id)?.has(e.key);
+      const keeps = follows.get(s.id)?.has(e.key) || (!samePrice(p, everyone) && everywhere !== "all" && s.id !== e.store);
       want.set(`${s.id}|${e.key}`, { store: s.id, key: e.key, price: keeps ? p : null });
     }
   }

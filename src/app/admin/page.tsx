@@ -6,7 +6,7 @@ import { currentOrg } from "@/lib/current-org";
 import { listLocations, listScreensTree, storeFormOrgs, treeMenus } from "@/lib/queries";
 import { tvsNeedingOk } from "@/lib/tvs";
 import { usage } from "@/lib/usage";
-import { CreateLocationButton, CreateMenuButton, CreateOrgButton } from "@/components/forms";
+import { CreateLocationButton, CreateOrgButton } from "@/components/forms";
 import { Empty, PageHead } from "@/components/page";
 import { OfflineBanner } from "@/components/OfflineBanner";
 import { TvViews } from "@/components/TvViews";
@@ -45,10 +45,7 @@ export default async function Home() {
       <PageHead
         title={!connected ? "Your TVs" : down ? `${down} of ${connected} TVs ${down === 1 ? "is" : "are"} offline` : connected === 1 ? "Your TV is on" : `All ${connected} TVs are on`}
         sub={stores.length ? `${org.name} · ${stores.length} store${stores.length === 1 ? "" : "s"}` : org.name}
-        actions={stores.length > 0 && <>
-          {connected > 0 && <TvViews on="wall" />}
-          <CreateMenuButton orgId={org.id} orgName={org.name} locations={stores.map((l) => ({ id: l.id, name: l.name }))} from="/admin" />
-        </>} />
+        actions={connected > 0 && <TvViews on="wall" />} />
       <LiveRefresh every={20} />
       <OfflineBanner scope={{ orgId: org.id }} />
       {meters && <UsageBanner meters={meters} />}

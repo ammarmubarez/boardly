@@ -7,18 +7,23 @@ import { StoreHead } from "@/components/StoreHead";
 import { MenuCards } from "@/components/MenuCards";
 import { CreateMenuButton } from "@/components/forms";
 
-/** Every menu a store can show: its own and the franchise's. */
+/** Every menu a store can show: its own and the ones every store shares. */
 export default async function StoreMenusPage({ params }: { params: Promise<{ id: string }> }) {
   const u = await requireUser();
   const { id } = await params;
   let loc: any;
   try { loc = await getLocationFor(u, id); } catch (e) { if (e instanceof HttpError) notFound(); throw e; }
   const org = (await q1<{ name: string }>("select name from organizations where id = $1", [loc.org_id]))!;
-  const [menus, tvs] = await Promise.all([
-    menuCards(loc.org_id, loc.id),
-    q<{ id: string; name: string; menu_id: string | null; claimed: boolean }>("select id, name, menu_id, (token_hash is not null) as claimed from screens where location_id = $1 order by name, created_at", [loc.id]),
-  ]);
   const manager = u.role === "location_manager";
+  const [menus, tvs, stores] = await Promise.all([
+    menuCards(loc.org_id, loc.id),
+    // the other stores' TVs too, except for a store manager: a shared menu says where else it is
+    q<{ id: string; name: string; location_id: string; store: string; menu: string | null; claimed: boolean }>(
+      `select s.id, s.name, s.location_id, l.name as store, coalesce(s.menu_id, l.default_menu_id) as menu, (s.token_hash is not null) as claimed
+         from screens s join locations l on l.id = s.location_id
+        where l.org_id = $1 and ($2::uuid is null or l.id = $2) order by l.name, s.name, s.created_at`, [loc.org_id, manager ? loc.id : null]),
+    manager ? [] : q<{ id: string; name: string }>("select id, name from locations where org_id = $1 and id <> $2 order by name", [loc.org_id, loc.id]),
+  ]);
   const here = `/admin/locations/${loc.id}/menus`;
   const create = (card?: boolean) => (
     <CreateMenuButton orgId={loc.org_id} orgName={org.name} locations={[{ id: loc.id, name: loc.name }]} defaultLocationId={loc.id}
@@ -27,8 +32,7 @@ export default async function StoreMenusPage({ params }: { params: Promise<{ id:
   return (
     <>
       <StoreHead u={u} loc={loc} on="menus" actions={<><Link className="btn secondary" href={`/admin/locations/${loc.id}/import`}>Import current menu</Link>{create()}</>} />
-      <MenuCards menus={menus} from={here} create={create(true)} ownStore={manager ? loc.id : undefined}
-        tvs={tvs.map((t) => ({ ...t, location_id: loc.id, store: loc.name }))} />
+      <MenuCards menus={menus} from={here} create={create(true)} manager={manager} tvs={tvs} others={stores} store={{ id: loc.id, name: loc.name }} />
     </>
   );
 }

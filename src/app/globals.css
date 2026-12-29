@@ -575,15 +575,6 @@ ul.list li:last-child { border-bottom: 0; }
 .fpill:focus-within { box-shadow: 0 0 0 2px var(--accent); }
 .price-scroll { overflow-x: auto; }
 .tbl.prices th.num, .tbl.prices td.num { text-align: right; width: 104px; }
-.tbl.prices .who { width: 24%; }
-.who-btn { white-space: normal; height: auto; padding: 4px 0; border: 0; background: none; color: var(--muted); font-size: 13px; font-weight: 400; text-align: left; }
-.who-btn:hover { background: none; color: var(--ink); text-decoration: underline; }
-.who-btn.same { opacity: 0; }
-tr:hover .who-btn.same, .who-btn.same:focus-visible { opacity: 1; }
-.who-btn.some { color: var(--blue); font-weight: 600; }
-.who-btn.dirty { background: var(--warn-bg); border-radius: 6px; padding: 4px 8px; margin-left: -8px; }
-.tbl.prices :is(button.rowlink, .who-btn) { line-height: 1.4; }
-.tbl.prices button.rowlink { height: auto; padding: 0; border: 0; background: none; color: var(--ink); font-size: inherit; text-align: left; }
 .tbl.prices td small { display: block; font-size: 11px; color: var(--muted); padding: 0 11px 2px 0; margin-top: -3px; }
 .tbl.prices td { padding-top: 3px; padding-bottom: 3px; }
 .tbl.prices td.num { padding-right: 1px; } /* the number lines up with its size above it */
@@ -598,17 +589,7 @@ tr:hover .who-btn.same, .who-btn.same:focus-visible { opacity: 1; }
 .pin.dirty { background: var(--warn-bg); }
 .pin.new { background: var(--ai-bg); }
 .pin:disabled { color: var(--ink); opacity: 1; }
-.price-win .pin { border-color: var(--line-2); }
-.price-win .pin:disabled { border-color: transparent; }
 @media (hover: none) { .pin:not(:disabled) { border-color: var(--line); } }
-.price-win .tbl.prices { width: 100%; }
-.price-win .tbl.prices th.num, .price-win .tbl.prices td.num { width: 96px; }
-.price-win tr.item.all td { background: var(--soft); padding-top: 8px; padding-bottom: 8px; }
-.price-win tr.cat.sub th:first-child { font-size: 12.5px; font-weight: 500; color: var(--muted); padding-top: 18px; }
-.price-win td.act { width: 40px; text-align: right; }
-.price-win .x.sm { width: 28px; height: 28px; padding: 0; border: 0; border-radius: 50%; background: none; color: var(--muted); display: inline-grid; place-items: center; }
-.price-win .x.sm:hover { background: var(--soft); color: var(--ink); }
-.price-add { margin-top: 14px; width: auto; max-width: 100%; border-radius: 999px; height: 36px; padding-top: 0; padding-bottom: 0; font-weight: 600; font-size: 13.5px; }
 .or { display: flex; align-items: center; gap: 12px; color: var(--muted); font-size: 12.5px; margin: 16px 0; }
 .or::before, .or::after { content: ""; flex: 1; border-top: 1px solid var(--line); }
 .savebar { position: sticky; bottom: 16px; display: flex; align-items: center; gap: 10px; background: var(--ink); color: var(--on-ink); border-radius: 14px; padding: 10px 10px 10px 18px; margin-top: 16px; box-shadow: 0 8px 24px #0003; z-index: 5; }
@@ -1813,8 +1794,7 @@ span.imp-col { display: inline-block; }
   .tbl.prices tr.item { display: flex; flex-wrap: wrap; gap: 6px 10px; padding: 12px 0; border-top: 1px solid var(--line); }
   .tbl.prices tr.item td { width: auto; padding: 0; border: 0; }
   .tbl.prices tr.item td:first-child { flex: 0 0 100%; }
-  .tbl.prices tr.item td.none, .tbl.prices tr.item td.who:has(.same) { display: none; }
-  .tbl.prices tr.item td.who { flex: 0 0 100%; }
+  .tbl.prices tr.item td.none { display: none; }
   .tbl.prices .pin { text-align: left; }
   .tbl.prices td small { padding: 0 0 2px 2px; margin-top: 2px; }
   .tbl.prices tr.item td.num::before { content: attr(data-size); display: block; font-size: 12px; color: var(--muted); text-align: left; padding: 0 0 2px 2px; }
@@ -1822,7 +1802,10 @@ span.imp-col { display: inline-block; }
   /* tabs scroll sideways in one row */
   .tabs { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; gap: 0; }
   .tabs::-webkit-scrollbar { display: none; }
-  .tabs .tab { flex: none; padding: 10px; }
+  .tabs .tab { flex: none; padding: 10px 8.5px; }
+  /* the price page's unsaved changes: the count and Discard, then where to save */
+  .savebar { flex-wrap: wrap; bottom: 10px; padding: 10px 12px; gap: 8px; }
+  .savebar button:not(:nth-of-type(1):not(.primary)) { flex: 1 1 auto; max-width: 100%; padding: 0 12px; font-size: 13.5px; overflow: hidden; text-overflow: ellipsis; }
   /* label above value */
   dl.kv { grid-template-columns: minmax(0, 1fr); gap: 2px; padding: 14px 16px; }
   dl.kv dd + dt { margin-top: 10px; }
@@ -1984,24 +1967,7 @@ span.imp-col { display: inline-block; }
   .editor .panel { grid-row: 4; grid-column: 3; overflow: auto; }
 }
 
-/* Menus and Files: a line per store that has its own, opening to them */
-.sfolds { border: 1px solid var(--line); border-radius: 14px; overflow: hidden; }
-.sfold + .sfold { border-top: 1px solid var(--line); }
-.sfold-row { display: flex; align-items: center; gap: 16px; width: 100%; height: auto; padding: 12px 16px; border: 0; border-radius: 0; background: none; color: var(--ink); text-align: left; font-weight: 400; line-height: 1.35; }
-.sfold-row:hover { background: var(--row-hover); }
-.sfold-row > svg { flex: none; color: var(--muted); transition: transform .15s; }
-.sfold.open .sfold-row > svg { transform: rotate(90deg); }
-.sfold-pics { display: flex; gap: 6px; flex: none; }
-.sfold-pics > span { position: relative; width: 72px; aspect-ratio: 16 / 9; border-radius: 5px; overflow: hidden; background: #111; box-shadow: 0 0 0 1px var(--line); }
-.sfold-pics .mthumb { border: 0; }
-.sfold-text { flex: 1; min-width: 0; line-height: 1.35; }
-.sfold-text b { display: block; font-size: 14.5px; font-weight: 600; }
-.sfold-text > span { display: block; color: var(--muted); font-size: 13px; margin-top: 2px; }
-.sfold-in { padding: 12px 16px 24px; }
 button.more { margin-top: 14px; }
-@media (max-width: 760px) {
-  .sfold-pics > span:nth-child(n+2) { display: none; }
-}
 
 /* Files: a grid of small pictures */
 .fgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(168px, 1fr)); gap: 20px 16px; }
@@ -2010,7 +1976,7 @@ button.more { margin-top: 14px; }
 .fcard-pic:hover { box-shadow: 0 0 0 1px var(--border-hover); }
 .fcard-pic .mthumb { position: absolute; inset: 0; border: 0; border-radius: 0; }
 /* a grey that both a white and a black logo show on */
-:is(.fcard-pic, .sfold-pics) .mthumb.contain { background: #b9b9c0; }
+.fcard-pic .mthumb.contain { background: #b9b9c0; }
 .fgrid.picking .fcard-pic { cursor: pointer; }
 .fcard.on .fcard-pic { box-shadow: 0 0 0 2px var(--ink); }
 .fcard-chk { position: absolute; top: 0; left: 0; padding: 10px; opacity: 0; line-height: 0; cursor: pointer; }
@@ -2024,13 +1990,13 @@ button.more { margin-top: 14px; }
 @media (hover: none) { .fcard-chk { opacity: 1; } }
 @media (max-width: 760px) { .fgrid { grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 16px 12px; } }
 
-/* tablets: four sizes and the Stores column side by side */
+/* tablets: four sizes side by side */
 @media (max-width: 1000px) and (min-width: 641px) {
   .tbl.prices th.num, .tbl.prices td.num { width: 84px; }
   .tbl.prices .pin { width: 72px; }
 }
 
-/* "Show on TVs": a line per store, ticked whole or opened to its TVs */
+/* "Show on TVs", at other stores: a line per store, ticked whole or opened to its TVs */
 .put-stores { border: 1px solid var(--line); border-radius: 10px; max-height: min(420px, 46vh); overflow-y: auto; }
 .put-stores > details + details { border-top: 1px solid var(--line); }
 .put-stores summary { display: flex; align-items: center; gap: 12px; padding: 11px 14px; cursor: pointer; font-weight: 600; list-style: none; }
@@ -2043,3 +2009,27 @@ button.more { margin-top: 14px; }
 .put-stores .radio-row { padding-left: 44px; border-top: 1px solid var(--line); }
 .put-stores input { width: 16px; height: 16px; margin: 0; }
 .put-stores > p { padding: 12px 14px; margin: 0; }
+.pick-list { border: 1px solid var(--line); border-radius: 10px; max-height: min(420px, 46vh); overflow-y: auto; margin-bottom: 10px; }
+.pick-list > p { padding: 12px 14px; margin: 0; }
+.put-more { margin: 4px 0 14px; }
+
+/* a store's name, pressed for the other stores */
+.swap { position: relative; display: inline-block; max-width: calc(100% + 10px); margin: -4px 0 -4px -10px; vertical-align: top; }
+.swap-btn { display: inline-flex; align-items: center; gap: 6px; height: auto; max-width: 100%; margin: 0; padding: 4px 10px; border-radius: 10px; background: none; color: inherit; font: inherit; letter-spacing: inherit; text-align: left; }
+.swap-btn:is(:hover, [aria-expanded="true"]) { background: var(--side-on); }
+.swap-btn svg { flex: none; color: var(--muted); }
+.swap .biz-menu { left: 10px; top: calc(100% + 10px); width: 300px; font-size: 14px; letter-spacing: 0; font-weight: 500; }
+.swap .biz-list { display: block; }
+.swap .biz-none { display: block; padding: 8px 10px; }
+
+/* one choice of a few, each with what it does */
+.where { display: grid; gap: 10px; padding-bottom: 6px; }
+.where button { display: block; width: 100%; height: auto; padding: 14px 16px; border: 1px solid var(--line-2); border-radius: 12px; background: var(--surface); color: var(--ink); text-align: left; line-height: 1.4; font-weight: 400; }
+.where button:hover { border-color: var(--ink); background: var(--row-hover); }
+.where b { display: block; font-size: 15px; font-weight: 650; }
+.where span { display: block; margin-top: 2px; color: var(--muted); font-size: 13px; }
+.pe-list { list-style: none; margin: 0 0 14px; padding: 0; border: 1px solid var(--line); border-radius: 10px; }
+.pe-list li { display: flex; align-items: baseline; gap: 12px; padding: 9px 14px; }
+.pe-list li + li { border-top: 1px solid var(--line); }
+.pe-list li > span { flex: 1; min-width: 0; }
+.pe-list s { color: var(--muted); }

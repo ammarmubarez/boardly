@@ -34,14 +34,14 @@ export function Storage({ r }: { r: StorageReport }) {
             {shown.map((f) => (
               <Fragment key={f.id}>
                 <tr>
-                  <td><Link className="rowlink" href={`/admin/orgs/${f.id}/files`}>{f.name}</Link></td>
+                  <td><Link className="rowlink" href={`/admin/orgs/${f.id}`}>{f.name}</Link></td>
                   <td className="num">{f.files}</td>
                   <td className="num"><b>{fileSize(f.bytes)}</b></td>
                   <td className="bar-cell"><div className="store-meter"><i style={{ width: `${(f.bytes / biggest) * 100}%`, background: PART_COLORS[0] }} /></div></td>
                 </tr>
                 {f.stores.some((s) => s.id && s.files > 0) && f.stores.filter((s) => s.files > 0).slice(0, 6).map((s) => (
                   <tr key={`${f.id}:${s.id ?? "all"}`} className="sub">
-                    <td>{s.id ? <Link className="link" href={`/admin/locations/${s.id}`}>{s.name}</Link> : <span className="muted">{s.name}</span>}</td>
+                    <td>{s.id ? <Link className="link" href={`/admin/locations/${s.id}/files`}>{s.name}</Link> : <span className="muted">{s.name}</span>}</td>
                     <td className="num">{s.files}</td>
                     <td className="num">{fileSize(s.bytes)}</td>
                     <td className="bar-cell"><div className="store-meter"><i style={{ width: `${(s.bytes / biggest) * 100}%`, background: PART_COLORS[0], opacity: 0.6 }} /></div></td>
@@ -53,7 +53,7 @@ export function Storage({ r }: { r: StorageReport }) {
         </table></div>
       )}
       {(withFiles.length > shown.length || none > 0) && <p className="muted small">{withFiles.length > shown.length ? `${withFiles.length - shown.length} more franchise${withFiles.length - shown.length === 1 ? "" : "s"} with smaller files. ` : ""}{none > 0 ? `${none} franchise${none === 1 ? " has" : "s have"} no files yet.` : ""}</p>}
-      <p className="hint small">A file counts toward the store it was uploaded for, or the only store whose menus show it; the rest are shared by the franchise&apos;s stores. Open a franchise to see, use or delete its files.</p>
+      <p className="hint small">A file counts toward the store it was uploaded for, or the only store whose menus show it; the rest are shared by the franchise&apos;s stores. Open a store to see, use or delete its files.</p>
     </Section>
   );
 }

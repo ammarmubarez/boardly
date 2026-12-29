@@ -32,11 +32,13 @@ const clone = <T,>(v: T): T => JSON.parse(JSON.stringify(v));
 
 interface Props {
   menu: { id: string; name: string; version: number; design: Design; orgId: string; locationId?: string | null };
-  /** the franchise's Files tab (to delete files); null for a store manager */
+  /** the store's Files tab (to delete files), for whoever manages them */
   filesHref?: string | null;
   /** the stores whose Import can rebuild a picture of a menu as an editable one */
   importStores?: { id: string; name: string }[];
   scopeLabel: string;
+  /** a shared menu opened from a store, while other stores' TVs show it too: Save asks which of them it's for */
+  share?: { id: string; name: string; others: number; from: string } | null;
   back: { href: string; label: string };
   /** name of the AI service this franchise uses, or null when none is set up */
   ai: string | null;
@@ -118,7 +120,7 @@ function Looks({ slide, onPick, cv }: { slide: Slide; onPick: (l: Look) => void;
   );
 }
 
-export default function MenuEditor({ menu, scopeLabel, back, ai, aiSetup, startTab, filesHref, importStores = [], tvs = [] }: Props) {
+export default function MenuEditor({ menu, scopeLabel, back, ai, aiSetup, startTab, filesHref, importStores = [], tvs = [], share }: Props) {
   // videos stacked under a full-screen one (TVs can't play them all) are taken off when the menu opens
   const [design, setDesign] = useState<Design>(() => dropCoveredVideos(menu.design));
   const designRef = useRef(design);
@@ -133,6 +135,9 @@ export default function MenuEditor({ menu, scopeLabel, back, ai, aiSetup, startT
   const [saving, setSaving] = useState(false);
   const [toast, setToast] = useState("");
   const [conflict, setConflict] = useState(false);
+  // "only this store, or every store?": asked at the first Save of a shared menu, then remembered while it's open
+  const [asking, setAsking] = useState(false);
+  const everywhere = useRef(!share);
   // the slide Preview starts from (false: closed)
   const [preview, setPreview] = useState<number | false>(false);
   // a transition being shown on the canvas (replayed whenever one is picked)
@@ -281,9 +286,11 @@ export default function MenuEditor({ menu, scopeLabel, back, ai, aiSetup, startT
   };
 
   // ---------- save ----------
-  const save = useCallback(async () => {
+  const save = useCallback(async (to?: "store" | "all") => {
     if (saving) return;
-    setSaving(true);
+    if (to === "all") everywhere.current = true;
+    if (!everywhere.current && to !== "store") return setAsking(true);
+    setAsking(false); setSaving(true);
     let d = dropCoveredVideos(designRef.current);
     // A video menu is saved as one video: its scenes joined into one file, which is all TVs play and download
     // (src/lib/movie.ts). Made again only when the scenes changed.
@@ -306,6 +313,17 @@ export default function MenuEditor({ menu, scopeLabel, back, ai, aiSetup, startT
     }
     const sent = { design: d, name };
     if (sent.design !== designRef.current) { designRef.current = sent.design; setDesign(sent.design); }
+    if (to === "store" && share) {
+      try {
+        const res = await fetch(`/api/menus/${menu.id}/copy`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ storeId: share.id, swap: true, version, ...sent }) });
+        const c = await res.json();
+        if (res.status === 409) { setConflict(true); setSaving(false); return; }
+        if (!res.ok) throw new Error(c.error || "Save failed");
+        leaving.current = true;
+        window.location.replace(`/editor/${c.id}?from=${encodeURIComponent(share.from)}`); // the copy is what's edited from here on
+      } catch (e: any) { flash(e.message || "Save failed"); setSaving(false); }
+      return;
+    }
     try {
       const res = await fetch(`/api/menus/${menu.id}`, {
         method: "PUT", headers: { "content-type": "application/json" },
@@ -321,10 +339,10 @@ export default function MenuEditor({ menu, scopeLabel, back, ai, aiSetup, startT
       const old = before && before !== sent.design.movie?.assetId ? before : null;
       if (old) {
         undo.current = undo.current.map((x) => withoutFile(x, old)); redo.current = redo.current.map((x) => withoutFile(x, old));
-        fetch(`/api/assets/${old}`, { method: "DELETE" }).then(() => setLibrary((l) => l && l.filter((x) => x.id !== old))).catch(() => {});
+        fetch(`/api/assets/${old}?unused=1`, { method: "DELETE" }).then(() => setLibrary((l) => l && l.filter((x) => x.id !== old))).catch(() => {});
       }
     } catch (e: any) { flash(e.message || "Save failed"); } finally { setSaving(false); }
-  }, [saving, menu.id, version, name, flash]);
+  }, [saving, menu.id, version, name, flash, share]);
 
   // ---------- upload (images/videos, e.g. exported from Canva) ----------
   async function uploadAsset(file: File): Promise<{ id: string; url: string } | null> {
@@ -627,8 +645,18 @@ export default function MenuEditor({ menu, scopeLabel, back, ai, aiSetup, startT
           <svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor" aria-hidden><path d="M7 4v16l13-8z" /></svg>
           Preview
         </button>
-        <button className="primary" onClick={save} disabled={saving || (!dirty && !saving)}>{saving ? "Saving…" : dirty ? "Save" : "Saved"}</button>
+        <button className="primary" onClick={() => save()} disabled={saving || (!dirty && !saving)}>{saving ? "Saving…" : dirty ? "Save" : "Saved"}</button>
       </div>
+
+      {asking && share && (
+        <Modal open onClose={() => setAsking(false)} title="Where should this change show?">
+          <p className="dialog-lead">This menu is shared: TVs at {share.others} other store{share.others === 1 ? "" : "s"} show it too.</p>
+          <div className="where">
+            <button type="button" onClick={() => save("store")}><b>Only at {share.name}</b><span>It gets its own copy of this menu. Other stores don&apos;t change.</span></button>
+            <button type="button" onClick={() => save("all")}><b>At all {share.others + 1} stores</b><span>Every TV showing this menu changes.</span></button>
+          </div>
+        </Modal>
+      )}
 
       {/* tool rail + drawer (Canva-style) */}
       <div className="rail">

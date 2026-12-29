@@ -41,24 +41,36 @@ kept in the `boardly_theme` / `boardly_look` cookies so the first frame is alrea
 
 ### Finding your way around
 
-The sidebar has one page per job, all about the franchise named at the top. Boardly's team switches franchise there
-(kept in the `boardly_org` cookie; `src/lib/current-org.ts` checks who may see it).
+The sidebar is about the franchise named at the top; everything about a store is on that store's page. Boardly's team
+switches franchise at the top (kept in the `boardly_org` cookie; `src/lib/current-org.ts` checks who may see it).
 
 | Page | What it's for |
 |---|---|
 | **Home** | every TV as a picture of what it shows, store by store. Press a TV to edit its menu, show another one, see it live, or fix it. *List* shows the same TVs with serial numbers and app versions |
-| **Menus** | the menus every store shares, as pictures, then one line per store for the menus only it uses (press a line to open it). Press a menu to edit it; ··· → *Show on TVs…* ticks whole stores or single TVs |
-| **Prices** | each item once, with the price every store charges and how many stores differ; the *Store* filter shows one store's prices |
-| **Files** | uploaded pictures and videos in three groups: not on a menu, shared by your stores, and one line per store for files only it uses. Filter by store or type, or search |
-| **Stores** | the stores; each opens on tabs: TVs, Menus, Prices, History, Settings (details, opening hours, store code, editor PIN, point of sale, AI, managers) |
+| **Stores** | the stores. Open one for its tabs: **TVs**, **Menus**, **Prices**, **Files**, **History**, **Settings** (details, opening hours, store code, editor PIN, point of sale, AI, managers) |
 | **Team**, **History**, **Settings** | logins; every change with Undo; the logo screen, owners, TV alerts & updates, AI assistant |
 
-Boardly's team also has **Franchises** (every franchise with its stores and TVs folded under it) and **Analytics**
-(including hosting usage and storage). A store manager's sidebar has only their store: TVs, Menus, Prices, History, Settings.
+On a store's page, pressing its name lists the other stores; picking one opens it on the same tab. There is no page
+with every store's menus, prices or files: the old addresses (`/admin/menus`, `/admin/prices`, `/admin/orgs/{id}/files`)
+go to the stores (`src/lib/to-store.ts`).
 
-A menu is either **franchise-wide** (owner designs once, any store can show it) or **store-only**.
-Menus are managed on **Menus** (all of them) and on each store's **Menus** tab (the ones that store can show).
-A store has a *default menu*; any single screen can override it.
+Boardly's team also has **Franchises** (every franchise with its stores and TVs folded under it) and **Analytics**
+(including hosting usage and storage). A store manager's sidebar has only their store: TVs, Menus, Prices, Files (when
+the owners let them manage files), History, Settings.
+
+### Menus: a store's own, or shared
+
+A menu is either **store-only** or **shared** (owner designs once, any store can show it). A store's **Menus** tab has
+both; shared ones say so, and at how many other stores they're showing. A store has a *default menu*; any single screen
+can override it.
+
+- Saving a shared menu that other stores' TVs show asks **Where should this change show?** *Only at this store* gives the
+  store its own copy, which takes the shared one's place on its TVs; *At all N stores* changes the shared menu.
+- ··· on a menu: *Show on TVs…* (this store's TVs; for a shared menu, other stores' too), *Make a copy for this store
+  only…*, *Copy to other stores…* (each gets its own copy; nothing changes on their TVs yet), *Delete*.
+- A store manager can't change a shared menu: editing it makes their store's own copy.
+
+Copies are made by `POST /api/menus/{id}/copy` (`src/lib/menu-copy.ts`), which writes the store's own prices into them.
 
 ## How a store gets connected
 
@@ -494,9 +506,9 @@ background* → remove a black or a white background (`blend`); PNG, WebP and We
 stay so. Videos play on the editing canvas (looping), and picking a transition plays it there; *▶ Play from slide N*
 watches the menu as TVs show it.
 
-**Files.** The *Files* page lists every picture and video it uploaded (from the editor, a new slideshow
-menu, or this page: *Upload files*, or drop them on the page), with the store it belongs to, the menus that show it,
-its size and when it came. Search, filter (Pictures, Videos, Not on a menu), click one to preview it, and per file or
+**Files.** A store's *Files* tab lists its pictures and videos: the ones on the menus it can show, and the ones not on a
+menu yet that were uploaded for it (from the editor, a new slideshow menu, or this page: *Upload files*, or drop them on
+the page) or for the whole franchise. Search, filter by type, click one to preview it, and per file or
 for the ticked ones: *New menu from these* (a full-screen slide each, then pick a look), *Add to a menu…* (slides at
 the end), *Download* or *Delete*. Deleting takes the file off every menu that shows it (a slide that was only that
 file goes), so no TV is left with a blank space (`src/lib/files.ts`, `DELETE /api/assets/{id}`). Owners and
@@ -504,7 +516,7 @@ Boardly's team delete any file. A store manager deletes the files uploaded for t
 file in the editor's Uploads panel, unless another store's or a franchise-wide menu shows it. A file uploaded from a
 store's own menu, or by its manager, is that store's (`assets.location_id`). An owner can let a store manager manage
 files (Team → *Edit name and access* → *Can manage files*, `users.manage_files`): they then get a *Files* item in the
-sidebar with this page (new menus and *Add to a menu…* are for their store only),
+sidebar with their store's files (new menus and *Add to a menu…* are for their store only),
 and delete any of the franchise's files, as an owner does (`managesFiles()` in `src/lib/auth.ts`).
 
 **Storage (Analytics, Boardly's team).** How full the database is (`pg_database_size`, against the plan's 500 MB;
@@ -653,7 +665,7 @@ down evenly). Pictures, videos and shapes are left as they are. The AI assistant
 **Custom boards (HTML)** (`+ Custom board`) are for anything the blocks above can't do: any layout, type, gradients,
 SVG, CSS animation. The markup is drawn in a locked-down frame on the TV (no scripts, nothing loaded from other sites
 except Google Fonts). Prices are never typed into the markup: each is a slot (`{{price:p1}}`) listed in the right
-panel, so a custom board's prices still show on the Prices pages and can differ per store. `{{asset:ID}}` is the URL of
+panel, so a custom board's prices still show on the Prices tab and can differ per store. `{{asset:ID}}` is the URL of
 an uploaded image.
 
 **TVs draw text sharp.** The player lays each slide out at the screen's real size (CSS `zoom`) rather than shrinking a
@@ -699,19 +711,19 @@ Four steps:
 
 ## Prices across stores
 
-The page lists each item once, however many menus and stores have it, so it stays the same length as stores are added.
+A store's **Prices** tab lists what that store charges: each item once, however many menus it's on, with a column per
+size. A price that differs from the other stores' is blue with "others 4" underneath; clearing it goes back to theirs.
+Prices that follow the point of sale are locked. Items that aren't on the store's TVs are folded at the bottom.
 
-- **Prices** in the sidebar (owners and admins) shows what every store charges, a row per item and a column per size.
-  Typing over a price changes it everywhere: on the shared menus and on stores' own copies of them. Stores that charge
-  something else, or whose price comes from their point of sale, keep theirs. "6 stores differ" (or the item's name)
-  opens a window with the everyone price and the stores that are exceptions, where one can be added, changed or removed.
-- The **Store** filter, or a store's own **Prices** tab, shows what that store charges. Its own prices are blue with
-  "others 4" underneath; clearing one goes back to what every store charges. Prices that follow the point of sale are
-  locked. Items that aren't on the store's TVs are folded at the bottom. Store managers see only this, for their store.
+- **Save for {store}** changes that store only.
+- **Save at every store…** (owners and Boardly's team) charges the new prices everywhere: on the shared menus and on
+  stores' own copies of them. Stores that charge something else keep theirs unless *Also change the N stores charging
+  something different* is ticked; prices that follow a store's point of sale are left alone (`everywhere` in
+  `PUT /api/prices`).
 
-Search and the *Section* and *Differs by store* filters narrow the list. **Change many prices** raises or lowers
-everything in it by an amount or a percentage, or asks the AI assistant ("raise every latte 25¢ in Harlem"). The new
-prices are highlighted, and nothing is saved until *Save prices*. A store's page only ever changes that store.
+Search and the *Section* and *Differs from other stores* filters narrow the list. **Change many prices** raises or lowers
+everything in it by an amount or a percentage, or asks the AI assistant ("raise every latte 25¢"). The new prices are
+highlighted, and nothing is saved until one of the two save buttons is pressed. Leaving the page before that asks first.
 
 Prices are found inside the designs themselves (price tables, price lists, custom-board slots) and keyed by
 `category|item|size` (`src/lib/prices.ts`), so there is no second copy of the menu to keep in sync.

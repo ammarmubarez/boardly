@@ -15,10 +15,11 @@ export const GET = route(async (req) => {
 const PRICE_MAX = 24;
 
 /**
- * PUT /api/prices — { org, changes: [{ key, store, price, was? }] }
+ * PUT /api/prices — { org, changes: [{ key, store, price, was? }], everywhere?: "same" | "all" }
  * store null sets what every store charges (a store that charges something else keeps its price); a store id sets
  * that store's price, and price null puts it back to what every store charges. `was`: the price this replaces, as
- * the page showed it; the save is refused (409) if it's no longer that.
+ * the page showed it; the save is refused (409) if it's no longer that. `everywhere` charges a store's new prices at every
+ * store: "same" keeps the stores that charge something else as they are, "all" changes them too.
  */
 export const PUT = route(async (req) => {
   const u = await apiUser();
@@ -32,6 +33,6 @@ export const PUT = route(async (req) => {
     if (typeof raw !== "string" || raw.length > PRICE_MAX) throw new HttpError(400, "Prices are short text like 4.50 or $4.50");
     return { key: c.key, store: typeof c.store === "string" && c.store ? c.store : null, price: raw.trim() || null, was: typeof c.was === "string" ? c.was : undefined };
   });
-  await savePrices(u, org, edits);
+  await savePrices(u, org, edits, b.everywhere === "same" || b.everywhere === "all" ? b.everywhere : undefined);
   return json({ ok: true });
 });

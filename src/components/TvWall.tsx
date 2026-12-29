@@ -7,6 +7,7 @@ import { api } from "@/lib/client";
 import { Modal } from "./ui";
 import { FitThumb } from "./FitThumb";
 import { MenuPicker } from "./MenuPicker";
+import { OwnCopy } from "./MenuCards";
 import { ScreenPeek } from "./ScreenPeek";
 import { Footer, HardwareField, NameEdit, ScreenActions, deviceName, mountText, useAction } from "./forms";
 
@@ -16,7 +17,7 @@ export type WallStore = Pick<LocationRow, "id" | "org_id" | "name" | "address" |
  * Every TV as a picture of what it's showing, store by store: Home, and a store's TVs. Pressing a TV opens its window,
  * where its menu is edited or changed and the TV itself is looked after.
  */
-export function TvWall({ stores, tvs, menus, headings, from, add }: {
+export function TvWall({ stores, tvs, menus, headings, from, add, manager }: {
   stores: WallStore[]; tvs: ScreenTreeRow[]; menus: TreeMenu[];
   /** a heading for each store (Home) */
   headings?: boolean;
@@ -24,6 +25,8 @@ export function TvWall({ stores, tvs, menus, headings, from, add }: {
   from: string;
   /** a last card on a single store's wall: Connect a TV */
   add?: ReactNode;
+  /** a store manager can't change a menu every store shares: editing it makes their store's own copy */
+  manager?: boolean;
 }) {
   const [open, setOpen] = useState<{ id: string; view: "tv" | "menu" } | null>(null);
   const byId = useMemo(() => new Map(menus.map((m) => [m.id, m])), [menus]);
@@ -31,6 +34,9 @@ export function TvWall({ stores, tvs, menus, headings, from, add }: {
   const current = open && tvs.find((t) => t.id === open.id);
   const store = current && stores.find((s) => s.id === current.location_id);
   const close = () => setOpen(null);
+  const router = useRouter();
+  const [own, setOwn] = useState<{ menu: TreeMenu; store: WallStore } | null>(null);
+  const edit = (menu: TreeMenu, s: WallStore) => (manager && !menu.location_id ? (setOpen(null), setOwn({ menu, store: s })) : router.push(`/editor/${menu.id}?from=${encodeURIComponent(from)}&store=${s.id}`));
   return (
     <>
       {stores.map((s) => {
@@ -51,7 +57,7 @@ export function TvWall({ stores, tvs, menus, headings, from, add }: {
               : <div className="tvcs">
                   {list.map((t) => (
                     <TvCard key={t.id} tv={t} store={s} menu={byId.get(t.menu_id ?? s.default_menu_id ?? "")}
-                      others={list.filter((o) => o.id !== t.id)} from={from} onOpen={(view) => setOpen({ id: t.id, view })} />
+                      others={list.filter((o) => o.id !== t.id)} onEdit={edit} onOpen={(view) => setOpen({ id: t.id, view })} />
                   ))}
                   <Fragment key="add">{add}</Fragment>
                 </div>}
@@ -59,12 +65,13 @@ export function TvWall({ stores, tvs, menus, headings, from, add }: {
         );
       })}
       {current && store && open.view === "tv" && (
-        <TvWindow tv={current} store={store} menu={byId.get(current.menu_id ?? store.default_menu_id ?? "")} from={from}
+        <TvWindow tv={current} store={store} menu={byId.get(current.menu_id ?? store.default_menu_id ?? "")} onEdit={edit}
           others={at(store.id).filter((o) => o.id !== current.id)} onChange={() => setOpen({ id: current.id, view: "menu" })} onClose={close} />
       )}
       {current && store && open.view === "menu" && (
         <ChangeMenu tv={current} store={store} menus={menus.filter((m) => m.org_id === store.org_id && (!m.location_id || m.location_id === store.id))} onClose={close} />
       )}
+      {own && <OwnCopy menu={own.menu} store={own.store} from={from} onClose={() => setOwn(null)} />}
     </>
   );
 }
@@ -84,10 +91,11 @@ function seenAt(iso: string | null, zone: string) {
   return f({ ...(same ? {} : { month: "short", day: "numeric" }), hour: "numeric", minute: "2-digit" });
 }
 
-function TvCard({ tv, store, menu, others, from, onOpen }: {
-  tv: ScreenTreeRow; store: WallStore; menu?: TreeMenu; others: ScreenTreeRow[]; from: string; onOpen: (view: "tv" | "menu") => void;
+type Edit = (menu: TreeMenu, store: WallStore) => void;
+
+function TvCard({ tv, store, menu, others, onEdit, onOpen }: {
+  tv: ScreenTreeRow; store: WallStore; menu?: TreeMenu; others: ScreenTreeRow[]; onEdit: Edit; onOpen: (view: "tv" | "menu") => void;
 }) {
-  const router = useRouter();
   const st = stateOf(tv);
   return (
     <article className={`tvc ${st.tone}`}>
@@ -102,7 +110,7 @@ function TvCard({ tv, store, menu, others, from, onOpen }: {
         </button>
         <ScreenActions label={`${tv.name} actions`} screen={tv} others={others} lead={[
           { label: "Change menu", onClick: () => onOpen("menu") },
-          ...(menu ? [{ label: "Edit this menu", onClick: () => router.push(`/editor/${menu.id}?from=${encodeURIComponent(from)}`) }] : []),
+          ...(menu ? [{ label: "Edit this menu", onClick: () => onEdit(menu, store) }] : []),
           { label: "Rename", onClick: () => onOpen("tv") },
         ]} />
       </div>
@@ -111,8 +119,8 @@ function TvCard({ tv, store, menu, others, from, onOpen }: {
 }
 
 /** One TV: what it shows and the two things done most (edit that menu, show another), then the TV itself. */
-function TvWindow({ tv, store, menu, others, from, onChange, onClose }: {
-  tv: ScreenTreeRow; store: WallStore; menu?: TreeMenu; others: ScreenTreeRow[]; from: string; onChange: () => void; onClose: () => void;
+function TvWindow({ tv, store, menu, others, onEdit, onChange, onClose }: {
+  tv: ScreenTreeRow; store: WallStore; menu?: TreeMenu; others: ScreenTreeRow[]; onEdit: Edit; onChange: () => void; onClose: () => void;
 }) {
   const [peek, setPeek] = useState(false);
   const st = stateOf(tv);
@@ -128,7 +136,7 @@ function TvWindow({ tv, store, menu, others, from, onChange, onClose }: {
             <small className="muted">Showing{!tv.menu_id && menu ? " (the store's default)" : ""}</small>
             <b className="tvw-menu">{menu?.name ?? "Nothing yet"}</b>
           </div>
-          {menu && <Link className="btn primary block" href={`/editor/${menu.id}?from=${encodeURIComponent(from)}`}>Edit this menu</Link>}
+          {menu && <button type="button" className="primary block" onClick={() => onEdit(menu, store)}>Edit this menu</button>}
           <button type="button" className={`${menu ? "secondary" : "primary"} block`} onClick={onChange}>{menu ? "Change menu" : "Choose a menu"}</button>
           {tv.claimed && <button type="button" className="secondary block" onClick={() => setPeek(true)}>See the TV right now</button>}
         </div>
