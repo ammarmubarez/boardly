@@ -50,6 +50,11 @@ switches franchise at the top (kept in the `boardly_org` cookie; `src/lib/curren
 | **Stores** | the stores. Open one for its tabs: **TVs**, **Menus**, **Prices**, **Files**, **History**, **Settings** (details, opening hours, store code, editor PIN, point of sale, AI, managers) |
 | **Team**, **History**, **Settings** | logins; every change with Undo; the logo screen, owners, TV alerts & updates, AI assistant |
 
+**Stores** has a search box (name, address, city, ZIP, phone, store code) and filters: *Location* (a city or a whole
+state, from the stores' addresses), *TVs* (some offline, all online, waiting to connect, none) and *Default menu*. Boardly's
+team also gets *Franchise*, with *All* to list every franchise's stores. They're kept in the page's address, so Back from
+a store returns to the same list.
+
 On a store's page, pressing its name lists the other stores; picking one opens it on the same tab. There is no page
 with every store's menus, prices or files: the old addresses (`/admin/menus`, `/admin/prices`, `/admin/orgs/{id}/files`)
 go to the stores (`src/lib/to-store.ts`).

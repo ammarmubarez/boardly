@@ -69,6 +69,7 @@
   --chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23fff' stroke-width='2.2' stroke-linecap='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E");
   color-scheme: dark;
   --accent: var(--accent-d, var(--ink));
+  --link: #7ab0ff;
   --on-accent: var(--on-accent-d, var(--on-ink));
 }
 @media (prefers-color-scheme: dark) {
@@ -100,6 +101,7 @@
     --chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23fff' stroke-width='2.2' stroke-linecap='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E");
     color-scheme: dark;
   --accent: var(--accent-d, var(--ink));
+  --link: #7ab0ff;
   --on-accent: var(--on-accent-d, var(--on-ink));
 }
 }
@@ -2033,3 +2035,8 @@ button.more { margin-top: 14px; }
 .pe-list li + li { border-top: 1px solid var(--line); }
 .pe-list li > span { flex: 1; min-width: 0; }
 .pe-list s { color: var(--muted); }
+
+/* a list's search box with its filters beside it */
+.toolbar.filters { flex-wrap: wrap; gap: 8px; }
+.toolbar.filters .linkbtn { margin-left: 6px; font-size: 13.5px; }
+.tbl .linkbtn { height: auto; font-weight: 400; }

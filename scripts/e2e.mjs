@@ -194,6 +194,12 @@ check("owner can't open another franchise's page", (await page(owner, `/admin/or
   // the switcher's cookie never opens a franchise the login may not see
   check("the franchise switcher can't open another franchise", (await full({ cookie: `${owner.cookie}; boardly_org=${otherOrg.id}` }, "/admin")).text.includes(org.name)
     && !(await full({ cookie: `${owner.cookie}; boardly_org=${otherOrg.id}` }, "/admin")).text.includes(otherOrg.name));
+  {
+    const every = await full(admin, "/admin/locations?franchise=all"), own = await full(owner, "/admin/locations?franchise=all");
+    check("Stores can be searched and filtered", stores.text.includes("Search stores") && ["Location", "TVs"].every((l) => stores.text.includes(`aria-label="${l}"`)));
+    check("the Boardly team can list every franchise's stores", every.text.includes(locB.name) && every.text.includes(otherLoc.name) && every.text.includes('aria-label="Franchise"'));
+    check("an owner only ever lists their own", own.text.includes(locB.name) && !own.text.includes(otherLoc.name) && !own.text.includes('aria-label="Franchise"'));
+  }
   check("an admin works in the franchise they switched to", (await full({ cookie: `${admin.cookie}; boardly_org=${org.id}` }, "/admin/locations")).text.includes(locB.name));
 }
 check("old AI page goes to the franchise's AI tab", (await page(owner, "/admin/ai")).to.endsWith(`/admin/orgs/${org.id}/ai`));
