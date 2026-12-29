@@ -483,6 +483,14 @@ one that doesn't (ProRes, say) with a note to export it as MP4. A suggested look
 video or picture frames it: set in from the edges with rounded corners and a shadow, on the look's background and
 moving backdrop (`frame()` in `src/lib/looks.ts`).
 
+**Lining things up.** Under the slide: *Snap to grid* (small, medium or large; kept on the device), *Align guides* (on by
+default: pink lines show when something lines up with the slide's edges and middle, with another item's edges or middle, or
+leaves the same space as its neighbours; hold Ctrl or ⌘ to move freely) and *Select several*. Several are also picked by
+dragging a box around them or with Shift-click; they then move together, and the align and space-evenly buttons line them
+up with each other. One item lines up with the slide, and has arrows to move it a little (to the next line with the grid
+on). A Clover section with several parts counts as one. The rules are in `src/lib/snap.ts`, the buttons and lines in
+`src/app/editor/[id]/Arrange.tsx`.
+
 **Video editor.** Select a video and choose *✂ Edit video* (right panel or the floating bar). *Trim* sets a start
 and end on a filmstrip (drag the handles, or *Start here* / *End here* at the playhead), plays the part once or on a
 loop, and sets the speed (0.5× to 2×); a once-video's slide is resized to the trimmed length. *Look* sets brightness,
@@ -813,6 +821,7 @@ and `src/components/AppSetup.tsx`. The TV player page isn't part of it.
 - **By finger:** the rules under *iPad and iPhone* at the end of `globals.css` apply to touch screens only (`pointer: coarse`):
   buttons of 40px and up, 16px fields (iPads zoom into smaller ones), hover-only buttons always shown. In the editor, drag to
   move, the round handles resize, and a double tap edits text.
+  The background picture moves only once it's selected, and a press just beside something small means that thing.
 - **Upright**, the editor puts the slide on top with the tools and settings side by side under it; a wide table scrolls
   sideways with each row's ··· staying in view.
 - Outside taps use pointer events, not `mousedown`: iPads send no mouse events for a tap on plain page area.

@@ -12,7 +12,7 @@ import { EditableMenu, EditableTable, EditableText } from "@/components/InlineEd
 import { Assistant } from "./Assistant";
 import { VideoEditor } from "./VideoEditor";
 import { SECTION_LOOKS } from "@/lib/section-looks";
-import { applyLook, applyLookToSlide, currentLook, suggestedLooks, syncStyle, type Look } from "@/lib/looks";
+import { applyLook, applyLookToSlide, currentLook, isBackgroundArt, suggestedLooks, syncStyle, type Look } from "@/lib/looks";
 import type { Upload } from "@/lib/logo-screen";
 import type { Draft } from "@/lib/drafts";
 import { isInstalled } from "@/lib/app";
@@ -23,6 +23,8 @@ import { addSection, resizeSection, restyleSection, spaceRows } from "@/lib/sect
 import type { Kept } from "@/lib/menu-save";
 import { FollowsRegister, RegisterTab, useRegister, type RegisterState } from "./Register";
 import { SectionDesigns, useTone } from "./SectionDesigns";
+import { AlignButtons, Nudge, SnapLines, StageTools, useSnapSettings } from "./Arrange";
+import { alignBoxes, boundsOf, snapEdge, snapMove, stepTo, type AlignTo, type Box, type Guide } from "@/lib/snap";
 
 type Handle = "move" | "n" | "s" | "e" | "w" | "ne" | "nw" | "se" | "sw";
 const HANDLES: { h: Handle; x: number; y: number; cursor: string }[] = [
@@ -149,7 +151,17 @@ export default function MenuEditor({ menu, scopeLabel, back, ai, aiSetup, startT
   const [name, setName] = useState(opened?.name ?? menu.name);
   const [version, setVersion] = useState(menu.version);
   const [slideIdx, setSlideIdx] = useState(0);
-  const [selectedId, setSelectedId] = useState<string | null>(null);
+  // what's picked: one thing (its own toolbar and settings), or several, to line up and move together
+  const [picked, setPicked] = useState<string[]>([]);
+  const selectedId = picked.length === 1 ? picked[0] : null;
+  const setSelectedId = useCallback((id: string | null) => setPicked(id ? [id] : []), []);
+  // "Select several": each tap adds one
+  const [several, setSeveral] = useState(false);
+  const [snap, setSnap] = useSnapSettings();
+  // while dragging: the lines it lines up with, and the box drawn around things to pick them
+  const [guides, setGuides] = useState<Guide[]>([]);
+  const [marquee, setMarquee] = useState<Box | null>(null);
+  const [moving, setMoving] = useState(false);
   // also when it's a video menu without its one video yet (restored from History, changed on a TV): Save makes it
   const [dirty, setDirty] = useState(() => { if (opened) return false; const d = dropCoveredVideos(menu.design); return d !== menu.design || (!!movieKey(d) && !movieOf(d)); });
   const [saving, setSaving] = useState(false);
@@ -186,6 +198,7 @@ export default function MenuEditor({ menu, scopeLabel, back, ai, aiSetup, startT
   const reg = useRegister(menu.id, register?.store ?? null);
 
   const stageRef = useRef<HTMLDivElement>(null);
+  const innerRef = useRef<HTMLDivElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const undo = useRef<Design[]>([]);
   const redo = useRef<Design[]>([]);
@@ -196,6 +209,7 @@ export default function MenuEditor({ menu, scopeLabel, back, ai, aiSetup, startT
   const selected = slide.elements.find((e) => e.id === selectedId) ?? null;
   const editing = selected && editingId === selected.id ? selected : null;
   const tone = useTone(slide, cv);
+  const many = picked.length > 1 ? picked.filter((id) => slide.elements.some((e) => e.id === id)) : [];
 
   const toastTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const flash = useCallback((m: string) => { setToast(m); clearTimeout(toastTimer.current); toastTimer.current = setTimeout(() => setToast(""), m.length > 80 ? 7000 : 2600); }, []);
@@ -258,6 +272,39 @@ export default function MenuEditor({ menu, scopeLabel, back, ai, aiSetup, startT
   };
   /** An element with the other parts of its section, in their order on the slide. */
   const whole = (id: string): El[] => { const el = slide.elements.find((e) => e.id === id); if (!el) return []; const all = [el, ...matesOf(el)]; return slide.elements.filter((e) => all.some((x) => x.id === e.id)); };
+  /** What's picked, as the things that move as one: a section with all its parts, or a single element. */
+  const unitsOf = (ids: string[]): El[][] => {
+    const units: El[][] = [];
+    for (const id of ids) if (!units.some((u) => u.some((e) => e.id === id))) { const u = whole(id); if (u.length) units.push(u); }
+    return units;
+  };
+  /** The picture behind everything: it only moves once it's picked, so it doesn't come along by accident. */
+  const isBack = (e: El) => fillsCanvas(e, cv.w, cv.h) || (isBackgroundArt(e) && e.w * e.h >= cv.w * cv.h * 0.25);
+  const pickMany = (ids: string[]) => setPicked(unitsOf(ids.filter((id) => { const e = slide.elements.find((x) => x.id === id); return e && !e.locked; })).map((u) => u[0].id));
+  /** Add one to what's picked, or take it out. */
+  const togglePick = (el: El) => {
+    const on = unitsOf(picked).some((u) => u.some((e) => e.id === el.id)), part = whole(el.id).map((e) => e.id);
+    if (on) setPicked(picked.filter((id) => !part.includes(id))); else pickMany([...picked, el.id]);
+  };
+  const align = (how: AlignTo) => {
+    const units = unitsOf(picked).filter((u) => !u.some((e) => e.locked));
+    const by = alignBoxes(units.map(boundsOf), how, cv);
+    putEls(units.flatMap((u, i) => u.map((e) => ({ ...e, x: e.x + by[i].dx, y: e.y + by[i].dy }))));
+  };
+  /** One step with the arrows: a pixel (ten with Shift), or to the grid's next line. */
+  const nudge = (dx: -1 | 0 | 1, dy: -1 | 0 | 1, big = false) => {
+    const all = unitsOf(picked).flat().filter((e) => !e.locked);
+    if (!all.length) return;
+    const b = boundsOf(all), g = snap.grid ? snap.step : 0;
+    const mx = dx ? stepTo(b.x, dx, g, big) - b.x : 0, my = dy ? stepTo(b.y, dy, g, big) - b.y : 0;
+    putEls(all.map((e) => ({ ...e, x: Math.round(e.x + mx), y: Math.round(e.y + my) })), "nudge");
+  };
+  const removeMany = () => { const gone = unitsOf(picked).flat().filter((e) => !e.locked); patchSlide({ elements: slide.elements.filter((e) => !gone.some((g) => g.id === e.id)) }); setSelectedId(null); };
+  const duplicateMany = () => {
+    const sets = unitsOf(picked).map((u) => { const group = uid(); return u.map((e) => ({ ...clone(e), id: uid(), x: e.x + 30, y: e.y + 30, ...(sectionOf(e) ? { group } : null) }) as El); });
+    patchSlide({ elements: [...slide.elements, ...sets.flat()] });
+    setPicked(sets.map((u) => u[0].id));
+  };
   const removeEl = (id: string) => { const gone = whole(id); patchSlide({ elements: slide.elements.filter((e) => !gone.some((g) => g.id === e.id)) }); setSelectedId(null); };
   const duplicateEl = (id: string) => {
     const group = uid(), copies = whole(id).map((e): [string, El] => [e.id, { ...clone(e), id: uid(), x: e.x + 30, y: e.y + 30, ...(sectionOf(e) ? { group } : null) } as El]);
@@ -533,7 +580,7 @@ export default function MenuEditor({ menu, scopeLabel, back, ai, aiSetup, startT
   useEffect(() => {
     const el = stageRef.current;
     if (!el) return;
-    const fit = () => setScale(Math.max(0.1, Math.min((el.clientWidth - 48) / cv.w, (el.clientHeight - 100) / cv.h)));
+    const fit = () => setScale(Math.max(0.1, Math.min((el.clientWidth - 48) / cv.w, (el.clientHeight - 132) / cv.h)));
     fit();
     const ro = new ResizeObserver(fit);
     ro.observe(el);
@@ -544,83 +591,158 @@ export default function MenuEditor({ menu, scopeLabel, back, ai, aiSetup, startT
   // ---------- drag / resize ----------
   // the last element tapped with a finger, and when: a second quick tap opens its text, as a mouse's double-click does
   const lastTap = useRef({ id: "", at: 0 });
-  function startDrag(e: React.PointerEvent, el: El, mode: Handle) {
+  const pointAt = (e: { clientX: number; clientY: number }) => { const b = innerRef.current!.getBoundingClientRect(); return { x: (e.clientX - b.left) / scale, y: (e.clientY - b.top) / scale }; };
+  /** What a press is meant for: usually what's on top there, `top`. */
+  function meant(e: { clientX: number; clientY: number; pointerType?: string }, top: El | null): El | null {
+    const p = pointAt(e), away = (b: Box) => Math.hypot(Math.max(b.x - p.x, 0, p.x - b.x - b.w), Math.max(b.y - p.y, 0, p.y - b.y - b.h));
+    // what's picked can be moved from under something bigger
+    const mine = slide.elements.find((x) => picked.includes(x.id) && !x.locked && !isBack(x) && away(x) === 0);
+    if (mine && top && mine.w * mine.h <= top.w * top.h) return mine;
+    // a finger just beside something small means that, not the picture behind it
+    if (e.pointerType === "touch" && (!top || top.locked || isBack(top))) {
+      const near = slide.elements.filter((x) => !x.locked && !isBack(x)).map((x) => ({ x, d: away(x) })).filter((n) => n.d <= 12 / scale).sort((a, b) => a.d - b.d)[0];
+      if (near) return near.x;
+    }
+    return top;
+  }
+  /** A press on the slide: on something, on the picture behind it, or on nothing. */
+  function press(e: React.PointerEvent, top: El | null) {
     if (!e.isPrimary) return; // a second finger
+    if (e.button > 0) return;
+    const el = meant(e, top);
+    if (el?.id !== editingId) setEditingId(null);
+    const adds = several || e.shiftKey || e.metaKey || e.ctrlKey;
+    if (el && !el.locked && (!isBack(el) || selectedId === el.id)) {
+      const on = unitsOf(picked).some((u) => u.some((x) => x.id === el.id));
+      if (adds || (on && picked.length > 1)) return dragMany(e, el, adds, on);
+      return startDrag(e, el, "move");
+    }
+    pickAround(e, el, adds);
+  }
+  /** Follow this finger (or the mouse) until it lets go. `end` hears whether it was a drag or only a tap. */
+  function follow(e: React.PointerEvent, onMove: (dx: number, dy: number, ev: PointerEvent) => void, onEnd: (dragged: boolean, ev: PointerEvent) => void) {
     e.preventDefault(); e.stopPropagation();
     // preventDefault keeps the focus where it was: leave a field in the panel, so Delete and the arrow keys act on the element
     const active = document.activeElement as HTMLElement | null;
     if (active && /^(INPUT|TEXTAREA|SELECT)$/.test(active.tagName)) active.blur();
-    setSelectedId(el.id);
-    if (el.locked) return;
-    lastKey.current = null;
-    const sx = e.clientX, sy = e.clientY, o = { x: el.x, y: el.y, w: el.w, h: el.h };
-    const mates = matesOf(el), all = [el, ...mates];
-    const finger = e.pointerType === "touch", pointer = e.pointerId;
-    let moved = !finger; // a finger always wobbles a little: a tap must not nudge what it selects
-    const k = scale, MIN = 24, SNAP = 10;
-    // Snap an element's start / middle / end to the canvas start / middle / end when within SNAP px.
-    const snapAxis = (pos: number, size: number, canvas: number) => {
-      let best = 0, bestDist = SNAP;
-      for (const ref of [pos, pos + size / 2, pos + size]) {
-        for (const target of [0, canvas / 2, canvas]) {
-          const d = target - ref;
-          if (Math.abs(d) < bestDist) { best = d; bestDist = Math.abs(d); }
-        }
-      }
-      return pos + best;
-    };
+    const sx = e.clientX, sy = e.clientY, pointer = e.pointerId;
+    // a hand always wobbles a little: a tap must not nudge what it picks
+    const slack = e.pointerType === "touch" ? 6 : 3;
+    let dragged = false;
     const move = (ev: PointerEvent) => {
       if (ev.pointerId !== pointer) return;
-      if (!moved && Math.hypot(ev.clientX - sx, ev.clientY - sy) < 6) return;
-      moved = true;
-      const dx = (ev.clientX - sx) / k, dy = (ev.clientY - sy) / k;
-      let { x, y, w, h } = o;
-      if (mode === "move") {
-        x = o.x + dx; y = o.y + dy;
-        x = snapAxis(x, w, cv.w); y = snapAxis(y, h, cv.h);
-      } else {
-        if (mode.includes("e")) w = o.w + dx;
-        if (mode.includes("s")) h = o.h + dy;
-        if (mode.includes("w")) { w = o.w - dx; x = o.x + dx; }
-        if (mode.includes("n")) { h = o.h - dy; y = o.y + dy; }
-        if (w < MIN) { if (mode.includes("w")) x -= MIN - w; w = MIN; }
-        if (h < MIN) { if (mode.includes("n")) y -= MIN - h; h = MIN; }
-      }
-      if (mode.length === 2 && textual(el)) {
-        // from a corner, words grow and shrink with their box; the opposite corner stays where it is
-        const west = mode.includes("w"), north = mode.includes("n");
-        const ax = west ? Math.max(...all.map((x) => x.x + x.w)) : Math.min(...all.map((x) => x.x)), ay = north ? Math.max(...all.map((x) => x.y + x.h)) : Math.min(...all.map((x) => x.y));
-        const vx = (west ? o.x : o.x + o.w) - ax, vy = (north ? o.y : o.y + o.h) - ay;
-        const k2 = Math.max(0.25, Math.min(6, ((vx + dx) * vx + (vy + dy) * vy) / (vx * vx + vy * vy || 1)));
-        return putEls(all.map((x) => {
-          const big = x.type === "text" ? { ...x, fontSize: Math.max(8, Math.round(x.fontSize * k2)), w: Math.round(x.w * k2), h: Math.round(x.h * k2) } : resizeSection(x, k2);
-          return { ...big, x: Math.round(west ? ax + (x.x + x.w - ax) * k2 - big.w : ax + (x.x - ax) * k2), y: Math.round(north ? ay + (x.y + x.h - ay) * k2 - big.h : ay + (x.y - ay) * k2) };
-        }), "drag");
-      }
-      if (el.type === "table" && mode !== "move" && mode.length === 1) {
-        // the sides make it wider; the top and bottom space its lines
-        const t = mode === "e" || mode === "w" ? { ...el, w: Math.round(Math.max(w, el.columns.length * el.colWidth + el.itemSize * 3)) } : spaceRows(el, h);
-        const left = Math.round(mode === "w" ? o.x + o.w - t.w : o.x);
-        return putEls([{ ...t, x: left, y: Math.round(mode === "n" ? o.y + o.h - t.h : o.y) },
-          // the parts above and below it stay as wide
-          ...(mode === "e" || mode === "w" ? mates.filter((x) => x.x === o.x && x.w === o.w).map((x) => ({ ...x, x: left, w: t.w })) : [])], "drag");
-      }
-      if (mode === "move" && mates.length) return putEls(all.map((q) => ({ ...q, x: Math.round(q.x + x - o.x), y: Math.round(q.y + y - o.y) })), "drag");
-      patchEl(el.id, { x: Math.round(x), y: Math.round(y), w: Math.round(w), h: Math.round(h) }, "drag");
+      if (!dragged && Math.hypot(ev.clientX - sx, ev.clientY - sy) < slack) return;
+      dragged = true;
+      onMove((ev.clientX - sx) / scale, (ev.clientY - sy) / scale, ev);
     };
     const up = (ev: PointerEvent) => {
       if (ev.pointerId !== pointer) return;
       window.removeEventListener("pointermove", move);
       window.removeEventListener("pointerup", up); window.removeEventListener("pointercancel", up);
-      lastKey.current = null;
-      if (!finger || moved || mode !== "move" || ev.type !== "pointerup") { lastTap.current.id = ""; return; }
-      const twice = lastTap.current.id === el.id && ev.timeStamp - lastTap.current.at < 400;
-      lastTap.current = { id: twice ? "" : el.id, at: ev.timeStamp };
-      if (twice) enterEdit(el);
+      setGuides([]); setMarquee(null); setMoving(false);
+      onEnd(dragged, ev);
     };
     window.addEventListener("pointermove", move);
     window.addEventListener("pointerup", up);
     window.addEventListener("pointercancel", up); // the iPad took the finger over (a system swipe)
+  }
+  /** From the slide itself: drag a box around things to pick them; a tap picks the picture behind, or nothing. */
+  function pickAround(e: React.PointerEvent, back: El | null, adds: boolean) {
+    const from = pointAt(e), had = adds ? picked : [];
+    let hit: string[] = [];
+    if (!adds) setPicked([]);
+    follow(e, (dx, dy) => {
+      const box = { x: Math.min(from.x, from.x + dx), y: Math.min(from.y, from.y + dy), w: Math.abs(dx), h: Math.abs(dy) };
+      hit = slide.elements.filter((x) => !x.locked && !isBack(x) && x.x < box.x + box.w && x.x + x.w > box.x && x.y < box.y + box.h && x.y + x.h > box.y).map((x) => x.id);
+      setMarquee(box); pickMany([...had, ...hit]);
+    }, (dragged) => { if (!dragged && !adds) setSelectedId(back?.id ?? null); });
+  }
+  /** The other things on the slide, for lining up with: a section counts as one. */
+  const around = (ids: string[]): Box[] => {
+    const rest = slide.elements.filter((x) => !ids.includes(x.id) && !isBack(x)), groups = new Map<string, El[]>();
+    for (const x of rest) { const k = sectionOf(x) ?? x.id; groups.set(k, [...(groups.get(k) ?? []), x]); }
+    return [...groups.values()].map(boundsOf);
+  };
+  const snapNow = (e: { pointerType: string }, ev: PointerEvent) => {
+    const free = ev.ctrlKey || ev.metaKey;
+    return { grid: snap.grid && !free ? snap.step : 0, guides: snap.guides && !free, within: (e.pointerType === "touch" ? 10 : 6) / scale, tvW: cv.tvW };
+  };
+  // one drag is one step of Undo, however long it's held still
+  const dragPut = (list: El[]) => { if (lastKey.current?.key === "drag") lastKey.current.t = Date.now(); putEls(list, "drag"); };
+  /** Drags what was given together, snapping their outline. */
+  function dragAll(e: React.PointerEvent, all: El[], onTap: (ev: PointerEvent) => void) {
+    const o = boundsOf(all), others = around(all.map((x) => x.id)), type = { pointerType: e.pointerType };
+    lastKey.current = null;
+    follow(e, (dx, dy, ev) => {
+      const to = snapMove({ ...o, x: o.x + dx, y: o.y + dy }, others, cv, snapNow(type, ev));
+      setMoving(true); setGuides(to.guides);
+      dragPut(all.map((q) => ({ ...q, x: Math.round(q.x + to.x - o.x), y: Math.round(q.y + to.y - o.y) })));
+    }, (dragged, ev) => { lastKey.current = null; if (!dragged) onTap(ev); });
+  }
+  function dragMany(e: React.PointerEvent, el: El, adds: boolean, on: boolean) {
+    // pressing one that isn't picked yet adds it at once, so it comes along when dragged
+    const ids = on ? picked : [...picked, el.id];
+    if (!on) pickMany(ids);
+    dragAll(e, unitsOf(ids).flat().filter((x) => !x.locked), () => { if (on) { if (adds) togglePick(el); else setSelectedId(el.id); } });
+  }
+  function startDrag(e: React.PointerEvent, el: El, mode: Handle) {
+    if (!e.isPrimary) return; // a second finger
+    setSelectedId(el.id);
+    const mates = matesOf(el), all = [el, ...mates];
+    const finger = e.pointerType === "touch";
+    if (mode === "move") return dragAll(e, all, (ev) => {
+      if (!finger || ev.type !== "pointerup") { lastTap.current.id = ""; return; }
+      const twice = lastTap.current.id === el.id && ev.timeStamp - lastTap.current.at < 400;
+      lastTap.current = { id: twice ? "" : el.id, at: ev.timeStamp };
+      if (twice) enterEdit(el);
+    });
+    lastTap.current.id = "";
+    const o = { x: el.x, y: el.y, w: el.w, h: el.h }, others = around(all.map((x) => x.id)), type = { pointerType: e.pointerType };
+    const west = mode.includes("w"), north = mode.includes("n"), wide = west || mode.includes("e"), high = north || mode.includes("s"), MIN = 24;
+    lastKey.current = null;
+    follow(e, (dx, dy, ev) => {
+      const opt = snapNow(type, ev), found: Guide[] = [];
+      setMoving(true);
+      if (mode.length === 2 && textual(el)) {
+        // from a corner, words grow and shrink with their box; the opposite corner stays where it is
+        const b = boundsOf(all), ax = west ? b.x + b.w : b.x, ay = north ? b.y + b.h : b.y;
+        const vx = (west ? o.x : o.x + o.w) - ax, vy = (north ? o.y : o.y + o.h) - ay;
+        const size = (k: number) => Math.max(0.25, Math.min(6, k));
+        let k2 = size(((vx + dx) * vx + (vy + dy) * vy) / (vx * vx + vy * vy || 1));
+        const box = { x: west ? ax - b.w * k2 : ax, y: north ? ay - b.h * k2 : ay, w: b.w * k2, h: b.h * k2 };
+        // its side goes to a line; failing that, its top or bottom
+        const sx = snapEdge("x", ax + (west ? -1 : 1) * b.w * k2, box, others, cv, opt);
+        const sy = sx.hit ? null : snapEdge("y", ay + (north ? -1 : 1) * b.h * k2, box, others, cv, opt);
+        if (sx.hit && Math.abs(sx.at - ax) > MIN) { k2 = size(Math.abs(sx.at - ax) / b.w); found.push(...sx.guides); }
+        else if (sy?.hit && Math.abs(sy.at - ay) > MIN) { k2 = size(Math.abs(sy.at - ay) / b.h); found.push(...sy.guides); }
+        setGuides(found);
+        return dragPut(all.map((x) => {
+          const big = x.type === "text" ? { ...x, fontSize: Math.max(8, Math.round(x.fontSize * k2)), w: Math.round(x.w * k2), h: Math.round(x.h * k2) } : resizeSection(x, k2);
+          return { ...big, x: Math.round(west ? ax + (x.x + x.w - ax) * k2 - big.w : ax + (x.x - ax) * k2), y: Math.round(north ? ay + (x.y + x.h - ay) * k2 - big.h : ay + (x.y - ay) * k2) };
+        }));
+      }
+      let left = o.x, top = o.y, right = o.x + o.w, bottom = o.y + o.h;
+      const now = { x: Math.min(left, left + (west ? dx : 0)), y: Math.min(top, top + (north ? dy : 0)), w: o.w + Math.abs(dx), h: o.h + Math.abs(dy) };
+      if (wide) {
+        const s = snapEdge("x", (west ? left : right) + dx, high ? now : o, others, cv, opt); found.push(...s.guides);
+        if (west) left = Math.min(s.at, right - MIN); else right = Math.max(s.at, left + MIN);
+      }
+      if (high) {
+        const s = snapEdge("y", (north ? top : bottom) + dy, wide ? now : o, others, cv, opt); found.push(...s.guides);
+        if (north) top = Math.min(s.at, bottom - MIN); else bottom = Math.max(s.at, top + MIN);
+      }
+      setGuides(found);
+      const w = right - left, h = bottom - top;
+      if (el.type === "table") {
+        // the sides make it wider; the top and bottom space its lines
+        const t = wide ? { ...el, w: Math.round(Math.max(w, el.columns.length * el.colWidth + el.itemSize * 3)) } : spaceRows(el, h);
+        const x = Math.round(west ? o.x + o.w - t.w : o.x);
+        return dragPut([{ ...t, x, y: Math.round(north ? o.y + o.h - t.h : o.y) },
+          // the parts above and below it stay as wide
+          ...(wide ? mates.filter((m) => m.x === o.x && m.w === o.w).map((m) => ({ ...m, x, w: t.w })) : [])]);
+      }
+      dragPut([{ ...el, x: Math.round(left), y: Math.round(top), w: Math.round(w), h: Math.round(h) }]);
+    }, () => { lastKey.current = null; });
   }
 
   // ---------- keyboard ----------
@@ -629,22 +751,24 @@ export default function MenuEditor({ menu, scopeLabel, back, ai, aiSetup, startT
       const t = e.target as HTMLElement;
       const typing = t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.tagName === "SELECT";
       const mod = e.metaKey || e.ctrlKey;
-      if (e.key === "Escape") { setPreview(false); setEditingId(null); return; }
+      if (e.key === "Escape") { setPreview(false); setEditingId(null); if (many.length) setPicked([]); return; }
       if (mod && e.key.toLowerCase() === "s") { e.preventDefault(); save(); return; }
       if (typing) return;
       if (mod && e.key.toLowerCase() === "z") { e.preventDefault(); e.shiftKey ? doRedo() : doUndo(); return; }
+      if (mod && e.key.toLowerCase() === "a") { e.preventDefault(); pickMany(slide.elements.filter((x) => !isBack(x)).map((x) => x.id)); return; }
+      const arrow = ({ ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] } as const)[e.key as "ArrowLeft"];
+      if (many.length) {
+        if (mod && e.key.toLowerCase() === "d") { e.preventDefault(); duplicateMany(); }
+        else if (e.key === "Delete" || e.key === "Backspace") { e.preventDefault(); removeMany(); }
+        else if (arrow) { e.preventDefault(); nudge(arrow[0], arrow[1], e.shiftKey); }
+        return;
+      }
       if (mod && e.key.toLowerCase() === "d" && selectedId) { e.preventDefault(); duplicateEl(selectedId); return; }
       if (!selectedId) return;
       if (e.key === "Enter") { const t2 = slide.elements.find((x) => x.id === selectedId); if (t2 && textual(t2)) { e.preventDefault(); setEditingId(t2.id); return; } }
       if (slide.elements.find((x) => x.id === selectedId)?.locked) return;
       if (e.key === "Delete" || e.key === "Backspace") { e.preventDefault(); removeEl(selectedId); return; }
-      const step = e.shiftKey ? 10 : 1;
-      const el = slide.elements.find((x) => x.id === selectedId);
-      if (!el) return;
-      if (e.key === "ArrowLeft") { e.preventDefault(); putEls(whole(el.id).map((e) => ({ ...e, x: e.x - step })), "nudge"); }
-      if (e.key === "ArrowRight") { e.preventDefault(); putEls(whole(el.id).map((e) => ({ ...e, x: e.x + step })), "nudge"); }
-      if (e.key === "ArrowUp") { e.preventDefault(); putEls(whole(el.id).map((e) => ({ ...e, y: e.y - step })), "nudge"); }
-      if (e.key === "ArrowDown") { e.preventDefault(); putEls(whole(el.id).map((e) => ({ ...e, y: e.y + step })), "nudge"); }
+      if (arrow) { e.preventDefault(); nudge(arrow[0], arrow[1], e.shiftKey); }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -878,7 +1002,7 @@ export default function MenuEditor({ menu, scopeLabel, back, ai, aiSetup, startT
 
       {/* canvas */}
       <div className={`stage${dropping ? " drop" : ""}`} ref={stageRef}
-        onPointerDown={(e) => { const t = e.target as HTMLElement; if (!t.closest("[data-el]") && !t.closest("[data-tb]")) { setSelectedId(null); setEditingId(null); } }}
+        onPointerDown={(e) => { const t = e.target as HTMLElement; if (t === e.currentTarget && e.pointerType === "mouse") press(e, null); else if (!t.closest("[data-el]") && !t.closest("[data-tb]")) { setSelectedId(null); setEditingId(null); } }}
         onDragOver={(e) => { if (e.dataTransfer.types.includes("Files")) { e.preventDefault(); setDropping(true); } }}
         onDragLeave={() => setDropping(false)}
         onDrop={(e) => { e.preventDefault(); setDropping(false); if (e.dataTransfer.files.length) handleFiles(e.dataTransfer.files, false); }}>
@@ -890,7 +1014,7 @@ export default function MenuEditor({ menu, scopeLabel, back, ai, aiSetup, startT
           return <RebuildNote assetId={pic.assetId} stores={importStores} provider={register?.provider ?? null}
             onOnTop={() => { patchEl(pic.id, { locked: true, x: 0, y: 0, w: cv.w, h: cv.h }); setSelectedId(null); setTab(register ? "register" : "elements"); }} />;
         })()}
-        <div className="stage-inner">
+        <div className="stage-inner" ref={innerRef}>
           {/* keyed by the last transition shown, so picking one replays it (and nothing restarts when it ends) */}
           <div key={demoSeq.current} className={demo ? `tr-layer tr-in tr-${demo.style}` : undefined}
             style={demo ? ({ "--tr": `${demo.seconds}s` } as React.CSSProperties) : undefined}>
@@ -899,9 +1023,11 @@ export default function MenuEditor({ menu, scopeLabel, back, ai, aiSetup, startT
             {Array.from({ length: cv.across - 1 }, (_, i) => (
               <div key={`tv-${i}`} className="tv-seam" style={{ left: (i + 1) * cv.tvW, borderLeftWidth: 2 / scale }} />
             ))}
+            {/* the slide itself: drag here to pick what's inside the box you draw */}
+            <div data-el style={{ position: "absolute", inset: 0 }} onPointerDown={(e) => press(e, null)} />
             {slide.elements.map((el) => el.id === editing?.id ? null : (
-              <div key={el.id} data-el style={{ position: "absolute", left: el.x, top: el.y, width: el.w, height: el.h, cursor: el.locked ? "default" : "move" }}
-                onPointerDown={(e) => startDrag(e, el, "move")} onDoubleClick={() => enterEdit(el)} />
+              <div key={el.id} data-el style={{ position: "absolute", left: el.x, top: el.y, width: el.w, height: el.h, cursor: el.locked || (isBack(el) && selectedId !== el.id) ? "default" : "move" }}
+                onPointerDown={(e) => press(e, el)} onDoubleClick={(e) => { const it = meant(e, el); if (it && !several) enterEdit(it); }} />
             ))}
             {editing && (
               <div data-el onPointerDown={(e) => e.stopPropagation()}
@@ -911,6 +1037,7 @@ export default function MenuEditor({ menu, scopeLabel, back, ai, aiSetup, startT
                 {editing.type === "menu" && <EditableMenu el={editing} commit={commitAny(editing.id)} />}
               </div>
             )}
+            {many.length > 0 && unitsOf(many).map((u) => { const b = boundsOf(u); return <div key={u[0].id} style={{ position: "absolute", left: b.x, top: b.y, width: b.w, height: b.h, outline: `${2 / scale}px solid #006aff`, pointerEvents: "none" }} />; })}
             {selected && (
               <div style={{ position: "absolute", left: selected.x, top: selected.y, width: selected.w, height: selected.h, outline: `${2 / scale}px solid #006aff`, pointerEvents: "none" }}>
                 {!editing && !selected.locked && HANDLES.map((hd) => {
@@ -938,7 +1065,19 @@ export default function MenuEditor({ menu, scopeLabel, back, ai, aiSetup, startT
             )}
           </SlideView>
           </div>
-          {selected && (
+          <SnapLines cv={cv} scale={scale} step={snap.grid ? snap.step : 0} guides={guides} marquee={marquee} />
+          {many.length > 0 && !moving && !marquee && (() => {
+            const b = boundsOf(unitsOf(many).flat());
+            return (
+              <div className="fbar" data-tb style={{ left: Math.max(0, Math.min(b.x * scale, cv.w * scale - (touch ? 462 : 362))), top: touch ? Math.max(-62, b.y * scale - 62) : b.y * scale - 54 }} onPointerDown={(e) => e.stopPropagation()}>
+                <AlignButtons count={unitsOf(many).length} onAlign={align} />
+                <span className="sepv" />
+                <button onClick={duplicateMany} title="Duplicate (Ctrl+D)" aria-label="Duplicate">⧉</button>
+                <button onClick={removeMany} title="Delete" aria-label="Delete">🗑</button>
+              </div>
+            );
+          })()}
+          {selected && !moving && (
             <FloatingBar el={selected} cv={cv} scale={scale} touch={touch} editing={!!editing} patch={patchSel} onVideo={() => setVideoEditId(selected.id)}
               onEdit={() => enterEdit(selected)} onDone={() => setEditingId(null)}
               onDuplicate={() => duplicateEl(selected.id)} onDelete={() => removeEl(selected.id)} onFront={() => reorder(selected.id, "front")} />
@@ -947,6 +1086,7 @@ export default function MenuEditor({ menu, scopeLabel, back, ai, aiSetup, startT
             <div className="empty-hint">Add something from the left, or drop an image here</div>
           )}
         </div>
+        <StageTools snap={snap} onSnap={setSnap} several={several} onSeveral={(on) => { setSeveral(on); setEditingId(null); if (!on && many.length) setPicked([]); }} />
       </div>
 
       {/* slides strip */}
@@ -962,8 +1102,16 @@ export default function MenuEditor({ menu, scopeLabel, back, ai, aiSetup, startT
 
       {/* properties */}
       <div className="panel">
-        {selected ? (
-          <ElementPanel el={selected} cv={cv} design={design} at={Math.min(slideIdx, design.slides.length - 1)} tone={tone} register={register?.provider ?? null} reg={reg}
+        {many.length > 0 ? (
+          <>
+            <h3>{unitsOf(many).length} selected</h3>
+            <p className="hint">Drag any of them to move them all. {several ? "Tap one again to leave it out." : "Shift-click adds or leaves one out."}</p>
+            <div className="arrange"><label>Line them up</label><div><AlignButtons count={unitsOf(many).length} onAlign={align} /></div></div>
+            <div className="arrange"><label>Move a little</label><div><Nudge onNudge={nudge} /></div></div>
+            <div className="btnrow"><button onClick={duplicateMany}>Duplicate</button><button onClick={removeMany}>Delete</button><button onClick={() => { setPicked([]); setSeveral(false); }}>Done</button></div>
+          </>
+        ) : selected ? (
+          <ElementPanel onAlign={align} onNudge={nudge} el={selected} cv={cv} design={design} at={Math.min(slideIdx, design.slides.length - 1)} tone={tone} register={register?.provider ?? null} reg={reg}
             onDesign={(s) => putEls([selected, ...matesOf(selected)].flatMap((e) => (e.type === "table" || e.type === "menu" ? [restyleSection(designRef.current, slideIdx, e, s, tone)] : [])))} patch={(p, k) => patchEl(selected.id, p, k ?? `f:${selected.id}:${Object.keys(p)[0]}`)}
             onDelete={() => removeEl(selected.id)} onDuplicate={() => duplicateEl(selected.id)}
             onFront={() => reorder(selected.id, "front")} onBack={() => reorder(selected.id, "back")}
@@ -1073,6 +1221,7 @@ export default function MenuEditor({ menu, scopeLabel, back, ai, aiSetup, startT
             <Group title="Tips">
             <p className="hint"><b>Double-click</b> any text, price table or price list to type straight onto the slide — every name, price and column label is clickable. Press <b>Enter</b> on a selected item to start, <b>Esc</b> to finish.</p>
             <p className="hint">Drag to move, use the round handles to resize, arrow keys to nudge, Delete to remove.</p>
+            <p className="hint">Lines show when something lines up with the rest. To line up several things, drag a box around them, or use <b>Select several</b> under the slide.</p>
             </Group>
           </>
         )}
@@ -1204,7 +1353,8 @@ function Group({ title, now, open, children }: { title: string; now?: string; op
   );
 }
 
-function ElementPanel({ el, cv, design, at, tone, register, reg, onDesign, patch, onDelete, onDuplicate, onFront, onBack, onReplace, onVideo }: {
+function ElementPanel({ el, cv, design, at, tone, register, reg, onDesign, patch, onDelete, onDuplicate, onFront, onBack, onReplace, onVideo, onAlign, onNudge }: {
+  onAlign: (how: AlignTo) => void; onNudge: (dx: -1 | 0 | 1, dy: -1 | 0 | 1) => void;
   el: El; cv: Canvas; design: Design; at: number; tone: "light" | "dark" | undefined; register: string | null; reg: RegisterState; onDesign: (style: string) => void;
   patch: (p: Record<string, unknown>, key?: string) => void;
   onDelete: () => void; onDuplicate: () => void; onFront: () => void; onBack: () => void; onReplace: () => void; onVideo: () => void;
@@ -1219,7 +1369,12 @@ function ElementPanel({ el, cv, design, at, tone, register, reg, onDesign, patch
         <button onClick={() => patch({ locked: !el.locked || undefined })} title="A locked one can't be moved or deleted by accident">{el.locked ? "Unlock" : "Lock"}</button>
         <button onClick={onDelete} disabled={el.locked}>Delete</button>
       </div>
-      {el.locked && <p className="hint">Locked: it stays where it is while you work on top of it.</p>}
+      {el.locked ? <p className="hint">Locked: it stays where it is while you work on top of it.</p> : (
+        <>
+          <div className="arrange"><label>Align on the slide</label><div><AlignButtons count={1} onAlign={onAlign} /></div></div>
+          <div className="arrange"><label>Move a little</label><div><Nudge onNudge={onNudge} /></div></div>
+        </>
+      )}
 
       {el.type === "text" && <TextProps el={el} patch={patch} />}
       {el.type === "shape" && (

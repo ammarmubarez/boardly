@@ -1143,6 +1143,21 @@ check("TV app downloads without signing in", apk.status === 200 && apk.headers.g
   check("drafts: discarded", (await a.req("DELETE", `/api/menus/${shared.id}/draft`)).status === 200 && !(await page(a, `/editor/${shared.id}`)).html.includes("draft-pill"));
 
   // the QR code on a new TV
+  {
+    const { snapMove, snapEdge, alignBoxes, stepTo } = await import("../src/lib/snap.ts");
+    const cv = { w: 1920, h: 1080 }, on = { grid: 0, guides: true, within: 15 }, a1 = { x: 100, y: 200, w: 300, h: 100 };
+    const near = snapMove({ x: 108, y: 507, w: 200, h: 60 }, [a1], cv, on);
+    check("editor: a dragged thing lines up with another's edge, and shows the line", near.x === 100 && near.y === 510 && near.guides.some((g) => g.axis === "x" && g.at === 100 && g.from === 200), JSON.stringify(near));
+    const row = [a1, { x: 500, y: 200, w: 300, h: 100 }], even = snapMove({ x: 893, y: 204, w: 300, h: 100 }, row, cv, on);
+    check("editor: …and leaves the same space as its neighbours", even.x === 900 && even.y === 200 && even.guides.filter((g) => g.gap).length === 2, JSON.stringify(even));
+    const free = snapMove({ x: 137.4, y: 643, w: 200, h: 60 }, [a1], cv, { ...on, guides: false });
+    check("editor: with both off it stays where it's put", free.x === 137 && free.y === 643 && !free.guides.length);
+    const grid = snapMove({ x: 137, y: 649, w: 205, h: 60 }, [], cv, { grid: 30, guides: false, within: 15 });
+    check("editor: snap to grid", grid.x === 150 && grid.y === 660 && stepTo(150, 1, 30) === 180 && stepTo(151, -1, 30) === 150 && stepTo(7, 1, 0) === 8, JSON.stringify(grid));
+    check("editor: an edge being dragged goes to the same lines", snapEdge("x", 392, { x: 50, y: 400, w: 342, h: 50 }, [a1], cv, on).at === 400);
+    const three = [{ x: 0, y: 0, w: 100, h: 50 }, { x: 130, y: 40, w: 100, h: 90 }, { x: 500, y: 10, w: 100, h: 50 }];
+    check("editor: align and space evenly", alignBoxes(three, "bottom", cv).map((m) => m.dy).join() === "80,0,70" && alignBoxes(three, "across", cv).map((m) => m.dx).join() === "0,120,0" && alignBoxes([a1], "center", cv)[0].dx === 710);
+  }
   const { qrCode } = await import("../src/lib/qr.ts");
   const qr = qrCode("https://boardly.example/connect/K7Q4MD"), n = qr.length;
   const finder = (x, y) => [0, 1, 2, 3, 4, 5, 6].every((i) => qr[y][x + i] && qr[y + 6][x + i] && qr[y + i][x] && qr[y + i][x + 6]) && !qr[y + 1][x + 1] && qr[y + 3][x + 3];
