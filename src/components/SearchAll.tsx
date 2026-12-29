@@ -2,6 +2,7 @@
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { api } from "@/lib/client";
 import { fit, fold } from "@/lib/match";
 import type { Hit, HitGroup } from "@/lib/search";
@@ -115,7 +116,8 @@ function Finder({ pages, me, onClose }: { pages: { label: string; href: string }
     else if (e.key === "Tab") e.preventDefault();
   };
   let i = -1;
-  return (
+  // on the page itself: inside the sidebar, the page's own filters and menus would show on top of it
+  return createPortal(
     <div className="scrim find" {...outside}>
       <div className="dialog finder" role="dialog" aria-modal="true" aria-label="Search" onKeyDown={onKey}>
         <div className="find-top">
@@ -146,6 +148,7 @@ function Finder({ pages, me, onClose }: { pages: { label: string; href: string }
           {rows.length === 0 && <p className="find-none" role="status">{failed ? "Search isn't answering. Check the connection and try again." : waiting ? "Searching…" : `Nothing matches “${term.trim()}”.`}</p>}
         </div>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }
