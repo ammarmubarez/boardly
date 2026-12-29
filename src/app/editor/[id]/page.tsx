@@ -3,6 +3,9 @@ import { requireUser, getMenuFor, HttpError, managesFiles } from "@/lib/auth";
 import { isId } from "@/lib/ids";
 import { q, q1 } from "@/lib/db";
 import { draftOf } from "@/lib/drafts";
+import { registerStores } from "@/lib/menu-register";
+import { PROVIDER_NAME as REGISTERS } from "@/lib/pos";
+import { withIds } from "@/lib/row-ids";
 import MenuEditor from "./MenuEditor";
 import { aiFor } from "@/lib/ai-config";
 import { canManageAi } from "@/lib/ai-access";
@@ -56,7 +59,11 @@ export default async function EditorPage({ params, searchParams }: { params: Pro
   const at = menu.location_id ?? (u.role === "location_manager" ? u.location_id : store && isId(store) ? store : fromStore);
   const here = at ? await q1<{ id: string; name: string }>("select id, name from locations where id = $1 and org_id = $2", [at, menu.org_id]) : null;
   const others = new Set(tvs.filter((t) => t.storeId !== here?.id).map((t) => t.storeId)).size;
+  menu.design = withIds(menu.design);
   const draft = await draftOf(menu);
+  if (draft) draft.design = withIds(draft.design);
+  // the stores whose register's items can go on this menu, the one it was opened for first
+  const registers = await registerStores(u, menu), at1 = registers.find((r) => r.id === here?.id) ?? registers[0];
   return (
     <MenuEditor
       key={menu.id}
@@ -66,7 +73,8 @@ export default async function EditorPage({ params, searchParams }: { params: Pro
       share={!menu.location_id && here && others ? { id: here.id, name: here.name, others, from: from ?? `/admin/locations/${here.id}/menus` } : null}
       scopeLabel={loc ? `${org?.name} · ${loc.name} only` : `${org?.name} · all stores`}
       back={back}
-      startTab={tab === "looks" ? "looks" : undefined}
+      startTab={tab === "looks" ? "looks" : tab === "register" && at1 ? "register" : undefined}
+      register={at1 ? { provider: REGISTERS[at1.provider] ?? "Square", store: at1.id } : null}
       importStores={importStores}
       tvs={tvs}
       ai={ai ? PROVIDER_NAME[ai.provider] : null}

@@ -1,4 +1,4 @@
-import { canvasOf, tableHeight, type Design, type El, type MenuEl, type Slide, type TableEl } from "./design";
+import { canvasOf, tableHeight, uid, type Design, type El, type MenuEl, type Slide, type TableEl } from "./design";
 import { scaleTable } from "./fit";
 import { priceLike, walk, words } from "./prices";
 import { boardSize, likeness, same, type Cell, type Dish, type Temp } from "./register";
@@ -131,15 +131,15 @@ export function place(design: Design, at: { slide: number; el: string }, d: Dish
     if (!fit.cells.some(Boolean)) throw new CantPlace(`“${s.title}” has no column for its sizes`);
     sure = fit.sure;
     fit.cells.forEach((cell, col) => { if (cell) put.push({ name, col, cell }); });
-    el = { ...t, rows: [...t.rows, { name, prices: t.columns.map((_, i) => (fit.cells[i] ? write(fit.cells[i]!, any(t, i)) : "")) }] };
+    el = { ...t, rows: [...t.rows, { id: uid(), name, prices: t.columns.map((_, i) => (fit.cells[i] ? write(fit.cells[i]!, any(t, i)) : "")) }] };
   } else {
     // one price to a row: a row for each size
     const rows = several.map((cell) => ({ name: several.length > 1 ? `${name} (${[cell.temp && new Set(several.map((c) => c.temp)).size > 1 ? (cell.temp === "hot" ? "Hot" : "Iced") : "", cell.size].filter(Boolean).join(" ")})` : name, cell }));
     if (rows.length > 3) throw new CantPlace(`“${s.title}” has one price for each item, and this one has ${rows.length}`);
     sure = rows.length === 1;
     for (const r of rows) put.push({ name: r.name, col: 0, cell: r.cell });
-    el = s.el.type === "table" ? { ...s.el, rows: [...s.el.rows, ...rows.map((r) => ({ name: r.name, prices: [write(r.cell, any(s.el))] }))] }
-      : { ...s.el, items: [...s.el.items, ...rows.map((r) => ({ name: r.name, price: write(r.cell, any(s.el)) }))] };
+    el = s.el.type === "table" ? { ...s.el, rows: [...s.el.rows, ...rows.map((r) => ({ id: uid(), name: r.name, prices: [write(r.cell, any(s.el))] }))] }
+      : { ...s.el, items: [...s.el.items, ...rows.map((r) => ({ id: uid(), name: r.name, price: write(r.cell, any(s.el)) }))] };
   }
   const room = makeRoom(design.slides[s.slide], s.el, el, canvasOf(design).h);
   if (!room) throw new CantPlace(`There's no room left in “${s.title}”. Take something off it first, or put this in another section.`);

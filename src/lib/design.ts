@@ -16,7 +16,18 @@ export const FONTS = [
   // served from /public/fonts (SIL Open Font License), so every TV draws them the same
   { label: "Glacial (Mokafé)", value: "'Glacial Indifference', Helvetica, Arial, sans-serif" },
   { label: "League Spartan", value: "'League Spartan', Helvetica, Arial, sans-serif" },
+  { label: "Cursive (Pacifico)", value: "'Pacifico', 'Brush Script MT', cursive" },
+  { label: "Elegant cursive (Great Vibes)", value: "'Great Vibes', 'Brush Script MT', cursive" },
+  { label: "Light cursive (Dancing Script)", value: "'Dancing Script', 'Brush Script MT', cursive" },
+  { label: "Handwritten (Caveat)", value: "'Caveat', 'Comic Sans MS', cursive" },
+  { label: "Chalk (Cabin Sketch)", value: "'Cabin Sketch', 'Trebuchet MS', sans-serif" },
+  { label: "Retro (Lobster)", value: "'Lobster', 'Brush Script MT', cursive" },
+  { label: "Fine Serif (Playfair)", value: "'Playfair Display', Georgia, serif" },
+  { label: "Tall (Oswald)", value: "'Oswald', Impact, sans-serif" },
+  { label: "Roman Capitals (Cinzel)", value: "'Cinzel', Georgia, serif" },
 ];
+/** A font from FONTS by the start of its name in the list ("Pacifico"). */
+export const fontNamed = (name: string) => FONTS.find((f) => f.label.includes(name))?.value ?? FONTS[0].value;
 
 interface Base {
   id: string;
@@ -24,7 +35,25 @@ interface Base {
   y: number;
   w: number;
   h: number;
+  /** stays where it is in the editor until it's unlocked (a full-screen picture behind the prices) */
+  locked?: boolean;
 }
+/** What a price table and a price list can wear besides their fonts and colours (src/lib/section-looks.ts). */
+export interface Dress {
+  /** the section title's own font, when it isn't the items' */
+  titleFont?: string;
+  /** a box behind the section, reaching `pad` px past it on every side */
+  panel?: Panel;
+  /** a thin line under each item, in this colour */
+  rowLine?: string;
+  /** the ready-made design it wears, so changing to another one starts from the same letter size */
+  dress?: string;
+  /** parts of one section (items with other sizes stand in a table of their own): they move, resize and dress together */
+  group?: string;
+  /** the category at the register whose new items join this section by themselves */
+  takes?: string;
+}
+export interface Panel { fill: string; pad: number; radius?: number; border?: string; borderWidth?: number; dashed?: boolean }
 
 /**
  * A highlight that sweeps across the element every `seconds` (modelled on the ThobeWear logo sheen):
@@ -148,13 +177,18 @@ export function videoEdits(raw: Record<string, unknown>): Partial<VideoEl> {
   if (typeof raw.framed === "boolean") out.framed = raw.framed;
   return out;
 }
-export interface MenuItem {
+export interface MenuItem extends RowMark {
   name: string;
   price: string;
   description?: string;
 }
+/**
+ * What tells a line apart from its words, so its price keeps following the same item at the register when it's renamed
+ * or moved (src/lib/row-ids.ts). `pos`: only until the menu is saved, the register item each price was picked from.
+ */
+export interface RowMark { id?: string; pos?: string[] }
 /** A priced list: "Latte ........ $4.50". The bread and butter of a menu board. */
-export interface MenuEl extends Base {
+export interface MenuEl extends Base, Dress {
   type: "menu";
   title: string;
   items: MenuItem[];
@@ -171,16 +205,17 @@ export interface MenuEl extends Base {
  * editor, preview and TV all lay the table out identically (see tableMetrics).
  */
 export interface TableColumn {
+  id?: string;
   label: string;
   group?: string; // consecutive columns sharing a group get one label above them
   dx?: number; // nudge this column left/right (px) for hand-tuned alignment
 }
-export interface TableRow {
+export interface TableRow extends RowMark {
   name: string;
   note?: string; // small text under the name; "\n" starts a new line
   prices: string[]; // one entry per column; "" leaves the cell empty
 }
-export interface TableEl extends Base {
+export interface TableEl extends Base, Dress {
   type: "table";
   title: string;
   columns: TableColumn[];

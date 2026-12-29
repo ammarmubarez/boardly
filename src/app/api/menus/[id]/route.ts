@@ -4,6 +4,7 @@ import { q } from "@/lib/db";
 import { apiUser, getMenuFor, HttpError } from "@/lib/auth";
 import { dropDraft } from "@/lib/drafts";
 import { dropCoveredVideos, validateDesign } from "@/lib/design";
+import { settle } from "@/lib/menu-save";
 
 type Ctx = { params: Promise<{ id: string }> };
 
@@ -26,17 +27,18 @@ export const PUT = route<Ctx>(async (req, { params }) => {
   const raw = "design" in b ? b.design : m.design;
   if (!validateDesign(raw)) throw new HttpError(400, "Invalid design");
   // videos stacked under a full-screen one can't be seen, and TVs can't decode them all at once
-  const design = dropCoveredVideos(raw);
+  const s = settle(m.org_id, m.design, dropCoveredVideos(raw)), design = s.design;
   const updated = (
     await q<any>(
       "update menus set name=$2, design=$3, version=version+1, updated_at=now() where id=$1 returning id, name, version",
       [m.id, name, JSON.stringify(design)],
     )
   )[0];
+  const kept = await s.keep(m.id);
   if (Number.isInteger(b.draft)) await dropDraft(m.id, b.draft);
   await logActivity(u, { orgId: m.org_id, locationId: m.location_id, action: "menu.edit", targetId: m.id, targetName: name,
     summary: `edited the menu “${name}”`, before: { name: m.name, design: m.design }, after: { name, design } });
-  return json(updated);
+  return json({ ...updated, kept });
 });
 
 export const DELETE = route<Ctx>(async (_req, { params }) => {

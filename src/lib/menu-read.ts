@@ -1,18 +1,20 @@
 import { CANVAS_H, CANVAS_W, FONTS, tableMetrics, uid, type El, type ImageEl, type Slide, type TableEl, type TextEl } from "./design";
 import { fitSlide } from "./fit";
-import { dishesOf, type Cell, type Dish } from "./register";
+import { luminance, readable } from "./color";
+import type { Dish } from "./register";
+import { tablesOf } from "./section";
 
 /**
  * A menu as Boardly reads it, before it is a board: sections with their size columns, items and prices, the
  * colours and type it was in, and where things sat on the screen. Every way of bringing a store's menu in ends
  * here: a picture or PDF page read by the AI (/api/import/read), a menu list typed or pasted (parseMenuText), the
- * point of sale's items (fromCatalog). readToSlides lays one out as ordinary slides (tables, text, pictures), so
+ * point of sale's items (fromDishes). readToSlides lays one out as ordinary slides (tables, text, pictures), so
  * Suggested Looks, the editor, the Prices pages and POS sync all work on it.
  */
 export interface ReadBox { x: number; y: number; w: number; h: number } // 0-1000 across and down the screen
 export interface ReadColumn { label: string; group: string }
-export interface ReadItem { name: string; note: string; prices: string[] }
-export interface ReadSection { title: string; note: string; columns: ReadColumn[]; items: ReadItem[]; box: ReadBox | null }
+export interface ReadItem { name: string; note: string; prices: string[]; /** the register item behind each price, when it came from there */ pos?: string[] }
+export interface ReadSection { /** the register's category whose new items join it */ takes?: string; title: string; note: string; columns: ReadColumn[]; items: ReadItem[]; box: ReadBox | null }
 export interface ReadPhoto { box: ReadBox; what: string; /** the cut-out picture, once there is one (an upload, or a preview id) */ assetId?: string }
 export type TextRole = "brand" | "heading" | "info";
 export interface ReadText { text: string; role: TextRole; box: ReadBox | null; /** its own colour, "" for the board's */ color: string }
@@ -110,14 +112,7 @@ function box(v: any): ReadBox | null {
   return w >= 5 && h >= 5 ? { x, y, w, h } : null;
 }
 
-/** Relative luminance of #rrggbb (0 dark – 1 light), and how far apart two colours are (1–21). */
-export function luminance(hex: string) {
-  const c = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255).map((v) => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4));
-  return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
-}
-export const contrast = (a: string, b: string) => { const [x, y] = [luminance(a), luminance(b)].sort((p, q) => q - p); return (x + 0.05) / (y + 0.05); };
-/** a colour that reads on `bg`: `want` if it does, else white or near-black */
-const readable = (want: string, bg: string, min = 3) => (contrast(want, bg) >= min ? want : luminance(bg) > 0.4 ? "#1a1a1a" : "#ffffff");
+export { contrast, luminance } from "./color";
 
 /** A read from an untrusted source (the AI, a pasted file), checked and tidied: sizes limited, columns and prices lined up. */
 export function cleanRead(raw: any): MenuRead {
@@ -138,13 +133,14 @@ export function cleanRead(raw: any): MenuRead {
     const items: ReadItem[] = (Array.isArray(s?.items) ? s.items : []).slice(0, 120).map((it: any) => ({
       name: str(it?.name, 140).trim(), note: str(it?.note, 400).replace(/\\n/g, "\n").trim(),
       prices: (Array.isArray(it?.prices) ? it.prices : []).slice(0, 6).map((p: unknown) => str(p, 24).trim()),
+      ...(Array.isArray(it?.pos) ? { pos: it.pos.slice(0, 6).map((p: unknown) => str(p, 80)) } : null),
     })).filter((it: ReadItem) => it.name || it.prices.some(Boolean));
     const width = Math.max(1, columns.length, ...items.map((it) => it.prices.length));
     while (columns.length < width) columns.push({ label: "", group: "" });
     // a section with several columns but every price in the first: one column
     if (width > 1 && items.length && items.every((it) => it.prices.slice(1).every((p) => !p)) && columns.slice(1).every((col) => !col.label)) columns = columns.slice(0, 1);
-    for (const it of items) { it.prices = columns.map((_, i) => it.prices[i] ?? ""); }
-    return { title: str(s?.title, 80).trim(), note: str(s?.note, 300).trim(), columns, items, box: box(s?.box) };
+    for (const it of items) { it.prices = columns.map((_, i) => it.prices[i] ?? ""); if (it.pos) it.pos = columns.map((_, i) => it.pos![i] ?? ""); }
+    return { title: str(s?.title, 80).trim(), note: str(s?.note, 300).trim(), columns, items, box: box(s?.box), ...(typeof s?.takes === "string" && s.takes ? { takes: str(s.takes, 200) } : null) };
   }).filter((s: ReadSection) => s.items.length || s.title);
   const photos: ReadPhoto[] = (Array.isArray(raw?.photos) ? raw.photos : []).slice(0, 24).flatMap((p: any) => {
     const b = box(p?.box);
@@ -239,45 +235,21 @@ function colOf(l: string): ReadColumn {
 
 // ---------------------------------------------------------------- a point of sale's items
 
-export interface CatalogItem { name: string; category: string; variations: { name: string; cents: number | null }[] }
-
+/** Items with no category at the register go under this. */
+export const MENU = "Menu";
 /**
- * Sections from a point of sale's items: one per category (in the order they come). Items are read as dishes first
- * (src/lib/register.ts), so "Sm Iced Latte", "Med Iced Latte" and "Sm Hot Latte" make one row with a price under HOT and
- * ICED and each size. Dishes with other sizes, or one price, get their own list under the same title.
+ * Sections from the dishes of a point of sale (src/lib/register.ts): one per category, in the order they come. Dishes
+ * with other sizes, or one price, get their own list under the same title. Each price remembers its item at the
+ * register, so it's linked when the menu is saved. `takes`: new items in these categories join by themselves.
  */
-export function fromCatalog(items: CatalogItem[], o: { brand?: string; categories?: string[] } = {}): MenuRead {
-  const money = (c: number | null | undefined) => (c == null ? "" : (c / 100).toFixed(2));
-  const chosen = items.filter((it) => (!o.categories || o.categories.includes(it.category.trim() || "Menu")) && it.variations.some((v) => v.cents != null));
-  const dishes = dishesOf(chosen.map((it, n) => ({ id: `${n}`, name: it.name, category: it.category.trim(), everywhere: true, only: [], except: [],
-    variations: it.variations.flatMap((v, m) => (v.cents == null ? [] : [{ id: `${n}.${m}`, name: v.name, cents: v.cents, at: {}, everywhere: true, only: [], except: [] }])) })));
-  const byCat = new Map<string, Dish[]>();
-  for (const d of dishes) byCat.set(d.category || "Menu", [...(byCat.get(d.category || "Menu") ?? []), d]);
+export function fromDishes(dishes: Dish[], o: { brand?: string; categories: string[]; takes?: boolean }): MenuRead {
+  const money = (c: number | null | undefined) => (c ? (c / 100).toFixed(2) : "");
   const sections: ReadSection[] = [];
-  const col = (c: Cell) => `${c.temp}|${c.size}`;
-  for (const [title, list] of byCat) {
-    // dishes whose sizes go together share a table: the largest sets of sizes first, smaller ones join them
-    const groups: { cells: Cell[]; dishes: Dish[] }[] = [];
-    for (const d of list.filter((x) => x.cells.length > 1).sort((a, b) => b.cells.length - a.cells.length)) {
-      const g = groups.find((x) => d.cells.every((c) => x.cells.some((y) => col(y) === col(c))));
-      if (g) g.dishes.push(d); else groups.push({ cells: d.cells, dishes: [d] });
+  for (const title of o.categories) {
+    for (const t of tablesOf(dishes.filter((d) => (d.category.trim() || MENU) === title && d.cells.some((c) => c.cents)))) {
+      sections.push({ title, note: "", box: null, columns: t.columns.map((c) => ({ label: c.label, group: c.group ?? "" })), ...(o.takes && title !== MENU ? { takes: title } : null),
+        items: t.rows.map((r) => ({ name: r.name, note: "", prices: r.cells.map((c) => money(c?.cents)), pos: r.cells.map((c) => (c?.cents ? c.id : "")) })) });
     }
-    const inOrder = (ds: Dish[]) => [...ds].sort((a, b) => list.indexOf(a) - list.indexOf(b));
-    const lone = list.filter((x) => x.cells.length === 1);
-    const rows: ReadItem[] = [];
-    for (const g of groups) {
-      const temps = new Set(g.cells.map((c) => c.temp)).size;
-      if (g.cells.length > (temps > 1 ? 6 : 4)) {
-        // too many to stand side by side: a row for each
-        for (const d of inOrder(g.dishes)) for (const c of d.cells) rows.push({ name: [d.base, c.temp && (c.temp === "hot" ? "Hot" : "Iced"), c.size].filter(Boolean).join(" "), note: "", prices: [money(c.cents)] });
-        continue;
-      }
-      sections.push({ title, note: "", box: null,
-        columns: g.cells.map((c) => ({ label: c.size || (c.temp === "hot" ? "Hot" : c.temp === "iced" ? "Iced" : ""), group: temps > 1 && c.size ? (c.temp === "hot" ? "HOT" : c.temp === "iced" ? "ICED" : "") : "" })),
-        items: inOrder(g.dishes).map((d) => ({ name: temps > 1 ? d.base : d.name, note: "", prices: g.cells.map((c) => money(d.cells.find((x) => col(x) === col(c))?.cents)) })) });
-    }
-    for (const d of lone) rows.push({ name: d.name, note: "", prices: [money(d.cells[0].cents)] });
-    if (rows.length) sections.push({ title, note: "", columns: [{ label: "", group: "" }], items: rows, box: null });
   }
   return cleanRead({ background: "#141414", sections, texts: o.brand ? [{ text: o.brand, role: "brand", box: null }] : [], photos: [], unclear: [] });
 }
@@ -300,10 +272,10 @@ function tableFor(sec: ReadSection, r: MenuRead, s: number, x: number, y: number
   const el: TableEl = {
     id: uid(), type: "table", x: Math.round(x), y: Math.round(y), w: Math.round(w), h: 0,
     title: sec.title, columns: sec.columns.map((c) => ({ label: c.label, ...(c.group ? { group: c.group } : {}) })),
-    rows: sec.items.map((it) => ({ name: it.name, ...(it.note ? { note: it.note } : {}), prices: it.prices })),
+    rows: sec.items.map((it) => ({ name: it.name, ...(it.note ? { note: it.note } : {}), prices: it.prices, ...(it.pos ? { pos: it.pos } : {}) })),
     fontFamily: FONT_OF[r.font], titleSize: Math.max(s, titleSize), itemSize: s, colWidth, uppercase: false,
     titleColor: r.colors.title, titleGlow: "", ...(r.titleBadge ? { titleBg: r.titleBadge } : {}),
-    headerColor: r.colors.header, color: r.colors.text, priceColor: r.colors.price,
+    headerColor: r.colors.header, color: r.colors.text, priceColor: r.colors.price, ...(sec.takes ? { takes: sec.takes } : null),
   };
   el.h = Math.ceil(tableMetrics(el).total);
   return el;

@@ -1,6 +1,7 @@
 import { q, q1 } from "./db";
 import { logActivity, screenSnapshot, storeSnapshot } from "./activity";
 import { applyPrices, extractPrices } from "./prices";
+import { settle } from "./menu-save";
 import type { User } from "./auth";
 import type { Design } from "./design";
 
@@ -25,15 +26,17 @@ export async function copyName(m: { name: string; org_id: string; location_id: s
  */
 export async function copyMenu(u: User, m: Source, store: { id: string; name: string }, o: { swap?: boolean; name?: string; design?: Design } = {}) {
   const own = m.location_id ? [] : await q<{ key: string; price: string }>("select key, price from price_overrides where location_id = $1 and menu_id = $2", [store.id, m.id]);
-  let design = o.design ?? m.design;
+  const s = o.design ? settle(m.org_id, m.design, o.design) : null;
+  let design = s?.design ?? m.design;
   if (own.length) {
     // a price just changed in the editor is what was meant for this store, over the one it had
     const prices = (d: Design) => new Map(extractPrices(d).map((e) => [e.key, e.price])), was = prices(m.design), now = prices(design);
-    design = applyPrices(design, Object.fromEntries(own.filter((r) => was.get(r.key) === now.get(r.key)).map((r) => [r.key, r.price]))).design;
+    design = applyPrices(design, Object.fromEntries(own.filter((r) => was.get(r.key) === now.get(s?.moved.get(r.key) ?? r.key)).map((r) => [s?.moved.get(r.key) ?? r.key, r.price]))).design;
   }
   const name = await copyName({ ...m, name: o.name || m.name }, store);
   const copy = (await q1<{ id: string; version: number }>(
     "insert into menus (org_id, location_id, name, design) values ($1,$2,$3,$4) returning id, version", [m.org_id, store.id, name, JSON.stringify(design)]))!;
+  const kept = (await s?.keep(copy.id)) ?? [];
   await logActivity(u, { orgId: m.org_id, locationId: store.id, action: "menu.create", targetId: copy.id, targetName: name,
     summary: `made “${name}”, a copy of “${m.name}” for ${store.name}`, before: { id: copy.id }, after: { id: copy.id, name, location_id: store.id } });
   if (o.swap) {
@@ -50,5 +53,5 @@ export async function copyMenu(u: User, m: Source, store: { id: string; name: st
         summary: `made “${name}” the default menu of ${store.name}`, before, after: await storeSnapshot(store.id) });
     }
   }
-  return { id: copy.id, name, version: copy.version };
+  return { id: copy.id, name, version: copy.version, kept };
 }

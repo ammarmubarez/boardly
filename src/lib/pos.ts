@@ -22,6 +22,11 @@ export type Provider = "square" | "clover";
 export const PROVIDER_NAME: Record<Provider, string> = { square: "Square", clover: "Clover" };
 /** "Square" or "Clover", for the dashboard's words. */
 export const providerName = (c: { provider?: string }) => PROVIDER_NAME[(c.provider as Provider) ?? "square"] ?? "Square";
+/** "Clover" or "Square" for a store's connection, null when it has none. */
+export async function registerName(connection: string | null | undefined): Promise<string | null> {
+  const c = connection ? await q1<{ provider: Provider }>("select provider from pos_connections where id = $1", [connection]) : null;
+  return c && providerName(c);
+}
 
 export interface Connection {
   /** Square: "production" or "sandbox"; Clover: its region ("na", "eu", "la") or "sandbox" */
@@ -291,7 +296,7 @@ async function doSync(connectionId: string, byUser: string | null): Promise<Sync
       lastItems.set(c.id, items);
     }
     const changed = await applySquarePrices(c, items);
-    if (news && c.when_new === "add") changed.push(...await (await import("./add-items")).addFresh(c, items));
+    if (news) changed.push(...await (await import("./add-items")).addFresh(c, items));
     await countTodo(c, items);
     await q("update pos_connections set last_sync_at = now(), last_sync_error = null where id = $1", [c.id]);
     if (changed.length) {
@@ -371,7 +376,7 @@ async function noteItems(c: Pick<Connection, "id">, items: sq.SqItem[]) {
 
 const names = new WeakMap<sq.SqItem[], Map<string, string | null>>();
 /** The item a price follows by its name alone, worked out once for each list of items. */
-function byName(e: PriceEntry, items: sq.SqItem[]): string | null {
+export function nameMatch(e: PriceEntry, items: sq.SqItem[]): string | null {
   if (!names.has(items)) names.set(items, new Map());
   const had = names.get(items)!;
   if (!had.has(e.key)) had.set(e.key, autoMatch(e, items) ?? exactMatch(e, items));
@@ -390,7 +395,7 @@ export async function linksFor(c: Pick<Connection, "id">, entries: PriceEntry[],
   for (const e of entries) {
     const r = stored.get(e.key);
     if (r) { out.set(e.key, { variation: r.variation_id, how: !r.variation_id ? "off" : r.auto ? "auto" : "picked", kept: true, seenOn: r.seen_on }); continue; }
-    const v = byName(e, items);
+    const v = nameMatch(e, items);
     out.set(e.key, { variation: v, how: v ? "auto" : "none" });
     if (!v) open.push(e);
   }

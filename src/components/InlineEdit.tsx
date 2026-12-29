@@ -4,8 +4,8 @@
  * text is a real input. Row metrics come from tableMetrics so nothing jumps when you enter / leave edit mode.
  */
 import type { CSSProperties } from "react";
-import { noteLines, tableMetrics, type MenuEl, type TableEl, type TextEl } from "@/lib/design";
-import { tableTitleStyle } from "@/components/SlideView";
+import { noteLines, tableMetrics, uid, type MenuEl, type TableEl, type TextEl } from "@/lib/design";
+import { lineUnder, PanelBox, tableTitleStyle, titleFace } from "@/components/SlideView";
 
 type Commit<T> = (p: Partial<T>, key: string) => void;
 
@@ -47,6 +47,8 @@ export function EditableTable({ el, commit }: { el: TableEl; commit: Commit<Tabl
 
   return (
     <div style={{ position: "relative", width: "100%", height: "100%", fontFamily: el.fontFamily, color: el.color, fontWeight: 700 }}>
+      <PanelBox p={el.panel} />
+      <div style={{ position: "relative" }}>
       {m.hasGroups && (
         <div style={{ ...grid, height: m.groupH, color: el.headerColor, fontSize: el.itemSize }}>
           <div />
@@ -61,20 +63,20 @@ export function EditableTable({ el, commit }: { el: TableEl; commit: Commit<Tabl
       {m.hasHeader && (
         <div style={{ ...grid, height: m.headerH, alignItems: "center", marginBottom: m.gapH }}>
           <input className="ie" value={el.title} placeholder="Section title" onChange={(e) => commit({ title: e.target.value }, `t:${el.id}`)}
-            style={{ ...up, ...tableTitleStyle(el), ...(el.titleBg ? { width: "auto", maxWidth: "100%", fieldSizing: "content" } : {}) } as CSSProperties} />
+            style={{ ...titleFace(el), ...tableTitleStyle(el), ...(el.titleBg ? { width: "auto", maxWidth: "100%", fieldSizing: "content" } : {}) } as CSSProperties} />
           {el.columns.map((c, i) => (
             <div key={i} style={{ position: "relative", color: el.headerColor, fontSize: el.itemSize }}>
               <input className="ie" style={center} value={c.label} placeholder="12 oz" onChange={(e) => setCol(i, { label: e.target.value })} />
               {el.columns.length > 1 && (
                 <button className="ie-x" title="Remove column"
-                  onClick={() => commit({ columns: el.columns.filter((_, j) => j !== i), rows: el.rows.map((r) => ({ ...r, prices: r.prices.filter((_, j) => j !== i) })) }, "col-del")}>×</button>
+                  onClick={() => commit({ columns: el.columns.filter((_, j) => j !== i), rows: el.rows.map((r) => ({ ...r, prices: r.prices.filter((_, j) => j !== i), ...(r.pos ? { pos: r.pos.filter((_, j) => j !== i) } : null) })) }, "col-del")}>×</button>
               )}
             </div>
           ))}
         </div>
       )}
       {el.rows.map((r, ri) => (
-        <div key={ri} className="ie-row" style={{ ...grid, height: m.rowHeights[ri], alignItems: "start", position: "relative" }}>
+        <div key={ri} className="ie-row" style={{ ...grid, height: m.rowHeights[ri], alignItems: "start", position: "relative", ...lineUnder(ri < el.rows.length - 1 ? el.rowLine : "") }}>
           <div style={{ minWidth: 0 }}>
             <input className="ie" value={r.name} placeholder="Item name" onChange={(e) => setRow(ri, { name: e.target.value })}
               style={{ ...up, fontSize: el.itemSize, height: m.rowH, lineHeight: `${m.rowH}px` }} />
@@ -91,9 +93,10 @@ export function EditableTable({ el, commit }: { el: TableEl; commit: Commit<Tabl
         </div>
       ))}
       <button className="ie-btn" style={{ top: m.total + 14, left: 0 }}
-        onClick={() => commit({ rows: [...el.rows, { name: "New item", prices: el.columns.map(() => "") }] }, "row-add")}>+ Add line</button>
+        onClick={() => commit({ rows: [...el.rows, { id: uid(), name: "New item", prices: el.columns.map(() => "") }] }, "row-add")}>+ Add line</button>
       <button className="ie-btn" style={{ top: m.groupH, left: "100%", marginLeft: 16 }}
-        onClick={() => commit({ columns: [...el.columns, { label: "" }], rows: el.rows.map((r) => ({ ...r, prices: [...r.prices, ""] })) }, "col-add")}>+ Column</button>
+        onClick={() => commit({ columns: [...el.columns, { id: uid(), label: "" }], rows: el.rows.map((r) => ({ ...r, prices: [...r.prices, ""] })) }, "col-add")}>+ Column</button>
+      </div>
     </div>
   );
 }
@@ -103,10 +106,12 @@ export function EditableMenu({ el, commit }: { el: MenuEl; commit: Commit<MenuEl
     commit({ items: el.items.map((it, j) => (j === i ? { ...it, ...p } : it)) }, `item:${el.id}:${i}:${Object.keys(p)[0]}`);
   return (
     <div style={{ position: "relative", width: "100%", height: "100%", fontFamily: el.fontFamily, color: el.color }}>
+      <PanelBox p={el.panel} />
+      <div style={{ position: "relative" }}>
       <input className="ie" value={el.title} placeholder="Section title" onChange={(e) => commit({ title: e.target.value }, `t:${el.id}`)}
-        style={{ fontSize: el.titleSize, fontWeight: 800, color: el.titleColor, lineHeight: 1.1, marginBottom: el.itemSize * 0.5 }} />
+        style={{ ...titleFace(el), fontSize: el.titleSize, fontWeight: 800, color: el.titleColor, lineHeight: 1.1, marginBottom: el.itemSize * 0.5 }} />
       {el.items.map((it, i) => (
-        <div key={i} className="ie-row" style={{ position: "relative", marginBottom: el.itemSize * 0.45 }}>
+        <div key={i} className="ie-row" style={{ position: "relative", marginBottom: el.itemSize * 0.45, ...lineUnder(i < el.items.length - 1 ? el.rowLine : "") }}>
           <div style={{ display: "flex", alignItems: "baseline", gap: 14, fontSize: el.itemSize, fontWeight: 600, lineHeight: 1.2 }}>
             <input className="ie" style={{ flex: 1 }} value={it.name} placeholder="Item" onChange={(e) => setItem(i, { name: e.target.value })} />
             <input className="ie" style={{ width: el.itemSize * 4, textAlign: "right", color: el.priceColor, fontWeight: 800 }} value={it.price} placeholder="Price" onChange={(e) => setItem(i, { price: e.target.value })} />
@@ -118,7 +123,8 @@ export function EditableMenu({ el, commit }: { el: MenuEl; commit: Commit<MenuEl
         </div>
       ))}
       <button className="ie-btn" style={{ marginTop: 8 }}
-        onClick={() => commit({ items: [...el.items, { name: "New item", price: "$0.00", description: "" }] }, "item-add")}>+ Add line</button>
+        onClick={() => commit({ items: [...el.items, { id: uid(), name: "New item", price: "$0.00", description: "" }] }, "item-add")}>+ Add line</button>
+      </div>
     </div>
   );
 }

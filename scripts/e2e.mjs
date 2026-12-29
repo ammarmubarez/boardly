@@ -662,8 +662,66 @@ if (/^http:\/\/localhost:\d+$/.test(process.env.CLOVER_BASE_URL ?? "")) {
       await owner.req("POST", `${api}/items`, { store: otherLoc.id, offer: [wings[0].id] }), await owner.req("PUT", `${api}/off`, { store: otherLoc.id, keys, hidden: true })].map((x) => x.status);
     check("register: not for a manager, another franchise or another store", refused.every((x) => [400, 403, 404].includes(x)), refused.join());
     for (const tab of ["new", "menus", "settings"]) check(`register: the Point of sale page's “${tab}” tab opens`, (await page(owner, `/admin/locations/${store.id}/pos?tab=${tab}`)).status === 200);
+
+    // a menu made from the register's items: each price is its item's from the start, whatever it's called later
+    const reg = async (c, menu) => await c.req("GET", `/api/menus/${menu}/register`), dish = (r, name) => r.dishes.find((d) => d.name === name);
+    const fresh = (await owner.req("POST", "/api/menus", { orgId: org.id, name: "From the register", locationId: store.id, template: "blank" })).data;
+    const known = (await reg(owner, fresh.id)).data?.register, sides = known?.dishes.filter((d) => d.category === "Sides") ?? [];
+    check("register: the editor gets its items by category", known?.provider === "Clover" && sides.length === 3 && dish(known, "Cheese Pizza")?.cells.length === 2 && dish(known, "Cheese Pizza").on === false, JSON.stringify(known)?.slice(0, 400));
+    check("register: … only for people who can open the menu", (await reg(other, fresh.id)).status === 404 && (await reg(mgr, fresh.id)).status >= 400);
+    const save = async (edit) => { const m = (await owner.req("GET", `/api/menus/${fresh.id}`)).data; edit(m.design); return owner.req("PUT", `/api/menus/${fresh.id}`, { version: m.version, design: m.design }); };
+    const money = (c) => (c.cents / 100).toFixed(2), follows = async () => Object.values((await reg(owner, fresh.id)).data.register.follows).map((f) => f.id).sort().join();
+    const pizzas = ["Cheese Pizza", "Pepperoni Pizza"].map((n) => dish(known, n));
+    const first = await save((d) => { d.slides[0].elements = [
+      { ...list("fp", "Our Pizzas", 60, [{ id: "c1", label: "Small" }, { id: "c2", label: "Large" }], pizzas.map((p, i) => ({ id: `r${i}`, name: p.name, prices: p.cells.map(money), pos: p.cells.map((c) => c.id) }))), titleFont: "'Pacifico', cursive", panel: { fill: "#222222", pad: 24 } },
+      { ...list("fs", "Bites", 900, [{ id: "c1", label: "" }], sides.map((p, i) => ({ id: `r${i}`, name: p.name, prices: p.cells.map(money), pos: p.cells.map((c) => c.id) }))), takes: "Sides" }]; });
+    const ids = [...pizzas, ...sides].flatMap((p) => p.cells.map((c) => c.id)).sort().join(), stored = JSON.stringify((await owner.req("GET", `/api/menus/${fresh.id}`)).data.design);
+    check("register: picked items are linked by saving the menu", first.status === 200 && (await follows()) === ids && !stored.includes('"pos"') && stored.includes("titleFont") && stored.includes('"panel"'), JSON.stringify([first.data, await follows(), ids]).slice(0, 500));
+    const renamed = await save((d) => { const [t] = d.slides[0].elements; t.title = "Pies"; t.columns[0].label = "12\""; t.rows[0].name = "The Margherita"; t.rows.reverse(); });
+    check("register: another name, title, size or place keeps the link", renamed.status === 200 && (await follows()) === ids && renamed.data.kept?.some((k) => k.name === "The Margherita"), JSON.stringify(renamed.data.kept));
+    await owner.req("PATCH", `/api/locations/${store.id}`, { defaultMenuId: fresh.id });
+    shop.find((i) => i.name === "Cheese Pizza Small").price = 1250; await sync();
+    check("register: … and its price still changes", (await shown()).rows["The Margherita"] === "12.50|18.00", JSON.stringify((await shown()).rows));
+    await owner.req("PATCH", api, { whenNew: "ask" });
+    shop.push(item("Truffle Fries", 850, "Sides"), item("Gift Mug", 1500, "Other")); await sync();
+    now = await shown();
+    check("register: a section takes its category's new items, and only those", now.rows["Truffle Fries"] === "8.50" && !("Gift Mug" in now.rows), JSON.stringify(now.rows));
+    const wizard = await (await fetch(`${BASE}/admin/locations/${store.id}/import?from=pos`, { headers: { cookie: owner.cookie } })).text();
+    check("register: a menu can start from its items", wizard.includes("New menu from Clover") && wizard.includes("Pizza") && !wizard.includes("Paste a menu list"));
+
+    // the assistant and the register, with a pretend Claude (the server's ANTHROPIC_API_URL points at it)
+    if (/^http:\/\/localhost:\d+$/.test(process.env.ANTHROPIC_API_URL ?? "")) {
+      let turns = [], asked = [];
+      const claude = createServer((q, r) => { let b = ""; q.on("data", (d) => (b += d)); q.on("end", () => {
+        if (!q.url.startsWith("/v1/messages")) { r.setHeader("content-type", "application/json"); return r.end(JSON.stringify({ data: [{ type: "model", id: "claude-test", display_name: "Test", created_at: "2026-01-01T00:00:00Z" }], has_more: false, first_id: null, last_id: null })); }
+        asked.push(JSON.parse(b));
+        const t = turns.shift() ?? { text: "Finished." }, say = (e) => r.write(`event: ${e.type}\ndata: ${JSON.stringify(e)}\n\n`);
+        r.setHeader("content-type", "text/event-stream");
+        say({ type: "message_start", message: { id: "m", type: "message", role: "assistant", model: "claude-test", content: [], stop_reason: null, stop_sequence: null, usage: { input_tokens: 5, output_tokens: 1 } } });
+        const blocks = t.text ? [[{ type: "text", text: "" }, { type: "text_delta", text: t.text }]] : t.calls.map(([name, input], i) => [{ type: "tool_use", id: `t${asked.length}${i}`, name, input: {} }, { type: "input_json_delta", partial_json: JSON.stringify(input) }]);
+        blocks.forEach(([start, delta], index) => { say({ type: "content_block_start", index, content_block: start }); say({ type: "content_block_delta", index, delta }); say({ type: "content_block_stop", index }); });
+        say({ type: "message_delta", delta: { stop_reason: t.calls ? "tool_use" : "end_turn", stop_sequence: null }, usage: { output_tokens: 5 } }); say({ type: "message_stop" }); r.end();
+      }); });
+      await new Promise((ok) => claude.listen(Number(new URL(process.env.ANTHROPIC_API_URL).port), ok));
+      try {
+        const key = await owner.req("PUT", "/api/ai/settings", { orgId: org.id, storeId: store.id, provider: "anthropic", model: "claude-test", key: "sk-test-aaaaaaaaaaaaaaaaaaaaaaaa" });
+        const before = (await owner.req("GET", `/api/menus/${fresh.id}`)).data.design, t0 = before.slides[0].elements[0];
+        const ask = async (design, ...script) => { turns = [...script]; asked = [];
+          const answer = await fetch(`${BASE}/api/ai/design`, { method: "POST", headers: { cookie: owner.cookie, "content-type": "application/json" }, body: JSON.stringify({ menuId: fresh.id, design, request: "add our pizzas in cursive" }) });
+          return (await answer.text()).trim().split("\n").map((l) => JSON.parse(l)).find((e) => e.t !== "status" && e.t !== "text" && e.t !== "ping"); };
+        const got = await ask(before, { calls: [["add_register_section", { slide: 0, category: "pizza", design: "cursive" }]] });
+        const sec = got?.design?.slides.flatMap((x) => x.elements).find((e) => e.takes === "Pizza"), said = JSON.stringify(asked[0]?.messages ?? "");
+        check("assistant: adds a category with real items, prices and links", key.status === 200 && sec?.titleFont?.includes("Pacifico") && sec.rows.length === 1 && sec.rows[0].name === "Hawaiian Pizza" && sec.rows[0].prices.join() === "15.00,22.00" && sec.rows[0].pos.join() === wings.map((w) => w.id).join(), JSON.stringify([key.data, got, asked[1]?.messages?.at(-1)]).slice(0, 700));
+        check("assistant: knows the register's categories", said.includes("<register") && said.includes("Pizza: 3 item(s), 2 on this menu"), said.slice(-400));
+        const again = await ask(before, { calls: [["update_element", { slide: 0, id: t0.id, changes: { rows: t0.rows.map((r, i) => ({ name: i ? r.name : "Spicy One", prices: r.prices })) } }], ["add_register_section", { slide: 0, category: "Wine" }]] });
+        check("assistant: a name it changes keeps its line, and it can't make up a category", again?.design?.slides[0].elements[0].rows.map((r) => r.id).join() === t0.rows.map((r) => r.id).join() && JSON.stringify(asked[1]).includes("category must be one of"));
+        await owner.req("DELETE", "/api/ai/settings", { orgId: org.id, storeId: store.id });
+      } finally { claude.close(); }
+    }
+    await owner.req("PATCH", `/api/locations/${store.id}`, { defaultMenuId: made.id });
     await owner.req("DELETE", `${api}?store=${store.id}`);
-    check("register: disconnected, the boards stay", (await shown()).rows["Cheese Pizza"] === "12.00|18.00");
+    now = await shown();
+    check("register: disconnected, the boards stay", now.rows["Cheese Pizza"] === "12.50|18.00", JSON.stringify(now.rows));
   } finally { clover.close(); }
 }
 {

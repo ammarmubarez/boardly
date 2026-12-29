@@ -7,6 +7,7 @@ import { runDesignAgent, type AgentEvent, type ChatTurn } from "@/lib/ai";
 import { aiFor, recordUsage } from "@/lib/ai-config";
 import { aiErrorMessage } from "@/lib/ai-providers";
 import { noAi } from "@/lib/ai-access";
+import { menuRegister } from "@/lib/menu-register";
 import { editorScreen, shownMenu } from "@/lib/tv-editor";
 
 export const maxDuration = 800;
@@ -38,6 +39,8 @@ export const POST = route(async (req) => {
   const uploads = await q<{ id: string; filename: string; mime: string }>(
     "select id, filename, mime from assets where org_id = $1 and ready order by created_at desc limit 200", [s.org_id]);
 
+  const register = m ? await menuRegister({ role: "location_manager", location_id: s.location_id }, { id: m.id, org_id: s.org_id, location_id: s.location_id, design: b.design }).catch(() => null) : null;
+
   const enc = new TextEncoder();
   let open = true;
   const stream = new ReadableStream({
@@ -49,7 +52,7 @@ export const POST = route(async (req) => {
       const ping = setInterval(() => send({ t: "ping" }), 15_000);
       try {
         for await (const e of runDesignAgent(cfg, {
-          design: b.design, history, uploads, menuName: m?.name ?? "Menu",
+          design: b.design, history, uploads, register, menuName: m?.name ?? "Menu",
           // spoken requests come through speech-to-text: read them generously
           request: `${request}\n\n(Asked on the store's TV with the remote, possibly by voice: allow for speech-to-text mistakes. Reply in one or two short sentences.)`,
         })) send(e);

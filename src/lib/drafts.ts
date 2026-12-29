@@ -1,6 +1,7 @@
 import { q, q1 } from "./db";
 import { applyPrices, extractPrices } from "./prices";
 import { withoutFile, type Design } from "./design";
+import { plain } from "./row-ids";
 import type { User } from "./auth";
 
 /**
@@ -21,7 +22,7 @@ interface Row { name: string; design: Design; base: Design; base_version: number
 
 const pricesOf = (d: Design) => new Map(extractPrices(d).map((e) => [e.key, e.price]));
 /** what publishing would replace: everything but the joined video and each TV's starting slide */
-const looks = ({ movie: _m, starts: _s, ...d }: Design) => JSON.stringify(d);
+const looks = ({ movie: _m, starts: _s, ...d }: Design) => JSON.stringify(plain(d));
 
 /** The draft of a menu as the editor opens it, brought up to date with what changed live meanwhile. */
 export async function draftOf(menu: { id: string; version: number; design: Design }): Promise<Draft | null> {

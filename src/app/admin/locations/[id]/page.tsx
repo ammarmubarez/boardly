@@ -4,6 +4,7 @@ import { requireUser, getLocationFor, HttpError } from "@/lib/auth";
 import { q1 } from "@/lib/db";
 import { listScreensTree, treeMenus } from "@/lib/queries";
 import { localToolsEnabled } from "@/lib/adb";
+import { registerName } from "@/lib/pos";
 import { ConnectTvButton, CreateMenuButton, EditLocationButton } from "@/components/forms";
 import { StoreHead } from "@/components/StoreHead";
 import { OfflineBanner } from "@/components/OfflineBanner";
@@ -24,6 +25,7 @@ export default async function StorePage({ params }: { params: Promise<{ id: stri
   ]);
   const menus = all.filter((m) => !m.location_id || m.location_id === loc.id);
   const canManage = u.role !== "location_manager";
+  const register = await registerName(loc.pos_connection_id);
   const here = `/admin/locations/${loc.id}`;
   const claimed = tvs.filter((s) => s.claimed).length;
   const connect = (look: { secondary?: boolean; card?: boolean } = {}) => (
@@ -35,7 +37,7 @@ export default async function StorePage({ params }: { params: Promise<{ id: stri
     { done: !!(loc.address && loc.city), title: "Add the store's address", text: "So your team can tell stores apart.", action: canManage && edit("Add address") },
     { done: !!loc.default_menu_id || tvs.some((s) => s.menu_id), title: "Choose a menu", text: "Pick one of your menus for this store, or make a new one.",
       action: <>{canManage && menus.length > 0 && edit("Pick a menu")}
-        <CreateMenuButton orgId={loc.org_id} orgName={org.name} locations={[{ id: loc.id, name: loc.name }]} defaultLocationId={loc.id} lockedLocationId={canManage ? undefined : loc.id} from={here} secondary /></> },
+        <CreateMenuButton orgId={loc.org_id} orgName={org.name} register={register} locations={[{ id: loc.id, name: loc.name }]} defaultLocationId={loc.id} lockedLocationId={canManage ? undefined : loc.id} from={here} secondary /></> },
     { done: claimed > 0, title: "Connect a TV", text: "Open the Boardly app on the TV and type the code it shows.", action: connect({ secondary: true }) },
   ];
   const done = steps.filter((x) => x.done).length;

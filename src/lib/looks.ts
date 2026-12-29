@@ -153,9 +153,12 @@ const thin = (e: El) => e.type === "shape" && (e.w <= 8 || e.h <= 8);
 function recolor(e: El, l: Look): El {
   switch (e.type) {
     case "table":
-      return { ...e, titleColor: l.title, titleBg: l.titleBg, titleGlow: "", headerColor: l.header, color: l.text, priceColor: l.price };
+      // a section in a box of its own keeps its colours: they were chosen for the box
+      if (e.panel) return e;
+      return { ...e, ...(e.rowLine ? { rowLine: `${l.text}38` } : {}), titleColor: l.title, titleBg: l.titleBg, titleGlow: "", headerColor: l.header, color: l.text, priceColor: l.price };
     case "menu":
-      return { ...e, titleColor: l.title, color: l.text, priceColor: l.price };
+      if (e.panel) return e;
+      return { ...e, ...(e.rowLine ? { rowLine: `${l.text}38` } : {}), titleColor: l.title, color: l.text, priceColor: l.price };
     case "text":
       // big text reads as a heading
       return { ...e, color: e.fontSize >= 60 ? l.title : l.text, ...(e.shine ? { shine: { ...e.shine, color: l.shine } } : {}) };
@@ -196,23 +199,32 @@ export const currentLook = (s: Slide) => LOOKS.find((l) => l.background === s.ba
 
 // ---------------------------------------------------------------- matching another menu's style
 
-type TableStyle = Pick<Extract<El, { type: "table" }>, "fontFamily" | "titleColor" | "titleGlow" | "headerColor" | "color" | "priceColor" | "uppercase">
-  & { titleBg?: string; titleLetters?: "outline" | "engraved" };
+/** What makes a section's style: its letters, colours and box. Its words, prices, sizes and place are its own. */
+const WORN = ["fontFamily", "titleFont", "titleColor", "titleGlow", "titleBg", "titleLetters", "headerColor", "color", "priceColor", "uppercase", "panel", "rowLine", "dress"] as const;
+type Table = Extract<El, { type: "table" }>;
+type TableStyle = Pick<Table, (typeof WORN)[number]>;
+const styleOf = (e: Table) => Object.fromEntries(WORN.flatMap((k) => (e[k] === undefined || (k === "titleBg" && !e[k]) ? [] : [[k, e[k]]]))) as unknown as TableStyle;
+/** A section in another one's style, without what it wore before. */
+export function wear<T extends { type: string }>(e: T, style: Partial<TableStyle>): T {
+  const bare = Object.fromEntries(Object.entries(e).filter(([k]) => !(WORN as readonly string[]).includes(k)));
+  return { ...bare, ...style } as T;
+}
 
-/** The table style most of a board's rows wear (a board can have one odd section, e.g. Mokafé's peach seasonal drinks). */
-function mainTableStyle(d: Design): TableStyle | null {
-  const count = new Map<string, { style: TableStyle; rows: number }>();
-  for (const s of d.slides) for (const e of s.elements) {
+/** The table style most of a board's rows wear (a board can have one odd section, e.g. Mokafé's peach seasonal drinks), and its largest table. */
+export function mainTable(slides: Slide[]): { style: TableStyle; like: Table } | null {
+  const count = new Map<string, { style: TableStyle; rows: number; like: Table }>();
+  for (const s of slides) for (const e of s.elements) {
     if (e.type !== "table") continue;
-    const style: TableStyle = { fontFamily: e.fontFamily, titleColor: e.titleColor, titleGlow: e.titleGlow, headerColor: e.headerColor,
-      color: e.color, priceColor: e.priceColor, uppercase: e.uppercase, titleBg: e.titleBg ?? "", ...(e.titleLetters ? { titleLetters: e.titleLetters } : {}) };
-    const k = JSON.stringify(style);
-    const c = count.get(k) ?? { style, rows: 0 };
+    const style = styleOf(e), k = JSON.stringify(style);
+    const c = count.get(k) ?? { style, rows: 0, like: e };
     c.rows += e.rows.length + 1;
+    if (e.rows.length > c.like.rows.length) c.like = e;
     count.set(k, c);
   }
-  return [...count.values()].sort((a, b) => b.rows - a.rows)[0]?.style ?? null;
+  const best = [...count.values()].sort((a, b) => b.rows - a.rows)[0];
+  return best ? { style: best.style, like: best.like } : null;
 }
+const mainTableStyle = (d: Design) => mainTable(d.slides)?.style ?? null;
 
 const isLogoish = (e: El) => e.type === "image" && e.y < 260 && e.w / e.h > 1.8;
 const ratio = (e: El) => e.w / Math.max(1, e.h);
@@ -256,8 +268,7 @@ export function syncStyle(target: Design, source: Design): Design {
     switch (e.type) {
       case "table": {
         if (!table) return e;
-        const { titleLetters: _l, titleBg: _b, ...rest } = e;
-        return { ...rest, ...table, ...(table.titleBg ? { titleBg: table.titleBg } : {}) } as El;
+        return wear(e, table);
       }
       case "menu":
         if (list) return { ...e, fontFamily: list.fontFamily, titleColor: list.titleColor, color: list.color, priceColor: list.priceColor };

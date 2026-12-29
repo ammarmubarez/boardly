@@ -5,6 +5,7 @@ import { q, q1 } from "@/lib/db";
 import { menuCards } from "@/lib/queries";
 import { StoreHead } from "@/components/StoreHead";
 import { MenuCards } from "@/components/MenuCards";
+import { registerName } from "@/lib/pos";
 import { CreateMenuButton } from "@/components/forms";
 
 /** Every menu a store can show: its own and the ones every store shares. */
@@ -24,9 +25,10 @@ export default async function StoreMenusPage({ params }: { params: Promise<{ id:
         where l.org_id = $1 and ($2::uuid is null or l.id = $2) order by l.name, s.name, s.created_at`, [loc.org_id, manager ? loc.id : null]),
     manager ? [] : q<{ id: string; name: string }>("select id, name from locations where org_id = $1 and id <> $2 order by name", [loc.org_id, loc.id]),
   ]);
+  const register = await registerName(loc.pos_connection_id);
   const here = `/admin/locations/${loc.id}/menus`;
   const create = (card?: boolean) => (
-    <CreateMenuButton orgId={loc.org_id} orgName={org.name} locations={[{ id: loc.id, name: loc.name }]} defaultLocationId={loc.id}
+    <CreateMenuButton orgId={loc.org_id} orgName={org.name} register={register} locations={[{ id: loc.id, name: loc.name }]} defaultLocationId={loc.id}
       lockedLocationId={manager ? loc.id : undefined} from={here} card={card} />
   );
   return (

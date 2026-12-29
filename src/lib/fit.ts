@@ -10,8 +10,6 @@ import { CANVAS_H, CANVAS_W, canvasOf, tableHeight, type Design, type El, type S
  * Pictures, videos and shapes are left alone: they often bleed off the edge on purpose.
  */
 
-const EDGE = 0; // boxes may touch the slide's edge; the content inside keeps its own padding
-
 /** Backslash + n → line break; stray carriage returns and spaces before a break go. */
 export const cleanBreaks = (s: string) => s.replace(/\r\n?/g, "\n").replace(/\\n/g, "\n").replace(/[ \t]+\n/g, "\n");
 
@@ -69,7 +67,8 @@ export function fitSlide(slide: Slide, canvas: { w: number; h: number } = { w: C
       if (Math.abs(h - el.h) > 0.5) el = { ...el, h };
     }
 
-    // 3. inside the slide: shrink what is bigger than the slide, then move it in
+    // 3. inside the slide: shrink what is bigger than the slide, then move it in (with the box behind it, if it has one)
+    const EDGE = (el.type === "table" || el.type === "menu") && el.panel ? Math.min(el.panel.pad, 120) : 0;
     const before = { x: el.x, y: el.y, w: el.w, h: el.h };
     if (el.type === "table") {
       const room = H - 2 * EDGE;
@@ -79,10 +78,10 @@ export function fitSlide(slide: Slide, canvas: { w: number; h: number } = { w: C
         for (let i = 0; i < 6 && el.h > room; i++) el = scaleTable(el, (room / el.h) * (i ? 0.98 : 1));
         if (el !== start) changes.push(`shrank ${label(el)} so all of it fits on the slide`);
       }
-      if (el.w > W) el = { ...el, w: W };
+      if (el.w > W - 2 * EDGE) el = { ...el, w: W - 2 * EDGE };
     } else {
-      if (el.w > W) el = { ...el, w: W };
-      if (el.h > H) el = { ...el, h: H };
+      if (el.w > W - 2 * EDGE) el = { ...el, w: W - 2 * EDGE };
+      if (el.h > H - 2 * EDGE) el = { ...el, h: H - 2 * EDGE };
     }
     const x = Math.min(Math.max(el.x, EDGE), W - EDGE - el.w);
     const y = Math.min(Math.max(el.y, EDGE), H - EDGE - el.h);

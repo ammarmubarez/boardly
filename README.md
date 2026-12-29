@@ -746,12 +746,13 @@ Four steps:
      amounts are found in the text and named from the row, the heading above and the size labels over the column.
      Pictures the page names (`<img src="pizza.jpg">`) are asked for and uploaded.
    - **From the point of sale.** Pick categories from the store's Square or Clover items; sizes shared by a category
-     become columns (`fromCatalog`). Every price is linked from the start.
+     become columns (`fromDishes`). Every price is linked from the start, and new items in those categories can join by themselves.
+     *Create menu → Your Clover items* opens the wizard at this step (`?from=pos`; `?from=html` for a design).
 2. **Check it.** Theirs and the rebuilt board side by side for every screen, with the read as editable rows: anything
    the AI wasn't sure of is in red and has to be fixed before going on. *Laid out like theirs* or *Clean columns*.
    Screens are named from their sections ("Pizzas, Sides & Drinks").
-3. **Pick a look.** *Their look* or any Suggested Look (seasonal and colour schemes), shown on their menu. One menu per
-   screen, or one menu whose slides take turns; optionally the store's default menu.
+3. **Pick a look.** *Their look* or any Suggested Look (seasonal and colour schemes), shown on their menu, and a
+   lettering (cursive, elegant, handwritten…). One menu per screen, or one menu whose slides take turns; optionally the store's default menu.
 4. **Put it on the TVs.** Links to each menu in the editor, the "X of Y prices linked" count with suggested matches to
    confirm, and which TV shows which menu.
 
@@ -1017,9 +1018,27 @@ use the Shine section in the right panel to pick the colour, how long the band t
 wait before the next pass (*Wait between sweeps*). On images it lights up only the artwork's own pixels, so it works
 best on a logo with a transparent background.
 
+## Designing a menu from Clover or Square
+
+- **Sections.** The editor's *Clover* (or *Square*) tab lists the register's categories. **+** makes one a section: choose
+  its items and a design, *Match this menu* or one of the ready-made ones (`src/lib/section-looks.ts`: Clean, Cursive,
+  Elegant, Handwritten, Chalkboard, Paper card, Dark glass…), each previewed with the real items. It goes in a free place
+  on the slide, or on a new slide when there is none (`src/lib/section.ts`). From then on it's an ordinary price table:
+  drag it, pull a corner to make it bigger with its letters, change its fonts and colours by hand, or give it another design.
+- **Links that last.** A price is linked to its register item when the menu is saved. Every line and size has an id
+  (`src/lib/row-ids.ts`), so another name, title or place keeps the link (`src/lib/menu-save.ts`), and Save says so.
+- **Sections that take new items.** With *New items join from …* on, an item added to that category at the register joins
+  the section at the next sync, whatever the account's setting for new items is (`takes`, `src/lib/add-items.ts`).
+- **From Canva.** A Canva export is a picture, so nothing in it can change by itself. The *Canva* tab offers: keep it as a
+  locked background with live sections on top, have the AI rebuild it as an editable menu, bring an HTML design, or just
+  show it. An HTML design needs no AI: a program keeps it as it is and turns each price into a live one.
+- **The assistant** knows the register's categories (`<register>` in its context) and adds sections with the real items and
+  links (`add_register_section`, `restyle_section`), so "add our specialty drinks in cursive" never types a price.
+- The fonts are in `public/fonts` with their licences (all SIL Open Font License), so TVs draw them offline.
+
 ## What's tested
 
-- `npm run e2e`: over 440 checks (start the server and the tests with the same `CLOVER_BASE_URL=http://localhost:4790` to include the ones with a pretend Clover) — login, one-step franchise creation (owner, first stores, shared menu), franchise page access, store creation, code pairing, tenant isolation between franchises,
+- `npm run e2e`: over 450 checks (start the server and the tests with the same `CLOVER_BASE_URL=http://localhost:4790` and `ANTHROPIC_API_URL=http://localhost:4791` to include the ones with a pretend Clover and a pretend Claude) — login, one-step franchise creation (owner, first stores, shared menu), franchise page access, store creation, code pairing, tenant isolation between franchises,
   store-manager limits, menu inheritance and per-screen override, optimistic-locking conflicts, uploads and HTTP Range,
   screen revocation, code rotation, search from anywhere, copying a store, drafts (clashes, prices that change meanwhile, publishing), the QR code on a new TV and where it leads, per-store prices reaching only that store's TVs, price permissions, custom boards, history visibility per role and undo (including later changes and redo), the TV Home screen's menu choices and choosing a menu from the TV (with undo), app version reporting, asking a TV to update from the website, the TV Editor (PIN, lockout, no-PIN mode, saving a shared menu as the store's copy, versions, History), Analytics access and AI prices, importing a store's menu (who may, the read's guards, the no-AI notice), and the public privacy page. Passes on both the dev server and the production build.
 - Browser walkthrough (Playwright): admin flows, editor drag/resize/undo/save, TV pairing with a wrong then right code,

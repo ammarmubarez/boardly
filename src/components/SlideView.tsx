@@ -5,7 +5,7 @@ import { Sparkles } from "./Sparkles";
 import { Seasonal } from "./Seasonal";
 import { serverNow } from "@/lib/clock";
 import { localUrl } from "@/lib/media";
-import { CANVAS_H, CANVAS_W, coveredVideos, noteLines, shineTiming, tableMetrics, type El, type HtmlEl, type VideoEl, videoLook, videoPlan, type MenuEl, type Shine, type Slide, type TableEl } from "@/lib/design";
+import { CANVAS_H, CANVAS_W, coveredVideos, noteLines, shineTiming, tableMetrics, type El, type HtmlEl, type VideoEl, videoLook, videoPlan, type MenuEl, type Panel, type Shine, type Slide, type TableEl } from "@/lib/design";
 
 const useIsoLayoutEffect = typeof window !== "undefined" ? useLayoutEffect : useEffect;
 
@@ -67,6 +67,21 @@ function FitBlock({ style, children, deps }: { style: CSSProperties; children: R
   return <div ref={box} style={{ ...style, fontSize: fs }}>{children}</div>;
 }
 
+/** The box behind a section, reaching a little past it on every side. */
+export function PanelBox({ p }: { p?: Panel }) {
+  if (!p) return null;
+  return <div aria-hidden style={{ position: "absolute", inset: -p.pad, background: p.fill, borderRadius: p.radius ?? 0, boxSizing: "border-box",
+    ...(p.border ? { border: `${p.borderWidth ?? 3}px ${p.dashed ? "dashed" : "solid"} ${p.border}` } : null) }} />;
+}
+/** Handwriting in capitals can't be read: those titles keep their small letters. */
+const isScript = (font: string) => /cursive\s*$/.test(font);
+/** A section title's own font and case. */
+export const titleFace = (el: { fontFamily: string; titleFont?: string; uppercase?: boolean }): CSSProperties => {
+  const f = el.titleFont || el.fontFamily;
+  return { ...(el.titleFont ? { fontFamily: el.titleFont } : null), ...(isScript(f) ? { textTransform: "none" } : el.uppercase ? { textTransform: "uppercase" } : null) };
+};
+export const lineUnder = (c?: string): CSSProperties | null => (c ? { boxShadow: `inset 0 -2px 0 ${c}` } : null);
+
 function TableBlock({ el }: { el: TableEl }) {
   const m = tableMetrics(el);
   const cols = el.columns.length;
@@ -90,7 +105,9 @@ function TableBlock({ el }: { el: TableEl }) {
   });
 
   return (
-    <div style={{ width: "100%", height: "100%", fontFamily: el.fontFamily, color: el.color, fontWeight: 700 }}>
+    <div style={{ position: "relative", width: "100%", height: "100%", fontFamily: el.fontFamily, color: el.color, fontWeight: 700 }}>
+      <PanelBox p={el.panel} />
+      <div style={{ position: "relative" }}>
       {m.hasGroups && (
         <div style={{ ...grid, height: m.groupH, color: el.headerColor, fontSize: el.itemSize }}>
           <div />
@@ -101,14 +118,14 @@ function TableBlock({ el }: { el: TableEl }) {
       )}
       {m.hasHeader && (
         <div style={{ ...grid, height: m.headerH, alignItems: "center", marginBottom: m.gapH }}>
-          <FitText clip={false} style={{ ...up, lineHeight: 1, ...(el.columns.some((c) => c.label) ? nameEnd : { gridColumn: "1 / -1" }) }}><span style={tableTitleStyle(el)}>{el.title}</span></FitText>
+          <FitText clip={false} style={{ ...titleFace(el), lineHeight: 1, ...(el.columns.some((c) => c.label) ? nameEnd : { gridColumn: "1 / -1" }) }}><span style={tableTitleStyle(el)}>{el.title}</span></FitText>
           {el.columns.some((c) => c.label) && el.columns.map((c, i) => (
             <div key={i} style={{ ...cell, color: el.headerColor, fontSize: el.itemSize, transform: c.dx ? `translateX(${c.dx}px)` : undefined }}>{c.label}</div>
           ))}
         </div>
       )}
       {el.rows.map((r, ri) => (
-        <div key={ri} style={{ ...grid, height: m.rowHeights[ri], alignItems: "start", gridTemplateRows: `${m.rowH}px` }}>
+        <div key={ri} style={{ ...grid, height: m.rowHeights[ri], alignItems: "start", gridTemplateRows: `${m.rowH}px`, ...lineUnder(ri < el.rows.length - 1 ? el.rowLine : "") }}>
           <FitText style={{ ...up, fontSize: el.itemSize, height: m.rowH, lineHeight: `${m.rowH}px`, ...nameEnd }}>{r.name}</FitText>
           {el.columns.map((c, i) => (
             <div key={i} style={{ ...cell, height: m.rowH, fontSize: el.itemSize, color: el.priceColor, transform: c.dx ? `translateX(${c.dx}px)` : undefined }}>{r.prices[i] ?? ""}</div>
@@ -123,6 +140,7 @@ function TableBlock({ el }: { el: TableEl }) {
           )}
         </div>
       ))}
+      </div>
     </div>
   );
 }
@@ -199,14 +217,16 @@ function ShineMask({ sh, mask }: { sh: Shine; mask: string }) {
 
 function MenuBlock({ el }: { el: MenuEl }) {
   return (
-    <div style={{ width: "100%", height: "100%", overflow: "hidden", fontFamily: el.fontFamily, color: el.color }}>
+    <div style={{ position: "relative", width: "100%", height: "100%", fontFamily: el.fontFamily, color: el.color }}>
+      <PanelBox p={el.panel} />
+      <div style={{ position: "relative", width: "100%", height: "100%", overflow: "hidden" }}>
       {el.title && (
-        <div style={{ fontSize: el.titleSize, fontWeight: 800, color: el.titleColor, lineHeight: 1.1, marginBottom: el.itemSize * 0.5 }}>
+        <div style={{ ...titleFace(el), fontSize: el.titleSize, fontWeight: 800, color: el.titleColor, lineHeight: 1.1, marginBottom: el.itemSize * 0.5 }}>
           {el.title}
         </div>
       )}
       {el.items.map((it, i) => (
-        <div key={i} style={{ marginBottom: el.itemSize * 0.45 }}>
+        <div key={i} style={{ marginBottom: el.itemSize * 0.45, ...lineUnder(i < el.items.length - 1 ? el.rowLine : "") }}>
           <div style={{ display: "flex", alignItems: "baseline", fontSize: el.itemSize, fontWeight: 600, lineHeight: 1.2 }}>
             <FitText style={{ flex: "0 1 auto" }}>{it.name}</FitText>
             <span style={{ flex: "1 0 24px", borderBottom: `3px dotted ${el.color}55`, margin: "0 14px", transform: "translateY(-6px)" }} />
@@ -217,6 +237,7 @@ function MenuBlock({ el }: { el: MenuEl }) {
           )}
         </div>
       ))}
+      </div>
     </div>
   );
 }

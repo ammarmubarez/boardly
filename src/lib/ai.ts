@@ -1,5 +1,8 @@
 import { canvasOf, EFFECTS, FONTS, type Design } from "./design";
-import { ToolError, describeTool, priceList, runTool, type ToolContext } from "./ai-tools";
+import { ToolError, describeTool, priceList, registerCategories, runTool, type ToolContext } from "./ai-tools";
+import type { MenuRegister } from "./menu-register";
+import { plain } from "./row-ids";
+import { SECTION_LOOKS } from "./section-looks";
 import { AiHttpError, PROVIDER_NAME, aiErrorMessage, askJson, openSession, rateLimitWait, serverHiccup, type AiConfig, type ToolDef, type ToolResult } from "./ai-providers";
 import { LOOKS } from "./looks";
 
@@ -19,12 +22,16 @@ Element types (fields besides id/type/x/y/w/h):
 - text: text ("\\n" for line breaks), fontSize, fontWeight (400|700|900), fontFamily (CSS font-family), color, align (left|center|right), shine? {color, sweep, pause} (a band of light that crosses it in \`sweep\` seconds, then waits \`pause\` seconds; e.g. sweep 3, pause 4).
 - shape: fill (CSS color or gradient), radius, opacity (0-1).
 - image / video: assetId (only ids from <uploads>), fit (contain|cover), radius (image only), opacity? (image only, 0-1: e.g. 0.25 for a picture set faintly behind the prices), shine? (image only; masked to the artwork, good for logos).
-- table: a price table with size columns — title, columns [{label, group?, dx?}] (group labels like "HOT"/"ICED" span consecutive columns), rows [{name, note?, prices: string[] one per column, "" for none}], fontFamily, titleSize, itemSize, colWidth (width of each price column), gap?, rowHeight? (px per row), noteSize? (font size of row notes), uppercase, titleColor, titleGlow ("" for none), titleBg? (solid badge behind the title, like a shop sign), titleLetters? ("outline" | "engraved": hollow title letters, engraved adds fine diagonal lines), headerColor, color, priceColor. Its height is computed from the content; set w, x, y.
+- table: a price table with size columns — title, columns [{label, group?, dx?}] (group labels like "HOT"/"ICED" span consecutive columns), rows [{name, note?, prices: string[] one per column, "" for none}], fontFamily, titleSize, itemSize, colWidth (width of each price column), gap?, rowHeight? (px per row), noteSize? (font size of row notes), uppercase, titleColor, titleGlow ("" for none), titleBg? (solid badge behind the title, like a shop sign), titleLetters? ("outline" | "engraved": hollow title letters, engraved adds fine diagonal lines), headerColor, color, priceColor, titleFont? (the title's own font-family), rowLine? (colour of a thin line under each item), panel? {fill, pad, radius?, border?, borderWidth?, dashed?} (a box behind the section, reaching pad px past it). Its height is computed from the content; set w, x, y. dress, group and takes are Boardly's own marks: leave them.
+- Fonts that every TV has (use these fontFamily values): ${FONTS.map((f) => `${f.label}: ${f.value}`).join("; ")}.
 - menu: a price list "Name ...... $4.50" — title, items [{name, price, description?}], fontFamily, titleSize, itemSize, titleColor, color, priceColor.
 - html: a free-form board for anything the blocks above can't do — html (HTML + inline <style>), prices [{id, category, name, size?, price}]. Show each price with {{price:ID}}, and use {{asset:ASSET_ID}} as the src of an uploaded image. The html is laid out in a w x h box (usually the whole 1920x1080 slide). No scripts or event handlers (they are stripped/refused); CSS animations, gradients, grid, flexbox, SVG and Google Fonts via @import all work. Never type a price directly into html: every price must be a slot, so the owner can change it on the Prices page and per store.
 
 # Prices
 <prices> lists every price on the board as "category|item|size = price". Change prices with set_prices using those keys exactly; keep the store's existing format (e.g. "4.5" vs "$4.50"). Never change, invent or drop a price unless asked. If the owner asks for a new board or a redesign, carry every existing item and price over.
+
+# The store's register
+When the store has Clover or Square connected, <register> lists its categories. When the owner asks for items by category or by name ("add our specialty drinks"), use add_register_section: it puts the real items on the board, and each price then follows the register by itself. Never type a register item's name or price by hand into a table, and never make up items: if what they ask for isn't in <register>, say so. It leaves out items that are on the menu already, unless they are asked for by name. "To match the rest" is design "match"; for a named style use the nearest design (e.g. "cursive"), and for "cursive but matching" add it with "match" and then set only its titleFont. On a photo background choose a design with a box (${SECTION_LOOKS.filter((l) => l.boxed).map((l) => l.id).join(", ")}). Afterwards the section is an ordinary table: move, resize or restyle it like any other. Without <register>, the store has no register connected (Settings › Point of sale); say so if they ask for it.
 
 # Designing for a TV across the room
 - Item names and prices at least 24px (prefer 28-40), titles larger; strong contrast; keep 40px clear of the edges.
@@ -64,7 +71,7 @@ const TOOLS: ToolDef[] = [
       title: { type: "string" }, header: { type: "string" }, text: { type: "string" }, price: { type: "string" }, rule: { type: "string" },
       titleBadge: { type: "string" }, shine: { type: "string" }, panel: { type: "string" },
       slides: { type: "array", items: { type: "integer" }, description: "Only these slides (numbers from 0)" } }, required: [] } },
-  { name: "style_titles", description: `Restyle every category title (the headings of tables and price lists, e.g. "HOT COFFEE") in ONE call. Use it whenever the owner asks to change the category text, headings or section titles. Fields you leave out stay as they are. font: one of ${FONTS.map((f) => f.label).join(", ")} (a table's font is also its items' font). uppercase: all capitals. letters: 'plain', 'outline' (hollow) or 'engraved' (etched). titleSize in px. color: the title colour. badge: a solid sign colour behind each title ("" removes it). glow: a glow colour ("" removes it). Leave slides out for every slide.`,
+  { name: "style_titles", description: `Restyle every category title (the headings of tables and price lists, e.g. "HOT COFFEE") in ONE call. Use it whenever the owner asks to change the category text, headings or section titles. Fields you leave out stay as they are. font: one of ${FONTS.map((f) => f.label).join(", ")} (the title's own font; the items keep theirs). uppercase: all capitals. letters: 'plain', 'outline' (hollow) or 'engraved' (etched). titleSize in px. color: the title colour. badge: a solid sign colour behind each title ("" removes it). glow: a glow colour ("" removes it). Leave slides out for every slide.`,
     parameters: { type: "object", properties: {
       font: { type: "string", enum: FONTS.map((f) => f.label) }, uppercase: { type: "boolean" }, letters: { type: "string", enum: ["plain", "outline", "engraved"] },
       titleSize: { type: "number" }, color: { type: "string" }, badge: { type: "string" }, glow: { type: "string" },
@@ -75,6 +82,13 @@ const TOOLS: ToolDef[] = [
     parameters: { type: "object", properties: { slide: slideProp }, required: ["slide"] } },
   { name: "fit_to_slide", description: "Make everything fit on the TV: turns a typed \\n into real line breaks, matches table heights to their content, and moves (or shrinks) text, price lists, tables and custom boards that run off the 1920x1080 slide back inside it. Leave slide out to fit every slide. Use it when the owner asks to fit, scale to fit or stop things being cut off, and after big layout changes.",
     parameters: { type: "object", properties: { slide: slideProp }, required: [] } },
+  { name: "list_register_items", description: "The items and prices of one category in the store's Clover or Square (see <register>). Only needed to choose some of them: add_register_section takes a whole category without it.",
+    parameters: { type: "object", properties: { category: { type: "string" } }, required: ["category"] } },
+  { name: "add_register_section", description: `Add a section with items from the store's Clover or Square, at their real prices, each linked so it changes when the register does. Without x and y it goes in a free place (or on a new slide when there's no room). design: 'match' (default: copies the rest of the menu) or ${SECTION_LOOKS.map((l) => `'${l.id}' (${l.note})`).join(", ")}. items: only these, by name; left out: every item of the category that isn't on the menu yet. takes_new (default true): items added to that category later join the section by themselves. Returns the new elements' ids and boxes.`,
+    parameters: { type: "object", properties: { slide: slideProp, category: { type: "string" }, items: { type: "array", items: { type: "string" } }, title: { type: "string", description: "The category's name when left out" },
+      design: { type: "string", enum: ["match", ...SECTION_LOOKS.map((l) => l.id)] }, x: { type: "number" }, y: { type: "number" }, w: { type: "number" }, include_existing: { type: "boolean" }, takes_new: { type: "boolean" } }, required: ["slide", "category"] } },
+  { name: "restyle_section", description: "Put one of the designs of add_register_section on a section (table or menu element) that is on the board: its letters, box and lines, in colours that suit the board. Its items and prices stay.",
+    parameters: { type: "object", properties: { slide: slideProp, id: { type: "string" }, design: { type: "string", enum: ["match", ...SECTION_LOOKS.map((l) => l.id)] } }, required: ["slide", "id", "design"] } },
   { name: "set_prices", description: "Change prices anywhere on the board by key from <prices>. Every place the item appears changes.",
     parameters: { type: "object", properties: { changes: { type: "array", items: { type: "object", properties: { key: { type: "string" }, price: { type: "string" } }, required: ["key", "price"] } } }, required: ["changes"] } },
 ];
@@ -95,14 +109,16 @@ const MAX_STEPS = 40;
 export async function* runDesignAgent(cfg: AiConfig, opts: {
   design: Design; history: ChatTurn[]; request: string; image?: { mediaType: string; data: string };
   menuName: string; uploads: { id: string; filename: string; mime: string }[];
+  register?: MenuRegister | null;
 }): AsyncGenerator<AgentEvent> {
-  const ctx: ToolContext = { design: JSON.parse(JSON.stringify(opts.design)), assetIds: new Set(opts.uploads.map((u) => u.id)), changed: false };
+  const ctx: ToolContext = { design: JSON.parse(JSON.stringify(opts.design)), assetIds: new Set(opts.uploads.map((u) => u.id)), changed: false, register: opts.register };
   const context = [
     `<menu_name>${opts.menuName}</menu_name>`,
     canvasNote(ctx.design),
-    `<design>${JSON.stringify(ctx.design)}</design>`,
+    `<design>${JSON.stringify(plain(ctx.design))}</design>`,
     `<prices>\n${priceList(ctx.design) || "(none yet)"}\n</prices>`,
     `<uploads>\n${opts.uploads.map((u) => `${u.id}  ${u.mime}  ${u.filename}`).join("\n") || "(none)"}\n</uploads>`,
+    ...(opts.register ? [`<register name="${opts.register.provider}" store="${opts.register.store.name}">\n${registerCategories(opts.register).map((c) => { const on = c.dishes.filter((x) => x.on).length; return `${c.name}: ${c.dishes.length} item(s)${on ? `, ${on} on this menu` : ""}`; }).join("\n")}\n</register>`] : []),
   ].join("\n");
 
   const session = openSession(cfg, SYSTEM, TOOLS);

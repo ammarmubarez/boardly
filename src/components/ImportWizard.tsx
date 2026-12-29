@@ -6,12 +6,15 @@ import { canvasOf, mediaSlide, uid, type Design, type HtmlEl, type ScreenFormat,
 import { applyLookToSlide, suggestedLooks, type Look } from "@/lib/looks";
 import { MEDIA_ACCEPT, mediaKind, setLocalUrl, uploadFile } from "@/lib/media";
 import {
-  UNREADABLE, fromCatalog, hasLayout, parseMenuText, readCounts, readToSlides, unreadable,
-  type CatalogItem, type LayoutMode, type MenuRead, type ReadItem, type ReadSection,
+  MENU, UNREADABLE, fromDishes, hasLayout, parseMenuText, readCounts, readToSlides, unreadable,
+  type LayoutMode, type MenuRead, type ReadItem, type ReadSection,
 } from "@/lib/menu-read";
 import { cropBox, loadPicture, pdfPages, readScreen, straighten, thumbUrl, videoFrame, worthStraightening, type Picture } from "@/lib/import-client";
 import { importHtml, pointPictures, type HtmlImport } from "@/lib/html-import";
 import { HTML_PROMPT, MENU_LIST_PROMPT } from "@/lib/import-prompts";
+import type { Dish } from "@/lib/register";
+import { letterSlides } from "@/lib/section";
+import { SECTION_LOOKS, type SectionLook } from "@/lib/section-looks";
 import { SlideView, assetUrl } from "./SlideView";
 
 /**
@@ -58,17 +61,19 @@ function readName(r: MenuRead): string {
 type Step = "bring" | "check" | "look" | "done";
 type Bring = "files" | "text" | "html" | "pos";
 
-export function ImportWizard({ store, pos, screens: tvs, aiReady, start }: {
+export function ImportWizard({ store, pos, screens: tvs, aiReady, start, from }: {
   /** brand: the franchise's name, the one on its boards */
   store: { id: string; name: string; brand: string; orgId: string; defaultMenuId: string | null };
-  pos: { id: string; name: string; catalog: CatalogItem[] } | null;
+  pos: { id: string; name: string; dishes: Dish[] } | null;
   screens: { id: string; name: string; menu_id: string | null }[];
   aiReady: boolean;
   /** a picture already in Boardly to rebuild (the editor's "Rebuild as an editable menu"): read it straight away */
   start?: { assetId: string; name: string } | null;
+  /** came to do just this: start from the register's items, or bring an HTML design */
+  from?: "pos" | "html" | null;
 }) {
   const [step, setStep] = useState<Step>("bring");
-  const [bring, setBring] = useState<Bring>("files");
+  const [bring, setBring] = useState<Bring>(from ?? "files");
   const [screens, setScreens] = useState<Screen[]>([]);
   const [error, setError] = useState("");
   const [created, setCreated] = useState<{ id: string; name: string }[]>([]);
@@ -173,13 +178,13 @@ export function ImportWizard({ store, pos, screens: tvs, aiReady, start }: {
       <ol className="imp-steps" aria-label="Steps">
         {(["bring", "check", "look", "done"] as Step[]).map((s, i) => (
           <li key={s} className={s === step ? "on" : ["bring", "check", "look", "done"].indexOf(step) > i ? "past" : ""}>
-            <span className="imp-num">{i + 1}</span>{{ bring: "Bring in the menu", check: "Check it", look: "Pick a look", done: "Put it on the TVs" }[s]}
+            <span className="imp-num">{i + 1}</span>{{ bring: from === "pos" ? "Pick the items" : from === "html" ? "Paste the design" : "Bring in the menu", check: "Check it", look: from === "html" ? "Save it" : "Pick a look", done: "Put it on the TVs" }[s]}
           </li>
         ))}
       </ol>
 
       {step === "bring" && (
-        <BringStep store={store} aiReady={aiReady} bring={bring} setBring={setBring} pos={pos} error={error} setError={setError}
+        <BringStep only={!!from} store={store} aiReady={aiReady} bring={bring} setBring={setBring} pos={pos} error={error} setError={setError}
           onFiles={bringFiles}
           onText={(text) => {
             const read = parseMenuText(text);
@@ -193,8 +198,8 @@ export function ImportWizard({ store, pos, screens: tvs, aiReady, start }: {
             setScreens([{ key: uid(), name: "Imported design", source: "html", status: "ready", html: h, htmlFiles: {}, mode: "original", include: true }]);
             setStep("check");
           }}
-          onPos={(categories) => {
-            const read = fromCatalog(pos!.catalog, { brand: store.brand, categories });
+          onPos={(categories, takes) => {
+            const read = fromDishes(pos!.dishes, { brand: store.brand, categories, takes });
             if (!read.sections.length) throw new Error(`None of those ${pos!.name} categories has priced items.`);
             setScreens([{ key: uid(), name: `${store.brand} menu`, source: "pos", status: "ready", read, mode: "columns", include: true }]);
             setStep("check");
@@ -212,7 +217,7 @@ export function ImportWizard({ store, pos, screens: tvs, aiReady, start }: {
             <div className="imp-bar-act">
               <button type="button" className="secondary" onClick={() => { stop.current?.abort(); setScreens([]); setStep("bring"); }}>Start again</button>
               <button type="button" className="primary" disabled={busy || !!(toCheck + htmlToCheck) || !screens.some((s) => s.include && s.status === "ready")}
-                onClick={() => setStep("look")}>Next: pick a look</button>
+                onClick={() => setStep("look")}>{from === "html" ? "Next: save it" : "Next: pick a look"}</button>
             </div>
           </div>
           {failed > 0 && !busy && <div className="notice">{failed} screen{failed === 1 ? "" : "s"} couldn&apos;t be read. Try again, leave {failed === 1 ? "it" : "them"} out, or paste the menu as a list instead.</div>}
@@ -237,11 +242,11 @@ export function ImportWizard({ store, pos, screens: tvs, aiReady, start }: {
 
 // ---------------------------------------------------------------- 1. bring
 
-function BringStep({ store, aiReady, bring, setBring, pos, error, setError, onFiles, onText, onHtml, onPos }: {
-  store: { id: string; name: string }; aiReady: boolean;
-  bring: Bring; setBring: (b: Bring) => void; pos: { id: string; name: string; catalog: CatalogItem[] } | null;
+function BringStep({ only, store, aiReady, bring, setBring, pos, error, setError, onFiles, onText, onHtml, onPos }: {
+  only: boolean; store: { id: string; name: string }; aiReady: boolean;
+  bring: Bring; setBring: (b: Bring) => void; pos: { id: string; name: string; dishes: Dish[] } | null;
   error: string; setError: (e: string) => void;
-  onFiles: (files: File[], note: string) => Promise<void>; onText: (t: string) => void; onHtml: (h: string) => void; onPos: (cats: string[]) => void;
+  onFiles: (files: File[], note: string) => Promise<void>; onText: (t: string) => void; onHtml: (h: string) => void; onPos: (cats: string[], takes: boolean) => void;
 }) {
   const [files, setFiles] = useState<File[]>([]);
   const [note, setNote] = useState("");
@@ -251,23 +256,25 @@ function BringStep({ store, aiReady, bring, setBring, pos, error, setError, onFi
   const [drag, setDrag] = useState(false);
   const cats = useMemo(() => {
     const m = new Map<string, number>();
-    for (const i of pos?.catalog ?? []) if (i.variations.some((v) => v.cents != null)) m.set(i.category || "Menu", (m.get(i.category || "Menu") ?? 0) + 1);
+    for (const d of pos?.dishes ?? []) { const c = d.category.trim() || MENU; if (d.cells.some((x) => x.cents)) m.set(c, (m.get(c) ?? 0) + 1); }
     return [...m.entries()];
   }, [pos]);
-  const [picked, setPicked] = useState<string[] | null>(null);
-  const chosen = picked ?? cats.map(([c]) => c);
+  const [picked, setPicked] = useState<string[]>([]);
+  const [takes, setTakes] = useState(true);
+  // in the register's order, whatever order they were ticked in
+  const chosen = cats.map(([c]) => c).filter((c) => picked.includes(c)), count = cats.reduce((n, [c, k]) => n + (picked.includes(c) ? k : 0), 0);
   const accept = `${MEDIA_ACCEPT},application/pdf,.pdf`;
   const ok = (f: File) => mediaKind(f) || /pdf$/i.test(f.type) || /\.pdf$/i.test(f.name);
   const go = async (fn: () => unknown) => { setBusy(true); setError(""); try { await fn(); } catch (e: any) { setError(e.message); } finally { setBusy(false); } };
 
   return (
     <div className="imp-card">
-      <div className="seg imp-seg" role="tablist">
+      {!only && <div className="seg imp-seg" role="tablist">
         <button type="button" className={bring === "files" ? "on" : ""} onClick={() => setBring("files")}>Files or photos of their TV</button>
         <button type="button" className={bring === "text" ? "on" : ""} onClick={() => setBring("text")}>Paste a menu list</button>
         <button type="button" className={bring === "html" ? "on" : ""} onClick={() => setBring("html")}>Paste a design (HTML)</button>
         {pos && <button type="button" className={bring === "pos" ? "on" : ""} onClick={() => setBring("pos")}>From {pos.name}</button>}
-      </div>
+      </div>}
 
       {bring === "files" && (
         <>
@@ -320,7 +327,7 @@ function BringStep({ store, aiReady, bring, setBring, pos, error, setError, onFi
 
       {bring === "html" && (
         <>
-          <p className="imp-lead">A finished design from your own AI or a designer. Boardly keeps it exactly as it is and turns every price into a live price, so it shows on the Prices pages and follows the point of sale. (Suggested Looks can&apos;t restyle a hand-made design; use “Paste a menu list” for that.)</p>
+          <p className="imp-lead">A finished design from your own AI or a designer. Boardly keeps it exactly as it is and turns every price into a live price, so it shows on the Prices pages and follows the point of sale. {!only && "(Suggested Looks can't restyle a hand-made design; use “Paste a menu list” for that.)"}</p>
           <PromptKit prompt={HTML_PROMPT} what="design" />
           <textarea className="imp-text mono" rows={14} value={html} onChange={(e) => setHtml(e.target.value)} placeholder={"<div style=\"width:1920px;height:1080px\">…</div>"} />
           <div className="imp-foot">
@@ -335,18 +342,23 @@ function BringStep({ store, aiReady, bring, setBring, pos, error, setError, onFi
 
       {bring === "pos" && pos && (
         <>
-          <p className="imp-lead">Build the board straight from {pos.name}: each category becomes a section, sizes become columns, and every price is linked from the start. Good for a store whose current menu is out of date.</p>
+          <p className="imp-lead">Pick what belongs on this menu. Each category becomes a section, and every price follows {pos.name} from the start.</p>
           {cats.length ? (
-            <div className="imp-cats">
-              {cats.map(([c, n]) => (
-                <label key={c} className="check"><input type="checkbox" checked={chosen.includes(c)}
-                  onChange={(e) => setPicked(e.target.checked ? [...chosen, c] : chosen.filter((x) => x !== c))} /> {c} <small className="muted">{n} item{n === 1 ? "" : "s"}</small></label>
-              ))}
-            </div>
+            <>
+              <div className="imp-cats-head"><b>{count ? `${count} item${count === 1 ? "" : "s"}` : "Categories"}</b>
+                <button type="button" className="linkbtn" onClick={() => setPicked(chosen.length === cats.length ? [] : cats.map(([c]) => c))}>{chosen.length === cats.length ? "Select none" : "Select all"}</button></div>
+              <div className="imp-cats">
+                {cats.map(([c, n]) => (
+                  <label key={c} className="check"><input type="checkbox" checked={picked.includes(c)}
+                    onChange={(e) => setPicked(e.target.checked ? [...picked, c] : picked.filter((x) => x !== c))} /> {c === MENU ? "Not in a category" : c} <small className="muted">{n} item{n === 1 ? "" : "s"}</small></label>
+                ))}
+              </div>
+              <label className="check imp-takes"><input type="checkbox" checked={takes} onChange={(e) => setTakes(e.target.checked)} /> Items added to these categories later join the menu by themselves</label>
+            </>
           ) : <p className="muted">Boardly hasn&apos;t read any priced items from {pos.name} yet. Open Point of sale and choose Sync now.</p>}
           {error && <div className="err">{error}</div>}
-          <div className="imp-foot"><span className="muted">Pick the categories that belong on the TV.</span>
-            <button type="button" className="primary" disabled={!chosen.length || busy} onClick={() => go(() => onPos(chosen))}>Build the menu</button></div>
+          <div className="imp-foot"><span className="muted">{count > 90 ? "That's a lot for one TV: it takes several slides. Two menus may read better." : "You can take out single items in the next step."}</span>
+            <button type="button" className="primary" disabled={!chosen.length || busy} onClick={() => go(() => onPos(chosen, takes))}>Build the menu</button></div>
         </>
       )}
     </div>
@@ -561,6 +573,7 @@ function LookStep({ store, screens, crops, onBack, onDone }: {
   onBack: () => void; onDone: (made: { id: string; name: string }[]) => void;
 }) {
   const [look, setLook] = useState<Look | null>(null);
+  const [letters, setLetters] = useState<SectionLook | null>(null);
   const [together, setTogether] = useState(false);
   const [makeDefault, setMakeDefault] = useState(!store.defaultMenuId);
   const [busy, setBusy] = useState("");
@@ -568,6 +581,8 @@ function LookStep({ store, screens, crops, onBack, onDone }: {
   const sample = screens.find((s) => s.read && !s.video?.keep);
   const sampleSlide = useMemo(() => (sample ? slidesOf(sample)[0] : null), [sample]);
   const groups = useMemo(() => suggestedLooks(), []);
+  // made from the register or a list: there was no design to keep
+  const fresh = screens.every((s) => s.source === "pos" || s.source === "text");
   const lookable = screens.some((s) => s.read && !s.video?.keep);
   const THUMB = 236;
   const scale = THUMB / 1920;
@@ -603,6 +618,7 @@ function LookStep({ store, screens, crops, onBack, onDone }: {
           read.photos = read.photos.filter((p) => p.assetId && !p.assetId.startsWith("import-"));
           slides = readToSlides(read, s.mode, canvasOf({ screen }));
           if (look) slides = slides.map((sl) => applyLookToSlide(sl, look));
+          if (letters) slides = letterSlides(slides, letters);
         }
         built.push({ name: s.name.trim() || "Imported menu", slides, screen });
       }
@@ -624,9 +640,16 @@ function LookStep({ store, screens, crops, onBack, onDone }: {
     } finally { setBusy(""); }
   }
 
+  const dressed = (l: Look | null, k: SectionLook | null) => { const a = l ? applyLookToSlide(sampleSlide!, l) : sampleSlide!; return k ? letterSlides([a], k)[0] : a; };
+  const letterOption = (k: SectionLook | null, name: string, note: string) => (
+    <button type="button" key={k?.id ?? "plain"} className={`imp-look${letters?.id === k?.id ? " on" : ""}`} aria-pressed={letters?.id === k?.id} onClick={() => setLetters(k)}>
+      <span className="imp-look-pic">{sampleSlide && <SlideView slide={dressed(look, k)} scale={scale} playVideo={false} />}</span>
+      <b>{name}</b><small className="muted">{note}</small>
+    </button>
+  );
   const option = (l: Look | null, name: string, note: string) => (
     <button type="button" key={l?.id ?? "theirs"} className={`imp-look${look?.id === l?.id ? " on" : ""}`} onClick={() => setLook(l)}>
-      <span className="imp-look-pic">{sampleSlide && <SlideView slide={l ? applyLookToSlide(sampleSlide, l) : sampleSlide} scale={scale} playVideo={false} />}</span>
+      <span className="imp-look-pic">{sampleSlide && <SlideView slide={dressed(l, letters)} scale={scale} playVideo={false} />}</span>
       <b>{name}</b><small className="muted">{note}</small>
     </button>
   );
@@ -636,14 +659,17 @@ function LookStep({ store, screens, crops, onBack, onDone }: {
       {lookable ? (
         <>
           <h2 className="imp-h">Pick a look</h2>
-          <p className="imp-lead">Keep their colours, or give the board a fresh one. You can change it any time in the editor.</p>
-          <div className="imp-looks">{option(null, "Their look", "The colours and type of their menu")}</div>
+          <p className="imp-lead">{fresh ? "Colours first, then the lettering. You can change both any time in the editor." : "Keep their colours, or give the board a fresh one. You can change it any time in the editor."}</p>
+          <div className="imp-looks">{option(null, fresh ? "Plain dark" : "Their look", fresh ? "Black, white and gold" : "The colours and type of their menu")}</div>
           {groups.map((g) => (
             <div key={g.title}>
               <h3 className="imp-sub">{g.title}</h3>
               <div className="imp-looks">{g.looks.map((l) => option(l, l.name, l.note))}</div>
             </div>
           ))}
+          <h2 className="imp-h">Pick the lettering</h2>
+          {/* the ones with a box need room around them: they're for single sections, in the editor */}
+          <div className="imp-looks">{letterOption(null, fresh ? "Plain" : "Their lettering", "As it is now")}{SECTION_LOOKS.filter((k) => !k.boxed && !(fresh && k.id === "clean")).map((k) => letterOption(k, k.name, k.note))}</div>
         </>
       ) : <p className="imp-lead">These screens keep their own design: a video or an HTML design isn&apos;t restyled by a look.</p>}
 

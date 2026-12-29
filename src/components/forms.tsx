@@ -833,8 +833,10 @@ export function AddScreenDialog({ locationId, storeName, menus, defaultMenuId, o
  * Create a menu from a store or franchise page. `locations` are the stores the menu could be limited to;
  * pass `lockedLocationId` when the user can only make menus for one store (store managers).
  */
-export function CreateMenuButton({ orgId, orgName, locations, defaultLocationId = "", lockedLocationId, from, secondary, card }: {
+export function CreateMenuButton({ orgId, orgName, locations, defaultLocationId = "", lockedLocationId, from, secondary, card, register }: {
   orgId: string; orgName: string;
+  /** "Clover" or "Square", when the store has one connected: its items can be the start of a menu */
+  register?: string | null;
   locations: { id: string; name: string }[];
   defaultLocationId?: string; lockedLocationId?: string; from: string; secondary?: boolean;
   /** draw the button as a "New menu" card, for a grid of menu cards */
@@ -843,7 +845,7 @@ export function CreateMenuButton({ orgId, orgName, locations, defaultLocationId 
   const { busy, error, run, router, setError } = useAction();
   const [open, setOpen] = useState(false);
   const [name, setName] = useState("");
-  const [template, setTemplate] = useState("cafe");
+  const [template, setTemplate] = useState(register ? "pos" : "cafe");
   const [format, setFormat] = useState("landscape");
   const [locationId, setLocationId] = useState(lockedLocationId ?? defaultLocationId);
   const [files, setFiles] = useState<File[]>([]);
@@ -851,7 +853,8 @@ export function CreateMenuButton({ orgId, orgName, locations, defaultLocationId 
   const close = () => { setOpen(false); setError(""); setFiles([]); setStep(""); };
   const media = template === "media";
   // a photo or file of the store's current menu: Import reads it and rebuilds it, per store
-  const rebuild = template === "import";
+  const ways: Record<string, string> = { import: "", pos: "?from=pos", html: "?from=html" };
+  const rebuild = template in ways;
   const importStore = lockedLocationId ?? locationId;
 
   /** A slideshow of the chosen photos and videos: one full-screen slide each, a video's slide as long as the video. */
@@ -882,8 +885,8 @@ export function CreateMenuButton({ orgId, orgName, locations, defaultLocationId 
       <Modal open={open} onClose={close} title="Create menu">
         <form onSubmit={(e) => { e.preventDefault(); run(async () => {
           if (rebuild) {
-            if (!importStore) throw new Error("Pick the store whose menu it is: Import rebuilds it for that store.");
-            router.push(`/admin/locations/${importStore}/import`);
+            if (!importStore) throw new Error("Pick the store whose menu it is.");
+            router.push(`/admin/locations/${importStore}/import${ways[template]}`);
             return;
           }
           if (media) {
@@ -902,7 +905,7 @@ export function CreateMenuButton({ orgId, orgName, locations, defaultLocationId 
               const v = e.target.value;
               setFormat(v);
               // the templates are only for one landscape TV: show what will really be used
-              if (v !== "landscape" && template !== "media" && template !== "import") setTemplate("blank");
+              if (v !== "landscape" && template !== "media" && !(template in ways)) setTemplate("blank");
               if (v === "landscape" && template === "blank") setTemplate("cafe");
             }}>
               {FORMATS.map((f) => <option key={f.key} value={f.key}>{f.label} — {f.hint}</option>)}
@@ -911,7 +914,9 @@ export function CreateMenuButton({ orgId, orgName, locations, defaultLocationId 
           )}
           <Field label="Start from">
             <select value={template} onChange={(e) => setTemplate(e.target.value)}>
+              {register && <option value="pos">Your {register} items (live prices)</option>}
               <option value="import">A photo or file of their current menu (rebuilt, with editable prices)</option>
+              <option value="html">An HTML design from an AI or a designer</option>
               <option value="media">Your photos and videos (a slideshow)</option>
               {format === "landscape" && Object.entries(TEMPLATES).map(([k, t]) => <option key={k} value={k}>{t.label} template</option>)}
               {format !== "landscape" && <option value="blank">Blank</option>}
@@ -932,11 +937,13 @@ export function CreateMenuButton({ orgId, orgName, locations, defaultLocationId 
               {step && busy && <p className="hint">{step}</p>}
             </div>
           )}
-          {rebuild && (
+          {template === "import" && (
             <p className="hint">Boardly&apos;s AI reads every section, item and price from their photo, PDF or the files on their TV&apos;s USB stick, and rebuilds it as a menu you can edit. Prices can then follow the point of sale. You check it side by side with theirs before anything is saved.</p>
           )}
-          {!lockedLocationId && (
-            <Field label={rebuild ? "Store" : "Available at"} hint={rebuild ? "Import rebuilds the menu for one store; you can share it with the others after." : "Franchise-wide menus can be shown on any store's screens."}>
+          {template === "pos" && <p className="hint">Next, pick the categories and a style. Boardly lays the menu out, and every price follows {register}. Finish it in the editor.</p>}
+          {template === "html" && <p className="hint">Next, paste the HTML. It keeps its exact look, no AI involved, and each price in it becomes one you can change{register ? ` or link to ${register}` : ""}.</p>}
+          {!lockedLocationId && !(rebuild && locations.length === 1 && locationId) && (
+            <Field label={rebuild ? "Store" : "Available at"} hint={rebuild ? "It's made for one store; you can share it with the others after." : "Franchise-wide menus can be shown on any store's screens."}>
               <select value={locationId} onChange={(e) => setLocationId(e.target.value)}>
                 <option value="">{rebuild ? "Pick a store" : `All ${orgName} stores`}</option>
                 {locations.map((l) => <option key={l.id} value={l.id}>{rebuild ? l.name : `Only ${l.name}`}</option>)}
@@ -944,7 +951,7 @@ export function CreateMenuButton({ orgId, orgName, locations, defaultLocationId 
             </Field>
           )}
           {error && <div className="err">{error}</div>}
-          <div className="dialog-foot inner"><Footer busy={busy} onCancel={close} submit={rebuild ? "Continue to Import" : "Create and open editor"} /></div>
+          <div className="dialog-foot inner"><Footer busy={busy} onCancel={close} submit={rebuild ? "Continue" : "Create and open editor"} /></div>
         </form>
       </Modal>
     </>

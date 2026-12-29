@@ -7,7 +7,9 @@ import { validateDesign, type Design } from "@/lib/design";
 import { runDesignAgent, type AgentEvent, type ChatTurn } from "@/lib/ai";
 import { aiChoiceFrom, aiFor, recordUsage } from "@/lib/ai-config";
 import { aiErrorMessage } from "@/lib/ai-providers";
+import { isId } from "@/lib/ids";
 import { noAi } from "@/lib/ai-access";
+import { menuRegister } from "@/lib/menu-register";
 
 export const maxDuration = 800; // design work can take several minutes (a whole board from a picture)
 
@@ -63,6 +65,9 @@ export const POST = route(async (req) => {
     "select id, filename, mime from assets where org_id = $1 and ready order by created_at desc limit 200", [menu.org_id]);
   if (image) uploads.unshift({ id: ATTACHED, filename: "(the picture attached to this message)", mime: image.mediaType });
 
+  // the store's Clover or Square items, for "add our specialty drinks"
+  const register = await menuRegister(u, { ...menu, design: b.design }, isId(b.store) ? b.store : null).catch((e) => { console.error("[ai/design] register", e); return null; });
+
   const enc = new TextEncoder();
   let open = true;
   const stream = new ReadableStream({
@@ -75,7 +80,7 @@ export const POST = route(async (req) => {
       const ping = setInterval(() => send({ t: "ping" }), 15_000);
       try {
         for await (const e of runDesignAgent(cfg, {
-          design: b.design, history, image, uploads, menuName: menu.name,
+          design: b.design, history, image, uploads, register, menuName: menu.name,
           request: request || "Here is a picture. If it's a menu, recreate it as this board as faithfully as you can; otherwise use it as the reference for this board's design.",
         })) {
           if (e.t === "done" && e.design && image && usesAttached(e.design)) {

@@ -1,10 +1,14 @@
 import {
   CANVAS_H, CANVAS_W, EFFECTS, FONTS, ELEMENT_TYPES, tableHeight, uid, videoEdits,
-  type Design, type El, type PriceSlot, type Slide, type TableColumn, type TableRow,
+  type Design, type Dress, type El, type PriceSlot, type Slide, type TableColumn, type TableRow,
 } from "./design";
 import { applyPrices, extractPrices } from "./prices";
 import { cleanBreaks, fitDesign } from "./fit";
 import { LOOKS, applyLookToSlide, type Look } from "./looks";
+import type { MenuRegister, RegisterDish } from "./menu-register";
+import { keepIds, plain } from "./row-ids";
+import { addSection, buildSection, restyleSection } from "./section";
+import { SECTION_LOOKS } from "./section-looks";
 
 /**
  * The design assistant's tools. They act on an in-memory copy of the menu that the editor sent; the result goes
@@ -23,6 +27,17 @@ const shineFrom = (r: Record<string, any>) => {
 };
 const isObj = (v: unknown): v is Record<string, any> => !!v && typeof v === "object" && !Array.isArray(v);
 
+/** What a section can wear besides its fonts and colours, and what it keeps from Boardly itself. */
+const dressFrom = (raw: Record<string, any>): Dress => {
+  const p = isObj(raw.panel) && typeof raw.panel.fill === "string" ? raw.panel : null;
+  return {
+    ...(raw.titleFont ? { titleFont: s(raw.titleFont, "", 200) } : {}), ...(raw.rowLine ? { rowLine: color(raw.rowLine, "") } : {}),
+    ...(p ? { panel: { fill: color(p.fill, "#222222"), pad: num(p.pad, 24, 0, 200), ...(p.radius ? { radius: num(p.radius, 0, 0, 400) } : {}),
+      ...(p.border ? { border: color(p.border, "#ffffff"), borderWidth: num(p.borderWidth, 4, 0, 40) } : {}), ...(p.dashed ? { dashed: true } : {}) } } : {}),
+    ...(raw.dress ? { dress: s(raw.dress, "", 40) } : {}), ...(raw.group ? { group: s(raw.group, "", 40) } : {}), ...(raw.takes ? { takes: s(raw.takes, "", 200) } : {}),
+  };
+};
+
 /** Fill in defaults and coerce an element the model wrote into one every renderer can draw. */
 export function normalizeElement(raw: Record<string, any>, assetIds: Set<string>): El {
   const type = raw.type;
@@ -31,6 +46,7 @@ export function normalizeElement(raw: Record<string, any>, assetIds: Set<string>
     id: typeof raw.id === "string" && raw.id ? raw.id.slice(0, 40) : uid(),
     x: Math.round(num(raw.x, 100)), y: Math.round(num(raw.y, 100)),
     w: Math.round(num(raw.w, 600, 24, CANVAS_W * 4)), h: Math.round(num(raw.h, 200, 24, CANVAS_W * 2)),
+    ...(raw.locked === true ? { locked: true } : {}),
   };
   const font = s(raw.fontFamily, FONTS[0].value, 200);
   switch (type as El["type"]) {
@@ -52,7 +68,7 @@ export function normalizeElement(raw: Record<string, any>, assetIds: Set<string>
         : { ...box, type, assetId: raw.assetId, fit, ...videoEdits(raw) };
     }
     case "menu":
-      return { ...box, type, title: s(raw.title, "", 200), fontFamily: font,
+      return { ...box, ...dressFrom(raw), type, title: s(raw.title, "", 200), fontFamily: font,
         items: (Array.isArray(raw.items) ? raw.items : []).slice(0, 80).map((it: any) => ({
           name: s(it?.name, "", 200), price: s(it?.price, "", 24), ...(it?.description ? { description: s(it.description, "", 400) } : {}) })),
         titleSize: num(raw.titleSize, 56, 8, 300), itemSize: num(raw.itemSize, 38, 8, 200),
@@ -67,7 +83,7 @@ export function normalizeElement(raw: Record<string, any>, assetIds: Set<string>
         ...(typeof raw.gap === "number" ? { gap: num(raw.gap, 0, 0, 400) } : {}),
         ...(typeof raw.rowHeight === "number" ? { rowHeight: num(raw.rowHeight, 30, 8, 400) } : {}),
         ...(typeof raw.noteSize === "number" ? { noteSize: num(raw.noteSize, 14, 6, 200) } : {}) };
-      return { ...box, type, ...t, h: tableHeight(t), fontFamily: font, colWidth: num(raw.colWidth, 90, 20, 600), uppercase: !!raw.uppercase,
+      return { ...box, ...dressFrom(raw), type, ...t, h: tableHeight(t), fontFamily: font, colWidth: num(raw.colWidth, 90, 20, 600), uppercase: !!raw.uppercase,
         titleColor: color(raw.titleColor, "#ffd166"), titleGlow: color(raw.titleGlow, ""), ...(raw.titleBg ? { titleBg: color(raw.titleBg, "") } : {}),
         ...(raw.titleLetters === "outline" || raw.titleLetters === "engraved" ? { titleLetters: raw.titleLetters } : {}),
         headerColor: color(raw.headerColor, "#c0c5ce"), color: color(raw.color, "#ffffff"), priceColor: color(raw.priceColor, "#ffffff") };
@@ -99,6 +115,8 @@ export interface ToolContext {
   design: Design;
   assetIds: Set<string>;
   changed: boolean;
+  /** the store's Clover or Square items, when it has one connected */
+  register?: MenuRegister | null;
 }
 
 function slideAt(ctx: ToolContext, i: unknown): Slide {
@@ -118,13 +136,15 @@ export function runTool(ctx: ToolContext, name: string, input: unknown): string 
   const d = ctx.design;
   switch (name) {
     case "get_slide":
-      return JSON.stringify(slideAt(ctx, input.slide));
+      return JSON.stringify(plain({ ...d, slides: [slideAt(ctx, input.slide)] }).slides[0]);
     case "update_element": {
       const slide = slideAt(ctx, input.slide);
       const idx = elAt(slide, input.id);
       if (!isObj(input.changes)) throw new ToolError("changes must be an object of fields to set");
       const { id: _drop, ...changes } = input.changes;
-      const next = normalizeElement({ ...slide.elements[idx], ...changes, id: slide.elements[idx].id }, ctx.assetIds);
+      const was = slide.elements[idx];
+      if (was.locked && ["x", "y", "w", "h"].some((k) => k in changes)) throw new ToolError("the owner locked this element in place; leave its position alone");
+      const next = keepIds(was, normalizeElement({ ...was, ...changes, id: was.id, locked: was.locked }, ctx.assetIds));
       slide.elements[idx] = next;
       ctx.changed = true;
       return ["updated", ...htmlWarnings(next)].join("; ");
@@ -140,7 +160,9 @@ export function runTool(ctx: ToolContext, name: string, input: unknown): string 
     }
     case "delete_element": {
       const slide = slideAt(ctx, input.slide);
-      slide.elements.splice(elAt(slide, input.id), 1);
+      const at = elAt(slide, input.id);
+      if (slide.elements[at].locked) throw new ToolError("the owner locked this element; it can't be deleted");
+      slide.elements.splice(at, 1);
       ctx.changed = true;
       return "deleted";
     }
@@ -206,7 +228,7 @@ export function runTool(ctx: ToolContext, name: string, input: unknown): string 
       const slides = d.slides.map((sl, i) => (only && !only.has(i) ? sl : { ...sl, elements: sl.elements.map((e): El => {
         if (e.type !== "table" && e.type !== "menu") return e;
         n++;
-        const both = { ...e, ...(font ? { fontFamily: font } : {}), ...(typeof input.titleSize === "number" ? { titleSize: num(input.titleSize, e.titleSize, 16, 200) } : {}),
+        const both = { ...e, ...(font ? { titleFont: font } : {}), ...(typeof input.titleSize === "number" ? { titleSize: num(input.titleSize, e.titleSize, 16, 200) } : {}),
           ...(typeof input.color === "string" ? { titleColor: color(input.color, e.titleColor) } : {}) };
         if (both.type !== "table") return both;
         const letters = input.letters === "outline" || input.letters === "engraved" ? input.letters : input.letters === "plain" ? undefined : both.titleLetters;
@@ -217,7 +239,7 @@ export function runTool(ctx: ToolContext, name: string, input: unknown): string 
       if (!n) throw new ToolError("there are no tables or price lists on those slides; style text elements with update_element");
       ctx.design = { ...d, slides };
       ctx.changed = true;
-      return `restyled ${n} category title(s); a table's font applies to its items too`;
+      return `restyled ${n} category title(s); the items keep their own font`;
     }
     case "add_slide": {
       if (d.slides.length >= 50) throw new ToolError("a menu can have at most 50 slides");
@@ -250,8 +272,64 @@ export function runTool(ctx: ToolContext, name: string, input: unknown): string 
       if (res.changed) ctx.changed = true;
       return `${res.changed} price(s) changed` + (res.missing.length ? `; unknown keys (see <prices>): ${res.missing.join(", ")}` : "");
     }
+    case "list_register_items": {
+      const list = inCategory(ctx, input.category);
+      return list.map((x) => `${x.name}: ${x.cells.map((c) => `${[c.temp, c.size].filter(Boolean).join(" ")} ${c.cents ? (c.cents / 100).toFixed(2) : "-"}`.trim()).join(", ")}${onMenu(ctx, x) ? " (on this menu already)" : ""}${x.out ? " (sold out now)" : ""}`).join("\n");
+    }
+    case "add_register_section": {
+      const all = inCategory(ctx, input.category), category = all[0].category.trim();
+      slideAt(ctx, input.slide);
+      const style = styleOf(input.design), key = (t: string) => t.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+      let dishes: RegisterDish[];
+      if (Array.isArray(input.items) && input.items.length) {
+        const missing: string[] = [];
+        dishes = input.items.flatMap((n: unknown) => { const hit = typeof n === "string" ? all.find((x) => key(x.name) === key(n)) : undefined; if (!hit) missing.push(String(n)); return hit ? [hit] : []; });
+        if (missing.length) throw new ToolError(`not in ${category || "that category"}: ${missing.join(", ")}. Its items: ${all.map((x) => x.name).join(", ")}`);
+        dishes = [...new Set(dishes)];
+      } else {
+        dishes = input.include_existing === true ? all : all.filter((x) => !onMenu(ctx, x));
+        if (!dishes.length) throw new ToolError(`every item of ${category} is on this menu already; set include_existing to show them a second time, or restyle the section they're in`);
+      }
+      const els = buildSection(d, input.slide as number, dishes, { title: s(input.title, category, 200), style, takes: input.takes_new === false || !category ? undefined : category });
+      const res = addSection(d, input.slide as number, els, typeof input.x === "number" && typeof input.y === "number" ? { x: num(input.x, 0), y: num(input.y, 0), ...(typeof input.w === "number" ? { w: num(input.w, 600, 100) } : {}) } : undefined);
+      ctx.design = res.design;
+      ctx.changed = true;
+      const old = new Set(d.slides.flatMap((x) => x.elements.map((e) => e.id))), made = ctx.design.slides[res.slide].elements.filter((e) => !old.has(e.id) && (e.type === "table" || e.type === "menu"));
+      const left = input.items ? 0 : all.length - dishes.length;
+      return `added ${dishes.length} item(s) with their live prices${left ? ` (${left} more of ${category} were on this menu already and weren't repeated)` : ""}${res.how === "slide" ? `; slide ${input.slide} had no room, so it's on a new slide ${res.slide} (slides after it moved up by one)` : res.how === "smaller" ? "; a little smaller to fit" : ""}. Now on slide ${res.slide}: ${JSON.stringify(made.map((e) => ({ id: e.id, type: e.type, x: e.x, y: e.y, w: e.w, h: e.h })))}`;
+    }
+    case "restyle_section": {
+      const slide = slideAt(ctx, input.slide), el = slide.elements[elAt(slide, input.id)];
+      if (el.type !== "table" && el.type !== "menu") throw new ToolError("only a table or a menu element is a section");
+      const style = styleOf(input.design);
+      slide.elements = slide.elements.map((e) => ((e.type === "table" || e.type === "menu") && (e.id === el.id || (el.group && e.group === el.group)) ? restyleSection(d, input.slide as number, e, style) : e));
+      ctx.changed = true;
+      return `restyled; it's now ${JSON.stringify(slide.elements.filter((e) => e.id === el.id).map(({ x, y, w, h }) => ({ x, y, w, h }))[0])}`;
+    }
   }
   throw new ToolError(`unknown tool ${name}`);
+}
+
+const styleOf = (v: unknown) => {
+  if (v === undefined || v === "match") return "match";
+  if (!SECTION_LOOKS.some((l) => l.id === v)) throw new ToolError(`design must be "match" or one of ${SECTION_LOOKS.map((l) => l.id).join(", ")}`);
+  return v as string;
+};
+/** on the menu when the request was made, or added since */
+const onMenu = (ctx: ToolContext, d: RegisterDish) =>
+  d.on || ctx.design.slides.some((sl) => sl.elements.some((e) => (e.type === "table" ? e.rows : e.type === "menu" ? e.items : []).some((r) => r.pos?.some((id) => d.cells.some((c) => c.id === id)))));
+const NO_CATEGORY = "Not in a category";
+/** The register's categories, in its order, with the items of each. */
+export function registerCategories(r: MenuRegister): { name: string; dishes: RegisterDish[] }[] {
+  const m = new Map<string, RegisterDish[]>();
+  for (const d of r.dishes) { const c = d.category.trim() || NO_CATEGORY; m.set(c, [...(m.get(c) ?? []), d]); }
+  return [...m].map(([name, dishes]) => ({ name, dishes }));
+}
+function inCategory(ctx: ToolContext, want: unknown): RegisterDish[] {
+  if (!ctx.register) throw new ToolError("this store has no Clover or Square connected, so there are no register items to use");
+  const cats = registerCategories(ctx.register), hit = cats.find((c) => typeof want === "string" && c.name.toLowerCase() === want.trim().toLowerCase());
+  if (!hit) throw new ToolError(`category must be one of: ${cats.map((c) => c.name).join(", ")}`);
+  return hit.dishes;
 }
 
 /** Human-readable progress line for the editor while a tool runs. */
@@ -269,6 +347,9 @@ export function describeTool(name: string, input: any): string {
     case "add_slide": return "Adding a slide";
     case "delete_slide": return "Removing a slide";
     case "fit_to_slide": return typeof input?.slide === "number" ? `Fitting slide ${input.slide + 1} to the screen` : "Fitting every slide to the screen";
+    case "list_register_items": return `Reading ${typeof input?.category === "string" ? input.category : "the items"} from the register`;
+    case "add_register_section": return `Adding ${typeof input?.category === "string" ? input.category : "a section"} with its live prices`;
+    case "restyle_section": return `Restyling a section${n}`;
     case "set_prices": return `Updating ${Array.isArray(input?.changes) ? input.changes.length : ""} price(s)`;
   }
   return "Working";

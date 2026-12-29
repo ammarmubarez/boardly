@@ -5,8 +5,8 @@ import { copyMenu } from "./menu-copy";
 import { boardPrices, itemFlags, linksFor, offMenus, orgMenus, applyNow, type Connection, type Link, type OffMenu, type PriceChange } from "./pos";
 import { CantPlace, clearSection, FAIR, nameIn, place, rankSections, sectionsOf, type Followed, type SectionInfo } from "./placing";
 import { cashCents, extractPrices, walk } from "./prices";
-import { dishesOf, type Cell, type Dish } from "./register";
-import { priceAt, type SqItem } from "./square";
+import { dishesOf, same, type Cell, type Dish } from "./register";
+import { priceAt, saleAt, type SqItem } from "./square";
 import type { Design, Slide } from "./design";
 
 /**
@@ -153,33 +153,51 @@ export async function addItems(u: User, c: Connection, storeId: string, lines: A
 }
 
 /**
- * Puts the register's new items on the menus by itself (the account's "Add them" setting): only one that clearly
- * belongs in a section, with a column for each of its sizes and room for the row, and never on a menu that stores with
+ * Puts the register's new items on the menus by itself. First in the sections that take their category's new items
+ * (`takes`, switched on for a section in the menu editor); then, when the account says so ("Add them"), anywhere an
+ * item clearly belongs, with a column for each of its sizes and room for the row. Never on a menu that stores with
  * another register show too. The rest wait in the list.
  */
 export async function addFresh(c: Connection, items: SqItem[]): Promise<PriceChange[]> {
+  const takers = (m: Menu, category: string) => sectionsOf(m.design).filter((s) => s.el.takes && same(s.el.takes) === same(category));
+  const all = c.when_new === "add";
+  if (!all && !(await orgMenus(c.org_id)).some((m) => sectionsOf(m.design).some((s) => s.el.takes))) return [];
+  const flags = await itemFlags(c.id), news = dishesOf(items).filter((d) => d.cells.every((k) => flags.get(k.id)?.fresh && !flags.get(k.id)?.left_off));
+  if (!news.length) return [];
   const out: PriceChange[] = [], placed: Dish[] = [];
   const mine = new Set((await q<{ id: string }>("select id from locations where pos_connection_id = $1 and pos_location_id is not null", [c.id])).map((r) => r.id));
   for (const id of mine) {
     const x = await setUp(c, id, items);
-    const soldOut = (d: OffMenu) => d.cells.every((k) => items.some((i) => i.variations.some((v) => v.id === k.id && v.out?.some((l) => l === "*" || l === x.store.pos_location_id))));
-    for (const d of x.off.filter((o) => o.fresh && !o.leftOff && !soldOut(o))) {
-      const spot = clearSection(x.rank(d));
-      if (!spot) continue;
-      const m = x.menus.find((y) => y.m.id === spot.menu.id)!;
-      if (!m.here || m.others.some((o) => !mine.has(o))) continue;
-      // an earlier item may have changed this menu a moment ago
-      const now = (await orgMenus(c.org_id)).find((y) => y.id === spot.menu.id);
-      if (!now) continue;
+    const forSale = new Set(items.filter((i) => !i.hidden).flatMap((i) => i.variations.filter((v) => saleAt(i, v, x.store.pos_location_id) === "on").map((v) => v.id)));
+    /** writes it on the menu as it is now (an earlier item may have changed it a moment ago); false when it doesn't fit well */
+    const put = async (d: Dish, menuId: string, slide: number, el: string, name: string, smaller: boolean) => {
+      const now = (await orgMenus(c.org_id)).find((y) => y.id === menuId);
+      if (!now) return false;
       try {
-        const name = nameIn(d, spot), p = place(now.design, { slide: spot.slide, el: spot.el.id }, d, name, x.cents, x.followed);
-        if (!p.sure || p.room === "smaller" || p.links.length !== d.cells.filter((k) => k.cents).length) continue;
+        const p = place(now.design, { slide, el }, d, name, x.cents, x.followed);
+        if (!p.sure || (p.room === "smaller" && !smaller) || p.links.length !== d.cells.filter((k) => k.cents).length) return false;
         const saved = await q("update menus set design = $2, version = version + 1, updated_at = now() where id = $1 and version = $3 returning id", [now.id, JSON.stringify(p.design), now.version]);
-        if (!saved.length) continue;
+        if (!saved.length) return false;
         await linkNew(c, p.links);
         placed.push(d);
         out.push(...p.links.map((l) => ({ store: x.store.name, menu: now.name, item: [name, l.size].filter(Boolean).join(" · "), from: "", to: l.price, key: l.key, what: "added" as const })));
-      } catch (e) { if (!(e instanceof CantPlace)) throw e; }
+        return true;
+      } catch (e) { if (!(e instanceof CantPlace)) throw e; return false; }
+    };
+    const free = (m: { others: string[] }) => !m.others.some((o) => !mine.has(o));
+    for (const fresh of news) {
+      const d = { ...fresh, cells: fresh.cells.filter((k) => forSale.has(k.id)) };
+      if (!d.cells.some((k) => k.cents)) continue;
+      const ids = new Set(d.cells.map((k) => k.id));
+      let took = false;
+      for (const m of x.menus.filter(free)) {
+        for (const s of takers(m.m, d.category)) if (await put(d, m.m.id, s.slide, s.el.id, nameIn(d, s), true)) { took = true; break; }
+      }
+      if (took || !all || placed.some((p) => p.cells.some((k) => ids.has(k.id)))) continue;
+      const off = x.off.find((o) => o.cells.some((k) => ids.has(k.id))), spot = off && clearSection(x.rank(off));
+      if (!spot) continue;
+      const m = x.menus.find((y) => y.m.id === spot.menu.id)!;
+      if (m.here && free(m)) await put(off, spot.menu.id, spot.slide, spot.el.id, nameIn(off, spot), false);
     }
   }
   await notNew(c, placed);

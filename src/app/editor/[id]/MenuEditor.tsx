@@ -11,12 +11,18 @@ import { Slideshow } from "@/components/Slideshow";
 import { EditableMenu, EditableTable, EditableText } from "@/components/InlineEdit";
 import { Assistant } from "./Assistant";
 import { VideoEditor } from "./VideoEditor";
+import { SECTION_LOOKS } from "@/lib/section-looks";
 import { applyLook, applyLookToSlide, currentLook, suggestedLooks, syncStyle, type Look } from "@/lib/looks";
 import type { Upload } from "@/lib/logo-screen";
 import type { Draft } from "@/lib/drafts";
 import { isInstalled } from "@/lib/app";
 import { api } from "@/lib/client";
 import { Modal } from "@/components/ui";
+import { withIds, withoutPicks } from "@/lib/row-ids";
+import { addSection, resizeSection, restyleSection, spaceRows } from "@/lib/section";
+import type { Kept } from "@/lib/menu-save";
+import { FollowsRegister, RegisterTab, useRegister, type RegisterState } from "./Register";
+import { SectionDesigns, useTone } from "./SectionDesigns";
 
 type Handle = "move" | "n" | "s" | "e" | "w" | "ne" | "nw" | "se" | "sw";
 const HANDLES: { h: Handle; x: number; y: number; cursor: string }[] = [
@@ -49,7 +55,9 @@ interface Props {
   /** where to set up the AI key for this menu (null if this user can't), and whose key it is */
   aiSetup: { href: string | null; scope: string; store: boolean };
   /** open on this tab (the Suggested looks link opens on Looks) */
-  startTab?: "looks";
+  startTab?: "looks" | "register";
+  /** the register of a store this menu is for ("Clover"), and the store whose items come first; null when none is connected */
+  register?: { provider: string; store: string } | null;
   /** the TVs showing this menu, by store in the order of their names, for "Out of sync" */
   tvs?: Tv[];
 }
@@ -124,7 +132,7 @@ function Looks({ slide, onPick, cv }: { slide: Slide; onPick: (l: Look) => void;
   );
 }
 
-export default function MenuEditor({ menu, scopeLabel, back, ai, aiSetup, startTab, filesHref, importStores = [], tvs = [], share, draft: opened }: Props) {
+export default function MenuEditor({ menu, scopeLabel, back, ai, aiSetup, startTab, filesHref, importStores = [], tvs = [], share, draft: opened, register = null }: Props) {
   const router = useRouter();
   // videos stacked under a full-screen one (TVs can't play them all) are taken off when the menu opens
   const [design, setDesign] = useState<Design>(() => dropCoveredVideos(opened?.design ?? menu.design));
@@ -173,8 +181,9 @@ export default function MenuEditor({ menu, scopeLabel, back, ai, aiSetup, startT
   const [editingId, setEditingId] = useState<string | null>(null);
   // the video being edited in the video editor (its element id)
   const [videoEditId, setVideoEditId] = useState<string | null>(null);
-  const [tab, setTab] = useState<"assistant" | "looks" | "elements" | "uploads" | "canva">(startTab ?? (ai ? "assistant" : "elements"));
+  const [tab, setTab] = useState<"assistant" | "looks" | "elements" | "register" | "uploads" | "canva">(startTab ?? (ai ? "assistant" : "elements"));
   const [dropping, setDropping] = useState(false);
+  const reg = useRegister(menu.id, register?.store ?? null);
 
   const stageRef = useRef<HTMLDivElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
@@ -186,6 +195,7 @@ export default function MenuEditor({ menu, scopeLabel, back, ai, aiSetup, startT
   const cv = canvasOf(design); // portrait, or several TVs wide
   const selected = slide.elements.find((e) => e.id === selectedId) ?? null;
   const editing = selected && editingId === selected.id ? selected : null;
+  const tone = useTone(slide, cv);
 
   const toastTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const flash = useCallback((m: string) => { setToast(m); clearTimeout(toastTimer.current); toastTimer.current = setTimeout(() => setToast(""), m.length > 80 ? 7000 : 2600); }, []);
@@ -228,6 +238,10 @@ export default function MenuEditor({ menu, scopeLabel, back, ai, aiSetup, startT
     }), key);
   }, [change, slideIdx]);
 
+  /** The other parts of the section an element belongs to. */
+  const matesOf = (el: El) => (sectionOf(el) ? designRef.current.slides[slideIdx].elements.filter((e) => e.id !== el.id && !e.locked && sectionOf(e) === sectionOf(el)) : []);
+  const putEls = (list: El[], key?: string) => change((d) => ({ slides: d.slides.map((s, i) => (i !== slideIdx ? s : { ...s, elements: s.elements.map((e) => list.find((x) => x.id === e.id) ?? e) })) }), key);
+
   /** The video editor's changes: the video, and the slide's length when the video is the slide (one undo step). */
   const applyVideo = (id: string, p: Partial<VideoEl>, seconds?: number) => {
     change((d) => ({
@@ -242,15 +256,18 @@ export default function MenuEditor({ menu, scopeLabel, back, ai, aiSetup, startT
     change((d) => ({ slides: d.slides.map((s, i) => (i === slideIdx ? { ...s, elements: [...s.elements, el] } : s)) }));
     setSelectedId(el.id);
   };
-  const removeEl = (id: string) => { patchSlide({ elements: slide.elements.filter((e) => e.id !== id) }); setSelectedId(null); };
+  /** An element with the other parts of its section, in their order on the slide. */
+  const whole = (id: string): El[] => { const el = slide.elements.find((e) => e.id === id); if (!el) return []; const all = [el, ...matesOf(el)]; return slide.elements.filter((e) => all.some((x) => x.id === e.id)); };
+  const removeEl = (id: string) => { const gone = whole(id); patchSlide({ elements: slide.elements.filter((e) => !gone.some((g) => g.id === e.id)) }); setSelectedId(null); };
   const duplicateEl = (id: string) => {
-    const src = slide.elements.find((e) => e.id === id);
-    if (src) addEl({ ...clone(src), id: uid(), x: src.x + 30, y: src.y + 30 });
+    const group = uid(), copies = whole(id).map((e): [string, El] => [e.id, { ...clone(e), id: uid(), x: e.x + 30, y: e.y + 30, ...(sectionOf(e) ? { group } : null) } as El]);
+    if (!copies.length) return;
+    patchSlide({ elements: [...slide.elements, ...copies.map(([, e]) => e)] });
+    setSelectedId(copies.find(([from]) => from === id)![1].id);
   };
   const reorder = (id: string, dir: "front" | "back") => {
-    const els = slide.elements.filter((e) => e.id !== id);
-    const me = slide.elements.find((e) => e.id === id)!;
-    patchSlide({ elements: dir === "front" ? [...els, me] : [me, ...els] });
+    const me = whole(id), els = slide.elements.filter((e) => !me.some((x) => x.id === e.id));
+    patchSlide({ elements: dir === "front" ? [...els, ...me] : [...me, ...els] });
   };
 
   const doUndo = () => {
@@ -344,10 +361,15 @@ export default function MenuEditor({ menu, scopeLabel, back, ai, aiSetup, startT
       const data = await res.json();
       if (res.status === 409) { setConflict(true); return; }
       if (!res.ok) throw new Error(data.error || "Save failed");
-      saved.current = kept.current = sent;
+      // the register's items are linked now: the marks that said which have done their work
+      const plain = { ...sent, design: withoutPicks(sent.design) };
+      if (designRef.current === sent.design) { designRef.current = plain.design; setDesign(plain.design); sent.design = plain.design; }
+      saved.current = kept.current = plain;
+      const follow = (data.kept as Kept[] | undefined) ?? [];
+      if (register && reg.data) reg.load(reg.data.store.id);
       setDraft(null); setAboutDraft(false);
       setVersion(data.version); setDirty(designRef.current !== sent.design);
-      flash(note || (sent.design.movie && sent.design.movie.assetId !== before ? "Saved as one video — screens update within a minute" : "Saved — screens update within a minute"));
+      flash(note || (follow.length ? `Saved. ${follow.slice(0, 2).map((k) => `“${k.name}” still follows “${k.follows}”`).join(" and ")}${follow.length > 2 ? `, and ${follow.length - 2} more keep their items,` : ""} in ${register?.provider ?? "the register"}.` : sent.design.movie && sent.design.movie.assetId !== before ? "Saved as one video — screens update within a minute" : "Saved — screens update within a minute"));
       // the video it replaced isn't needed any more (nor by undo: going back to it makes a new one on the next save)
       const old = before && before !== sent.design.movie?.assetId ? before : null;
       if (old) {
@@ -355,7 +377,7 @@ export default function MenuEditor({ menu, scopeLabel, back, ai, aiSetup, startT
         fetch(`/api/assets/${old}?unused=1`, { method: "DELETE" }).then(() => setLibrary((l) => l && l.filter((x) => x.id !== old))).catch(() => {});
       }
     } catch (e: any) { flash(e.message || "Save failed"); } finally { setSaving(false); }
-  }, [saving, menu.id, version, name, flash, share, draft?.rev]);
+  }, [saving, menu.id, version, name, flash, share, draft?.rev, reg, register]);
 
   /** Keeps the work without it going live. The menu's one video isn't made: that's for when it's published. */
   const saveDraft = async () => {
@@ -480,7 +502,7 @@ export default function MenuEditor({ menu, scopeLabel, back, ai, aiSetup, startT
   }
 
   /** Several files (e.g. every page of a Canva download) -> one full-screen slide each. */
-  async function importAsSlides(files: File[]) {
+  async function importAsSlides(files: File[], background = false) {
     flash(`Importing ${files.length} file${files.length > 1 ? "s" : ""}…`);
     const slides: Slide[] = [];
     for (const f of files) {
@@ -488,13 +510,16 @@ export default function MenuEditor({ menu, scopeLabel, back, ai, aiSetup, startT
       if (mediaKind(f) === "video" && !video) { flash(cantPlay(f.name)); continue; }
       const a = await uploadAsset(f);
       if (!a) continue;
-      slides.push(mediaSlide(a.id, video, cv));
+      const s = mediaSlide(a.id, video, cv);
+      // a design to put prices on: it stays put while they're moved about on top
+      slides.push(background ? { ...s, elements: s.elements.map((e) => ({ ...e, locked: true })) } : s);
     }
     if (!slides.length) return;
     const at = designRef.current.slides.length;
     change((d) => ({ slides: [...d.slides, ...slides] }));
     setSlideIdx(at); setSelectedId(null);
-    flash(`Added ${slides.length} slide${slides.length > 1 ? "s" : ""}`);
+    if (background) { setTab(register ? "register" : "elements"); flash(register ? `Your design is the background. Now add your items from ${register.provider}.` : "Your design is the background. Now add a price table on top."); }
+    else flash(`Added ${slides.length} slide${slides.length > 1 ? "s" : ""}`);
   }
 
   function handleFiles(list: FileList | File[], asSlides: boolean) {
@@ -526,8 +551,10 @@ export default function MenuEditor({ menu, scopeLabel, back, ai, aiSetup, startT
     const active = document.activeElement as HTMLElement | null;
     if (active && /^(INPUT|TEXTAREA|SELECT)$/.test(active.tagName)) active.blur();
     setSelectedId(el.id);
+    if (el.locked) return;
     lastKey.current = null;
     const sx = e.clientX, sy = e.clientY, o = { x: el.x, y: el.y, w: el.w, h: el.h };
+    const mates = matesOf(el), all = [el, ...mates];
     const finger = e.pointerType === "touch", pointer = e.pointerId;
     let moved = !finger; // a finger always wobbles a little: a tap must not nudge what it selects
     const k = scale, MIN = 24, SNAP = 10;
@@ -559,6 +586,26 @@ export default function MenuEditor({ menu, scopeLabel, back, ai, aiSetup, startT
         if (w < MIN) { if (mode.includes("w")) x -= MIN - w; w = MIN; }
         if (h < MIN) { if (mode.includes("n")) y -= MIN - h; h = MIN; }
       }
+      if (mode.length === 2 && textual(el)) {
+        // from a corner, words grow and shrink with their box; the opposite corner stays where it is
+        const west = mode.includes("w"), north = mode.includes("n");
+        const ax = west ? Math.max(...all.map((x) => x.x + x.w)) : Math.min(...all.map((x) => x.x)), ay = north ? Math.max(...all.map((x) => x.y + x.h)) : Math.min(...all.map((x) => x.y));
+        const vx = (west ? o.x : o.x + o.w) - ax, vy = (north ? o.y : o.y + o.h) - ay;
+        const k2 = Math.max(0.25, Math.min(6, ((vx + dx) * vx + (vy + dy) * vy) / (vx * vx + vy * vy || 1)));
+        return putEls(all.map((x) => {
+          const big = x.type === "text" ? { ...x, fontSize: Math.max(8, Math.round(x.fontSize * k2)), w: Math.round(x.w * k2), h: Math.round(x.h * k2) } : resizeSection(x, k2);
+          return { ...big, x: Math.round(west ? ax + (x.x + x.w - ax) * k2 - big.w : ax + (x.x - ax) * k2), y: Math.round(north ? ay + (x.y + x.h - ay) * k2 - big.h : ay + (x.y - ay) * k2) };
+        }), "drag");
+      }
+      if (el.type === "table" && mode !== "move" && mode.length === 1) {
+        // the sides make it wider; the top and bottom space its lines
+        const t = mode === "e" || mode === "w" ? { ...el, w: Math.round(Math.max(w, el.columns.length * el.colWidth + el.itemSize * 3)) } : spaceRows(el, h);
+        const left = Math.round(mode === "w" ? o.x + o.w - t.w : o.x);
+        return putEls([{ ...t, x: left, y: Math.round(mode === "n" ? o.y + o.h - t.h : o.y) },
+          // the parts above and below it stay as wide
+          ...(mode === "e" || mode === "w" ? mates.filter((x) => x.x === o.x && x.w === o.w).map((x) => ({ ...x, x: left, w: t.w })) : [])], "drag");
+      }
+      if (mode === "move" && mates.length) return putEls(all.map((q) => ({ ...q, x: Math.round(q.x + x - o.x), y: Math.round(q.y + y - o.y) })), "drag");
       patchEl(el.id, { x: Math.round(x), y: Math.round(y), w: Math.round(w), h: Math.round(h) }, "drag");
     };
     const up = (ev: PointerEvent) => {
@@ -589,14 +636,15 @@ export default function MenuEditor({ menu, scopeLabel, back, ai, aiSetup, startT
       if (mod && e.key.toLowerCase() === "d" && selectedId) { e.preventDefault(); duplicateEl(selectedId); return; }
       if (!selectedId) return;
       if (e.key === "Enter") { const t2 = slide.elements.find((x) => x.id === selectedId); if (t2 && textual(t2)) { e.preventDefault(); setEditingId(t2.id); return; } }
+      if (slide.elements.find((x) => x.id === selectedId)?.locked) return;
       if (e.key === "Delete" || e.key === "Backspace") { e.preventDefault(); removeEl(selectedId); return; }
       const step = e.shiftKey ? 10 : 1;
       const el = slide.elements.find((x) => x.id === selectedId);
       if (!el) return;
-      if (e.key === "ArrowLeft") { e.preventDefault(); patchEl(el.id, { x: el.x - step }, "nudge"); }
-      if (e.key === "ArrowRight") { e.preventDefault(); patchEl(el.id, { x: el.x + step }, "nudge"); }
-      if (e.key === "ArrowUp") { e.preventDefault(); patchEl(el.id, { y: el.y - step }, "nudge"); }
-      if (e.key === "ArrowDown") { e.preventDefault(); patchEl(el.id, { y: el.y + step }, "nudge"); }
+      if (e.key === "ArrowLeft") { e.preventDefault(); putEls(whole(el.id).map((e) => ({ ...e, x: e.x - step })), "nudge"); }
+      if (e.key === "ArrowRight") { e.preventDefault(); putEls(whole(el.id).map((e) => ({ ...e, x: e.x + step })), "nudge"); }
+      if (e.key === "ArrowUp") { e.preventDefault(); putEls(whole(el.id).map((e) => ({ ...e, y: e.y - step })), "nudge"); }
+      if (e.key === "ArrowDown") { e.preventDefault(); putEls(whole(el.id).map((e) => ({ ...e, y: e.y + step })), "nudge"); }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -720,7 +768,7 @@ export default function MenuEditor({ menu, scopeLabel, back, ai, aiSetup, startT
 
       {/* tool rail + drawer (Canva-style) */}
       <div className="rail">
-        {([["assistant", "AI", "M12 3l1.8 4.7L18.5 9.5l-4.7 1.8L12 16l-1.8-4.7L5.5 9.5l4.7-1.8zM18.5 15l.9 2.1 2.1.9-2.1.9-.9 2.1-.9-2.1-2.1-.9 2.1-.9z"], ["looks", "Looks", "M12 3a9 9 0 0 0 0 18c1.1 0 1.7-.8 1.7-1.6 0-.5-.2-.8-.4-1.1-.3-.3-.4-.6-.4-1.1 0-.9.7-1.6 1.6-1.6H16.5A4.5 4.5 0 0 0 21 11c0-4.4-4-8-9-8zM7 12.5h.01M9.5 8h.01M14.5 8h.01M17 12h.01"], ["elements", "Elements", "M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM17 13a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7z"], ["uploads", "Uploads", "M12 16V4M7 9l5-5 5 5M4 20h16"], ["canva", "Canva", "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM8.5 12a3.5 3.5 0 0 1 6.2-2.2M15.5 12a3.5 3.5 0 0 1-6.2 2.2"]] as const).map(([k, label, d]) => (
+        {([["assistant", "AI", "M12 3l1.8 4.7L18.5 9.5l-4.7 1.8L12 16l-1.8-4.7L5.5 9.5l4.7-1.8zM18.5 15l.9 2.1 2.1.9-2.1.9-.9 2.1-.9-2.1-2.1-.9 2.1-.9z"], ["looks", "Looks", "M12 3a9 9 0 0 0 0 18c1.1 0 1.7-.8 1.7-1.6 0-.5-.2-.8-.4-1.1-.3-.3-.4-.6-.4-1.1 0-.9.7-1.6 1.6-1.6H16.5A4.5 4.5 0 0 0 21 11c0-4.4-4-8-9-8zM7 12.5h.01M9.5 8h.01M14.5 8h.01M17 12h.01"], ["elements", "Elements", "M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM17 13a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7z"], ...(register ? [["register", register.provider, "M4 9l1.2-4h13.6L20 9M4 9v10h16V9M4 9h16M9 19v-5h6v5"] as const] : []), ["uploads", "Uploads", "M12 16V4M7 9l5-5 5 5M4 20h16"], ["canva", "Canva", "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM8.5 12a3.5 3.5 0 0 1 6.2-2.2M15.5 12a3.5 3.5 0 0 1-6.2 2.2"]] as const).map(([k, label, d]) => (
           <button key={k} className={tab === k ? "on" : ""} onClick={() => setTab(k)} aria-pressed={tab === k}>
             <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d={d} /></svg>
             {label}
@@ -731,8 +779,8 @@ export default function MenuEditor({ menu, scopeLabel, back, ai, aiSetup, startT
         {/* kept mounted while other tabs are open, so the chat and a running request survive a tab switch */}
         <div hidden={tab !== "assistant"} style={{ height: "100%" }}>
           <Assistant menuId={menu.id} service={ai} setup={aiSetup} getDesign={() => designRef.current}
-            apply={(d) => {
-              change(() => d);
+            store={reg.data?.store.id ?? register?.store} apply={(d) => {
+              change(() => withIds(d));
               setSelectedId(null); setEditingId(null);
               setSlideIdx((i) => Math.min(i, d.slides.length - 1));
               flash("Assistant's changes applied — Undo to take them back");
@@ -748,6 +796,14 @@ export default function MenuEditor({ menu, scopeLabel, back, ai, aiSetup, startT
             flash(`“${l.name}” applied to every slide — Undo to go back`);
           }} />
         </>)}
+        {tab === "register" && register && (
+          <RegisterTab provider={register.provider} reg={reg} design={design} at={Math.min(slideIdx, design.slides.length - 1)} cv={cv} onAdd={(els) => {
+            const put = addSection(designRef.current, slideIdx, els);
+            change(() => put.design);
+            setSlideIdx(put.slide); setSelectedId(put.id); setEditingId(null);
+            flash(put.how === "slide" ? `This slide has no room left, so it's on a new one, slide ${put.slide + 1}` : put.how === "smaller" ? "Added a little smaller, to fit the free space. Drag a corner to resize it." : "Added. Drag it where you want it; a corner makes it bigger or smaller.");
+          }} />
+        )}
         {tab === "elements" && (
           <>
             <h3>Text</h3>
@@ -758,6 +814,7 @@ export default function MenuEditor({ menu, scopeLabel, back, ai, aiSetup, startT
             <button className="tile" onClick={addTable}><b>Price table</b><span>Sizes in columns — 12 oz / 16 oz</span></button>
             <button className="tile" onClick={addMenu}><b>Price list</b><span>Name ······ $4.50</span></button>
             <button className="tile" onClick={addHtml}><b>Custom board</b><span>Any design in HTML &amp; CSS — or ask the AI for one</span></button>
+            {register && <button className="tile" onClick={() => setTab("register")}><b>Items from {register.provider}</b><span>A whole category, with prices that stay up to date</span></button>}
             <h3>Shapes</h3>
             <div className="tiles2">
               <button className="tile shape" onClick={addShape} aria-label="Rectangle"><i style={{ borderRadius: 2 }} /></button>
@@ -813,18 +870,7 @@ export default function MenuEditor({ menu, scopeLabel, back, ai, aiSetup, startT
           </>
         )}
         {tab === "canva" && (
-          <>
-            <h3>Design in Canva</h3>
-            <ol className="steps">
-              <li>Make a <b>{cv.w} × {cv.h}</b> design in Canva (<i>Custom size</i>).</li>
-              <li>Share → Download → PNG (or MP4 for animated), tick <i>Select pages</i> for all pages.</li>
-              <li>Drop the files here — each page becomes its own slide.</li>
-            </ol>
-            <button className="tile accent" onClick={() => document.getElementById("canva-files")?.click()}><b>⬆ Import Canva files as slides</b><span>Select all the pages at once</span></button>
-            <input id="canva-files" type="file" multiple hidden accept={MEDIA_ACCEPT}
-              onChange={(e) => { if (e.target.files?.length) handleFiles(e.target.files, true); e.target.value = ""; }} />
-            <p className="hint">Imported pages are pictures, so their text can't be edited here. Want editable prices? Use <b>Price table</b> under Elements — it's the same look and each line is click-to-edit.</p>
-          </>
+          <CanvaTab cv={cv} provider={register?.provider ?? null} stores={importStores} busy={progress} onFiles={(files, background) => importAsSlides(files, background)} />
         )}
         <input ref={fileRef} type="file" hidden accept={MEDIA_ACCEPT}
           onChange={(e) => { if (e.target.files?.length) handleFiles(e.target.files, false); e.target.value = ""; }} />
@@ -840,7 +886,9 @@ export default function MenuEditor({ menu, scopeLabel, back, ai, aiSetup, startT
           // a slide that is only one big picture: its words and prices are pixels, so offer to rebuild it
           const pic = slide.elements.length === 1 && slide.elements[0].type === "image" ? slide.elements[0] : null;
           if (!pic || !importStores.length || (pic.w < cv.w * 0.6 && pic.h < cv.h * 0.6)) return null;
-          return <RebuildNote assetId={pic.assetId} stores={importStores} />;
+          if (pic.locked) return null;
+          return <RebuildNote assetId={pic.assetId} stores={importStores} provider={register?.provider ?? null}
+            onOnTop={() => { patchEl(pic.id, { locked: true, x: 0, y: 0, w: cv.w, h: cv.h }); setSelectedId(null); setTab(register ? "register" : "elements"); }} />;
         })()}
         <div className="stage-inner">
           {/* keyed by the last transition shown, so picking one replays it (and nothing restarts when it ends) */}
@@ -852,7 +900,7 @@ export default function MenuEditor({ menu, scopeLabel, back, ai, aiSetup, startT
               <div key={`tv-${i}`} className="tv-seam" style={{ left: (i + 1) * cv.tvW, borderLeftWidth: 2 / scale }} />
             ))}
             {slide.elements.map((el) => el.id === editing?.id ? null : (
-              <div key={el.id} data-el style={{ position: "absolute", left: el.x, top: el.y, width: el.w, height: el.h, cursor: "move" }}
+              <div key={el.id} data-el style={{ position: "absolute", left: el.x, top: el.y, width: el.w, height: el.h, cursor: el.locked ? "default" : "move" }}
                 onPointerDown={(e) => startDrag(e, el, "move")} onDoubleClick={() => enterEdit(el)} />
             ))}
             {editing && (
@@ -865,7 +913,7 @@ export default function MenuEditor({ menu, scopeLabel, back, ai, aiSetup, startT
             )}
             {selected && (
               <div style={{ position: "absolute", left: selected.x, top: selected.y, width: selected.w, height: selected.h, outline: `${2 / scale}px solid #006aff`, pointerEvents: "none" }}>
-                {!editing && HANDLES.map((hd) => {
+                {!editing && !selected.locked && HANDLES.map((hd) => {
                   // for a finger: a bigger area around each dot, pushed outwards so small elements can still be moved
                   if (touch) {
                     if (!fingerHandles(selected.w * scale, selected.h * scale).includes(hd.h)) return null;
@@ -915,7 +963,8 @@ export default function MenuEditor({ menu, scopeLabel, back, ai, aiSetup, startT
       {/* properties */}
       <div className="panel">
         {selected ? (
-          <ElementPanel el={selected} cv={cv} patch={(p, k) => patchEl(selected.id, p, k ?? `f:${selected.id}:${Object.keys(p)[0]}`)}
+          <ElementPanel el={selected} cv={cv} design={design} at={Math.min(slideIdx, design.slides.length - 1)} tone={tone} register={register?.provider ?? null} reg={reg}
+            onDesign={(s) => putEls([selected, ...matesOf(selected)].flatMap((e) => (e.type === "table" || e.type === "menu" ? [restyleSection(designRef.current, slideIdx, e, s, tone)] : [])))} patch={(p, k) => patchEl(selected.id, p, k ?? `f:${selected.id}:${Object.keys(p)[0]}`)}
             onDelete={() => removeEl(selected.id)} onDuplicate={() => duplicateEl(selected.id)}
             onFront={() => reorder(selected.id, "front")} onBack={() => reorder(selected.id, "back")}
             onReplace={() => fileRef.current?.click()} onVideo={() => setVideoEditId(selected.id)} />
@@ -1072,6 +1121,7 @@ export default function MenuEditor({ menu, scopeLabel, back, ai, aiSetup, startT
   );
 }
 
+const sectionOf = (e: El) => (e.type === "table" || e.type === "menu" ? e.group : undefined);
 const textual = (e: El) => e.type === "text" || e.type === "table" || e.type === "menu";
 
 // ---------------------------------------------------------------- floating toolbar (above the selection, like Canva)
@@ -1154,8 +1204,9 @@ function Group({ title, now, open, children }: { title: string; now?: string; op
   );
 }
 
-function ElementPanel({ el, cv, patch, onDelete, onDuplicate, onFront, onBack, onReplace, onVideo }: {
-  el: El; cv: Canvas; patch: (p: Record<string, unknown>, key?: string) => void;
+function ElementPanel({ el, cv, design, at, tone, register, reg, onDesign, patch, onDelete, onDuplicate, onFront, onBack, onReplace, onVideo }: {
+  el: El; cv: Canvas; design: Design; at: number; tone: "light" | "dark" | undefined; register: string | null; reg: RegisterState; onDesign: (style: string) => void;
+  patch: (p: Record<string, unknown>, key?: string) => void;
   onDelete: () => void; onDuplicate: () => void; onFront: () => void; onBack: () => void; onReplace: () => void; onVideo: () => void;
 }) {
   return (
@@ -1165,8 +1216,10 @@ function ElementPanel({ el, cv, patch, onDelete, onDuplicate, onFront, onBack, o
         <button onClick={onDuplicate}>Duplicate</button>
         <button onClick={onFront}>To front</button>
         <button onClick={onBack}>To back</button>
-        <button onClick={onDelete}>Delete</button>
+        <button onClick={() => patch({ locked: !el.locked || undefined })} title="A locked one can't be moved or deleted by accident">{el.locked ? "Unlock" : "Lock"}</button>
+        <button onClick={onDelete} disabled={el.locked}>Delete</button>
       </div>
+      {el.locked && <p className="hint">Locked: it stays where it is while you work on top of it.</p>}
 
       {el.type === "text" && <TextProps el={el} patch={patch} />}
       {el.type === "shape" && (
@@ -1211,6 +1264,12 @@ function ElementPanel({ el, cv, patch, onDelete, onDuplicate, onFront, onBack, o
           <button onClick={onReplace}>⬆ Upload another</button>
         </>
       )}
+      {(el.type === "menu" || el.type === "table") && (
+        <>
+          <SectionDesign el={el} design={design} at={at} cv={cv} tone={tone} onPick={onDesign} />
+          {register && <FollowsRegister el={el} category={categoryOf(design, el.id)} reg={reg} provider={register} patch={patch} />}
+        </>
+      )}
       {el.type === "menu" && <MenuProps el={el} patch={patch} />}
       {el.type === "table" && <TableProps el={el} patch={patch} />}
       {el.type === "html" && <HtmlProps el={el} patch={patch} />}
@@ -1226,10 +1285,54 @@ function ElementPanel({ el, cv, patch, onDelete, onDuplicate, onFront, onBack, o
   );
 }
 
-function FontSelect({ value, onChange }: { value: string; onChange: (v: string) => void }) {
+/** The title a section goes by: its own, or for one without, the one above it. */
+function categoryOf(design: Design, id: string): string {
+  for (const s of design.slides) {
+    let last = "";
+    for (const e of s.elements) if (e.type === "table" || e.type === "menu") { if (e.title.trim()) last = e.title.trim(); if (e.id === id) return last; }
+  }
+  return "";
+}
+
+/** Another design for the section, in one click. */
+function SectionDesign({ el, design, at, cv, tone, onPick }: { el: TableEl | MenuEl; design: Design; at: number; cv: Canvas; tone: "light" | "dark" | undefined; onPick: (style: string) => void }) {
+  const [open, setOpen] = useState(false);
+  const draw = useCallback((s: string) => restyleSection(design, at, el, s, tone), [design, at, el, tone]);
+  const now = SECTION_LOOKS.find((l) => l.id === el.dress)?.name;
   return (
-    <div className="stack"><label>Font</label>
-      <select value={value} onChange={(e) => onChange(e.target.value)}>
+    <details className="grp inpanel" open={open} onToggle={(e) => setOpen((e.target as HTMLDetailsElement).open)}>
+      <summary><b>Design</b><span>{now ?? "Your own"}</span></summary>
+      <div>{open && <SectionDesigns design={design} at={at} cv={cv} width={126} draw={draw} value={el.dress ?? ""} onPick={onPick} />}</div>
+    </details>
+  );
+}
+
+function PanelProps({ el, patch }: { el: TableEl | MenuEl; patch: (p: Record<string, unknown>, key?: string) => void }) {
+  const p = el.panel, set = (x: Partial<NonNullable<typeof p>>) => patch({ panel: { ...p!, ...x } }, `box:${el.id}:${Object.keys(x)[0]}`);
+  return (
+    <>
+      <label className="check"><input type="checkbox" checked={!!p} onChange={(e) => patch({ panel: e.target.checked ? { fill: "#1a1a1a", pad: Math.round(el.itemSize * 0.9), radius: 16 } : undefined })} /> A box behind it</label>
+      {p && (
+        <div className="two">
+          <div><label>Box color</label><input type="color" value={/^#[0-9a-f]{6}$/i.test(p.fill) ? p.fill : "#111111"} onChange={(e) => set({ fill: e.target.value })} /></div>
+          <Num label="Space around" value={p.pad} min={0} onChange={(n) => set({ pad: Math.max(0, Math.min(200, n)) })} />
+          <Num label="Round corners" value={p.radius ?? 0} min={0} onChange={(n) => set({ radius: Math.max(0, n) })} />
+          <div><label>Edge</label>
+            <div style={{ display: "flex", gap: 4 }}>
+              <input type="color" value={p.border || "#ffffff"} onChange={(e) => set({ border: e.target.value })} aria-label="Edge color" />
+              <button className="sm" onClick={() => set({ border: undefined })} disabled={!p.border}>Off</button></div></div>
+        </div>
+      )}
+      <label className="check"><input type="checkbox" checked={!!el.rowLine} onChange={(e) => patch({ rowLine: e.target.checked ? (/^#[0-9a-f]{6}$/i.test(el.color) ? `${el.color}38` : "rgba(128,128,128,.3)") : undefined })} /> A thin line between items</label>
+    </>
+  );
+}
+
+function FontSelect({ value, onChange, label = "Font", same }: { value: string; onChange: (v: string) => void; label?: string; /** offers "Same as the items" */ same?: boolean }) {
+  return (
+    <div className="stack"><label>{label}</label>
+      <select value={value} aria-label={label} onChange={(e) => onChange(e.target.value)}>
+        {same && <option value="">Same as the items</option>}
         {FONTS.map((f) => <option key={f.value} value={f.value}>{f.label}</option>)}
       </select></div>
   );
@@ -1298,14 +1401,16 @@ function MenuProps({ el, patch }: { el: MenuEl; patch: (p: Record<string, unknow
   return (
     <>
       <div className="stack"><label>Section title</label><input value={el.title} onChange={(e) => patch({ title: e.target.value })} /></div>
-      <FontSelect value={el.fontFamily} onChange={(v) => patch({ fontFamily: v })} />
       <div className="two">
+        <FontSelect label="Title font" same value={el.titleFont ?? ""} onChange={(v) => patch({ titleFont: v || undefined })} />
+        <FontSelect label="Item font" value={el.fontFamily} onChange={(v) => patch({ fontFamily: v })} />
         <Num label="Title size" value={el.titleSize} min={8} onChange={(n) => patch({ titleSize: Math.max(8, n) })} />
         <Num label="Item size" value={el.itemSize} min={8} onChange={(n) => patch({ itemSize: Math.max(8, n) })} />
         <div><label>Title color</label><input type="color" value={el.titleColor} onChange={(e) => patch({ titleColor: e.target.value })} /></div>
         <div><label>Item color</label><input type="color" value={el.color} onChange={(e) => patch({ color: e.target.value })} /></div>
         <div><label>Price color</label><input type="color" value={el.priceColor} onChange={(e) => patch({ priceColor: e.target.value })} /></div>
       </div>
+      <PanelProps el={el} patch={patch} />
       <h3>Items</h3>
       {el.items.map((it, i) => (
         <div key={i} style={{ marginBottom: 10 }}>
@@ -1321,7 +1426,7 @@ function MenuProps({ el, patch }: { el: MenuEl; patch: (p: Record<string, unknow
           </div>
         </div>
       ))}
-      <button onClick={() => patch({ items: [...el.items, { name: "New item", price: "$0.00", description: "" }] }, "item-add")}>+ Add item</button>
+      <button onClick={() => patch({ items: [...el.items, { id: uid(), name: "New item", price: "$0.00", description: "" }] }, "item-add")}>+ Add item</button>
     </>
   );
 }
@@ -1344,8 +1449,9 @@ function TableProps({ el, patch }: { el: TableEl; patch: (p: Record<string, unkn
   return (
     <>
       <div className="stack"><label>Section title</label><input value={el.title} onChange={(e) => upd({ title: e.target.value }, `t:${el.id}`)} /></div>
-      <FontSelect value={el.fontFamily} onChange={(v) => patch({ fontFamily: v })} />
       <div className="two">
+        <FontSelect label="Title font" same value={el.titleFont ?? ""} onChange={(v) => patch({ titleFont: v || undefined })} />
+        <FontSelect label="Item font" value={el.fontFamily} onChange={(v) => patch({ fontFamily: v })} />
         <Num label="Title size" value={el.titleSize} min={8} onChange={(n) => upd({ titleSize: Math.max(8, n) }, `ts:${el.id}`)} />
         <Num label="Item size" value={el.itemSize} min={8} onChange={(n) => upd({ itemSize: Math.max(8, n) }, `is:${el.id}`)} />
         <Num label="Price column width" value={el.colWidth} min={20} onChange={(n) => patch({ colWidth: Math.max(20, n) })} />
@@ -1370,6 +1476,7 @@ function TableProps({ el, patch }: { el: TableEl; patch: (p: Record<string, unkn
         <div><label>Name color</label><input type="color" value={el.color} onChange={(e) => patch({ color: e.target.value })} /></div>
         <div><label>Price color</label><input type="color" value={el.priceColor} onChange={(e) => patch({ priceColor: e.target.value })} /></div>
       </div>
+      <PanelProps el={el} patch={patch} />
 
       <h3>Columns</h3>
       {el.columns.map((c, i) => (
@@ -1377,10 +1484,10 @@ function TableProps({ el, patch }: { el: TableEl; patch: (p: Record<string, unkn
           <input value={c.label} placeholder="Label (12 oz)" onChange={(e) => setCol(i, { label: e.target.value })} />
           <input value={c.group ?? ""} placeholder="Group (HOT)" onChange={(e) => setCol(i, { group: e.target.value })} />
           <button className="sm" style={{ padding: 0 }} title="Remove column"
-            onClick={() => upd({ columns: el.columns.filter((_, j) => j !== i), rows: el.rows.map((r) => ({ ...r, prices: r.prices.filter((_, j) => j !== i) })) }, "col-del")}>✕</button>
+            onClick={() => upd({ columns: el.columns.filter((_, j) => j !== i), rows: el.rows.map((r) => ({ ...r, prices: r.prices.filter((_, j) => j !== i), ...(r.pos ? { pos: r.pos.filter((_, j) => j !== i) } : null) })) }, "col-del")}>✕</button>
         </div>
       ))}
-      <button onClick={() => upd({ columns: [...el.columns, { label: "" }], rows: el.rows.map((r) => ({ ...r, prices: [...r.prices, ""] })) }, "col-add")}>+ Add column</button>
+      <button onClick={() => upd({ columns: [...el.columns, { id: uid(), label: "" }], rows: el.rows.map((r) => ({ ...r, prices: [...r.prices, ""] })) }, "col-add")}>+ Add column</button>
 
       <h3>Items</h3>
       {el.rows.map((r, ri) => (
@@ -1403,7 +1510,7 @@ function TableProps({ el, patch }: { el: TableEl; patch: (p: Record<string, unkn
           </div>
         </div>
       ))}
-      <button onClick={() => upd({ rows: [...el.rows, { name: "New item", prices: el.columns.map(() => "") }] }, "row-add")}>+ Add item</button>
+      <button onClick={() => upd({ rows: [...el.rows, { id: uid(), name: "New item", prices: el.columns.map(() => "") }] }, "row-add")}>+ Add item</button>
     </>
   );
 }
@@ -1469,23 +1576,55 @@ function videoSummary(el: VideoEl): string {
 }
 const fmtSecs = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}${s % 1 ? `.${Math.round((s % 1) * 10)}` : ""}`;
 
+/** A design made somewhere else (Canva, an AI, a designer): the ways to bring it in, and what each one gives you. */
+function CanvaTab({ cv, provider, stores, busy, onFiles }: { cv: Canvas; provider: string | null; stores: { id: string; name: string }[]; busy: string; onFiles: (files: File[], background: boolean) => void }) {
+  const [store, setStore] = useState(stores[0]?.id ?? "");
+  const input = useRef<HTMLInputElement>(null), behind = useRef(true);
+  const pick = (background: boolean) => { behind.current = background; input.current?.click(); };
+  return (
+    <>
+      <h3>Use a design from Canva</h3>
+      <p className="hint">Canva gives you a picture, so the prices drawn in it can&apos;t change by themselves. Choose how you want to use it.</p>
+      <div className="where ways">
+        <button type="button" onClick={() => pick(true)} disabled={!!busy}>
+          <em>Recommended</em><b>Keep the design, live prices on top</b>
+          <span>It becomes a locked background. You add sections {provider ? `from ${provider}` : "with your items"} on top, and those prices {provider ? "stay up to date" : "can be changed any time"}. Leave their place empty in Canva.</span></button>
+        {store && <a href={`/admin/locations/${store}/import`}><b>Rebuild it as an editable menu</b>
+          <span>AI reads the picture and makes it again with real text and prices. You check it before it&apos;s used.</span></a>}
+        {store && <a href={`/admin/locations/${store}/import?from=html`}><b>Bring an HTML design</b>
+          <span>From an AI or a web designer. It keeps its exact look, and each price in it becomes one you can change{provider ? ` and link to ${provider}` : ""}.</span></a>}
+        <button type="button" onClick={() => pick(false)} disabled={!!busy}><b>Just show it</b><span>Every page or video becomes a slide, exactly as it is.</span></button>
+      </div>
+      {stores.length > 1 && <div className="stack ways-store"><label htmlFor="ways-store">Rebuild or bring HTML for</label><select id="ways-store" value={store} onChange={(e) => setStore(e.target.value)}>{stores.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</select></div>}
+      <input ref={input} id="canva-files" type="file" multiple hidden accept={MEDIA_ACCEPT}
+        onChange={(e) => { const files = Array.from(e.target.files ?? []).filter((f) => mediaKind(f)); if (files.length) onFiles(files, behind.current); e.target.value = ""; }} />
+      <h3>Getting it out of Canva</h3>
+      <ol className="steps">
+        <li>Make the design <b>{cv.w} × {cv.h}</b> (<i>Custom size</i>).</li>
+        <li>Share, then Download as PNG, or MP4 if it moves. Tick <i>Select pages</i> for all pages.</li>
+      </ol>
+    </>
+  );
+}
+
 /**
  * Over a slide that is just a picture (a photo or export of a menu): it shows exactly as it is, so nothing on it
  * can be edited or follow the point of sale. Import reads it and rebuilds it as a real menu.
  */
-function RebuildNote({ assetId, stores }: { assetId: string; stores: { id: string; name: string }[] }) {
+function RebuildNote({ assetId, stores, provider, onOnTop }: { assetId: string; stores: { id: string; name: string }[]; provider: string | null; onOnTop: () => void }) {
   const [store, setStore] = useState(stores[0].id);
   const [shut, setShut] = useState(false);
   if (shut) return null;
   return (
     <div className="rebuild-note" data-tb role="note">
-      <span><b>This slide is a picture.</b> It shows exactly as uploaded, so its items and prices can&apos;t be edited or follow the point of sale.</span>
+      <span><b>This slide is a picture,</b> so the prices drawn on it can&apos;t change. Put live prices on top, or have AI rebuild it as a menu you can edit.</span>
+      <button type="button" className="primary sm" onClick={onOnTop}>{provider ? `Add ${provider} items on top` : "Add prices on top"}</button>
       {stores.length > 1 && (
         <select value={store} onChange={(e) => setStore(e.target.value)} aria-label="Store to rebuild it for">
           {stores.map((s) => <option key={s.id} value={s.id}>For {s.name}</option>)}
         </select>
       )}
-      <a className="btn primary sm" href={`/admin/locations/${store}/import?asset=${assetId}`}>Rebuild as an editable menu</a>
+      <a className="btn secondary sm" href={`/admin/locations/${store}/import?asset=${assetId}`}>Rebuild as an editable menu</a>
       <button type="button" className="linkbtn" onClick={() => setShut(true)} aria-label="Hide this note">Keep it as a picture</button>
     </div>
   );
