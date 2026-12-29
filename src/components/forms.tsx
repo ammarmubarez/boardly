@@ -253,11 +253,21 @@ export function CreateLocationButton({ orgs, orgId, label = "Add store", seconda
   );
 }
 
-export function CreateLocationDialog({ orgs, orgId: startOrg, onClose }: { orgs: StoreFormOrg[]; orgId?: string; onClose: () => void }) {
+/** What a new store set up like another gets from it, in words. */
+function comesAlong(s: StoreFormOrg["stores"][number]) {
+  const n = (k: number, one: string) => `${k} ${one}${k === 1 ? "" : "s"}`;
+  const parts = [s.menus ? `its ${s.menus === 1 ? "menu" : n(s.menus, "menu")}` : "its choice of menus", s.prices ? n(s.prices, "price") + " of its own" : "", "opening hours", s.tvs ? `${n(s.tvs, "TV")}, ready to connect` : ""].filter(Boolean);
+  return `${parts.slice(0, -1).join(", ")}${parts.length > 1 ? " and " : ""}${parts[parts.length - 1]}`;
+}
+
+export function CreateLocationDialog({ orgs, orgId: startOrg, like: startLike, onClose }: { orgs: StoreFormOrg[]; orgId?: string; /** opened from "Copy this store" */ like?: string; onClose: () => void }) {
   const { busy, error, run, router, setError } = useAction();
   const [orgId, setOrgId] = useState(startOrg && orgs.some((o) => o.id === startOrg) ? startOrg : orgs[0]?.id ?? "");
-  const [f, setF] = useState<StoreFields>(blankStore());
   const org = orgs.find((o) => o.id === orgId);
+  const others = org?.stores ?? [];
+  const [like, setLike] = useState(startLike ?? "");
+  const model = others.find((s) => s.id === like);
+  const [f, setF] = useState<StoreFields>(blankStore(model?.timezone));
   const franchiseMenus = org?.menus ?? [];
   const storeMenus = org?.storeMenus ?? [];
   const firstChoice = (o?: StoreFormOrg): MenuChoice => (o?.menus.length ? "existing" : o?.storeMenus.length ? "copy" : "new");
@@ -270,30 +280,39 @@ export function CreateLocationDialog({ orgs, orgId: startOrg, onClose }: { orgs:
   const pickOrg = (id: string) => {
     setOrgId(id);
     const o = orgs.find((x) => x.id === id);
-    setMenuId(o?.menus[0]?.id ?? ""); setCopyFrom(o?.storeMenus[0]?.id ?? ""); setChoice(firstChoice(o));
+    setMenuId(o?.menus[0]?.id ?? ""); setCopyFrom(o?.storeMenus[0]?.id ?? ""); setChoice(firstChoice(o)); setLike("");
   };
+  const pickLike = (id: string) => { setLike(id); const s = others.find((x) => x.id === id); if (s) setF({ ...f, timezone: s.timezone }); };
   const close = () => { setError(""); if (added.length) router.refresh(); onClose(); };
   const submit = (another: boolean) => run(async () => {
     const menu = choice === "existing" && menuId ? { menuId }
       : choice === "copy" && copyFrom ? { copyFrom }
       : choice === "new" ? { template, name: `${f.name} menu` } : undefined;
-    const loc = await api("POST", "/api/locations", { ...f, orgId, menu });
+    const loc = await api("POST", "/api/locations", { ...f, orgId, ...(model ? { like: model.id } : { menu }) });
     if (another) { setAdded((a) => [...a, f.name]); setF(blankStore(f.timezone)); // back to the store name, ready for the next location
       setTimeout(() => (document.getElementById("store-name-first")?.nextElementSibling?.querySelector("input") as HTMLInputElement | null)?.focus(), 0); }
     else router.push(`/admin/locations/${loc.id}`);
   });
 
   return (
-    <Modal open onClose={close} title="Add store" width={560}>
+    <Modal open onClose={close} title={startLike && model ? `Copy ${model.name}` : "Add store"} width={560}>
         <form onSubmit={(e) => { e.preventDefault(); submit(false); }}>
           {added.length > 0 && <div className="notice ok">Added {added.join(", ")}. Add the next location below.</div>}
           {orgs.length > 1 && !startOrg && (
             <Field label="Franchise"><select value={orgId} onChange={(e) => pickOrg(e.target.value)}>{orgs.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}</select></Field>
           )}
+          {others.length > 0 && (
+            <Field label="Set up" hint={model ? `The new store gets ${comesAlong(model)}. Changing them there doesn't change ${model.name}.` : undefined}>
+              <select value={model?.id ?? ""} onChange={(e) => pickLike(e.target.value)}>
+                <option value="">From scratch</option>
+                <optgroup label="Like another store">{others.map((s) => <option key={s.id} value={s.id}>Like {s.name}</option>)}</optgroup>
+              </select>
+            </Field>
+          )}
           <div id="store-name-first" tabIndex={-1} />
           <StoreFieldset f={f} set={set} autoFocus />
 
-          <div className="fld-group">
+          {!model && <div className="fld-group">
             <div className="fld-group-title">Menu on this store's TVs</div>
             <div className="choices-v">
               {franchiseMenus.length > 0 && (
@@ -334,7 +353,7 @@ export function CreateLocationDialog({ orgs, orgId: startOrg, onClose }: { orgs:
                 <span><b>Set up later</b></span>
               </label>
             </div>
-          </div>
+          </div>}
 
           {error && <div className="err">{error}</div>}
           <div className="dialog-foot inner">

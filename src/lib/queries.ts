@@ -141,7 +141,9 @@ export function menusFor(orgId: string, locationId?: string) {
   );
 }
 
-export interface StoreFormOrg { id: string; name: string; menus: { id: string; name: string }[]; storeMenus: { id: string; name: string; store: string }[] }
+export interface StoreFormOrg { id: string; name: string; menus: { id: string; name: string }[]; storeMenus: { id: string; name: string; store: string }[];
+  /** its stores, to set a new one up like, with what would come along */
+  stores: { id: string; name: string; timezone: string; menus: number; prices: number; tvs: number }[] }
 
 /** Franchises the user can add stores to, each with its franchise-wide menus (for the "Add store" dialog). */
 export async function storeFormOrgs(u: User, orgId?: string): Promise<StoreFormOrg[]> {
@@ -152,8 +154,15 @@ export async function storeFormOrgs(u: User, orgId?: string): Promise<StoreFormO
   const menus = await q<{ id: string; name: string; org_id: string; store: string | null }>(
     `select m.id, m.name, m.org_id, l.name as store from menus m left join locations l on l.id = m.location_id
       ${id ? "where m.org_id = $1" : ""} order by l.name nulls first, m.name`, id ? [id] : []);
+  const stores = await q<StoreFormOrg["stores"][number] & { org_id: string }>(
+    `select l.id, l.org_id, l.name, l.timezone,
+            (select count(*)::int from menus m where m.location_id = l.id) as menus,
+            (select count(*)::int from price_overrides p where p.location_id = l.id) as prices,
+            (select count(*)::int from screens s where s.location_id = l.id) as tvs
+       from locations l ${id ? "where l.org_id = $1" : ""} order by l.name`, id ? [id] : []);
   return orgs.map((o) => ({
     ...o,
+    stores: stores.filter((s) => s.org_id === o.id).map(({ org_id: _o, ...s }) => s),
     menus: menus.filter((m) => m.org_id === o.id && !m.store).map(({ id, name }) => ({ id, name })),
     storeMenus: menus.filter((m) => m.org_id === o.id && m.store).map(({ id, name, store }) => ({ id, name, store: store! })),
   }));

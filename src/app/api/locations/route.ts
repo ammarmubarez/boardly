@@ -3,6 +3,7 @@ import { logActivity } from "@/lib/activity";
 import { q, q1 } from "@/lib/db";
 import { apiUser, assertOrgAccess, HttpError } from "@/lib/auth";
 import { uniqueCode } from "@/lib/locations";
+import { copyStore } from "@/lib/copy-store";
 import { TEMPLATES } from "@/lib/design";
 import { validTimeZone } from "@/lib/stores";
 
@@ -28,6 +29,7 @@ export const GET = route(async (req) => {
  *   { menuId }                 -> show an existing franchise-wide menu on every screen of the store
  *   { template, name }         -> create a new menu just for this store and make it the default
  *   { copyFrom, name }         -> copy another menu of the franchise (e.g. another location's) as this store's own
+ * Or `like`, another store of the franchise: the new one starts with its menus, prices, hours and list of TVs.
  */
 export const POST = route(async (req) => {
   const u = await apiUser();
@@ -52,6 +54,17 @@ export const POST = route(async (req) => {
   if (menu?.template && !tpl) throw new HttpError(400, "Unknown template");
 
   const name = str(b.name, "name");
+  if (b.like) {
+    const from = await q1<{ id: string; org_id: string; name: string; timezone: string }>("select id, org_id, name, timezone from locations where id = $1 and org_id = $2", [String(b.like), orgId]);
+    if (!from) throw new HttpError(400, "That store can't be copied");
+    const made = await copyStore(from, {
+      name, address: str(b.address, "address", 300, false), city: str(b.city, "city", 100, false), state: str(b.state, "state", 50, false),
+      zip: str(b.zip, "zip", 20, false), phone: str(b.phone, "phone", 40, false), timezone: zone(str(b.timezone, "timezone", 64, false) || from.timezone),
+    }, await uniqueCode());
+    await logActivity(u, { orgId, locationId: made.loc.id, action: "store.create", targetId: made.loc.id, targetName: name, summary: `added the store ${name}, set up like ${from.name}` });
+    const { tv_pin_hash: _h, ...rest } = made.loc;
+    return json({ ...rest, copied: { menus: made.menus, prices: made.prices, tvs: made.tvs } }, 201);
+  }
   const loc = (
     await q<any>(
       `insert into locations (org_id, name, address, city, state, zip, phone, timezone, enroll_code)

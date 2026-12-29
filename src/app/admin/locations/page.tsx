@@ -28,7 +28,7 @@ export default async function StoresPage({ searchParams }: { searchParams: Promi
             sub={`${rows.length} store${rows.length === 1 ? "" : "s"}${all ? ` in ${franchises.length} franchises` : ""}`} />
         : <PageHead title="Stores" sub={org.name} actions={add} />}
       <LiveRefresh every={20} />
-      <StoresTable rows={rows} menus={menus} emptyAction={add} franchises={franchises} franchise={all ? "all" : org.id} />
+      <StoresTable orgs={orgs} rows={rows} menus={menus} emptyAction={add} franchises={franchises} franchise={all ? "all" : org.id} />
     </>
   );
 }

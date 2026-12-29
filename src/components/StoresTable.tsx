@@ -2,9 +2,9 @@
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import type { LocationRow, TreeMenu } from "@/lib/queries";
+import type { LocationRow, StoreFormOrg, TreeMenu } from "@/lib/queries";
 import { AiDialog } from "./AiDialog";
-import { AddScreenDialog, EditLocationDialog } from "./forms";
+import { AddScreenDialog, CreateLocationDialog, EditLocationDialog } from "./forms";
 import { Empty } from "./page";
 import { FilterPill, Kebab, SearchBox } from "./ui";
 import type { OrgRef } from "@/lib/current-org";
@@ -55,12 +55,12 @@ const KEYS = ["q", "place", "tvs", "menu"] as const;
 const read = (p: { get(k: string): string | null }): Narrow => ({ q: p.get("q") ?? "", place: p.get("place") ?? "", tvs: p.get("tvs") ?? "", menu: p.get("menu") ?? "" });
 
 /** The stores, one row each, to search and filter; a row opens its store, and its ··· menu edits it in place. */
-export function StoresTable({ rows, menus, emptyAction, franchises, franchise }: {
-  rows: LocationRow[]; menus: TreeMenu[]; emptyAction?: ReactNode;
+export function StoresTable({ rows, menus, emptyAction, franchises, franchise, orgs }: {
+  rows: LocationRow[]; menus: TreeMenu[]; orgs: StoreFormOrg[]; emptyAction?: ReactNode;
   /** the franchises this login may see, and the one listed ("all": every one) */
   franchises: OrgRef[]; franchise: string;
 }) {
-  const [dialog, setDialog] = useState<{ k: "edit" | "screen" | "ai"; store: LocationRow } | null>(null);
+  const [dialog, setDialog] = useState<{ k: "edit" | "screen" | "ai" | "copy"; store: LocationRow } | null>(null);
   const router = useRouter();
   const path = usePathname();
   const params = useSearchParams();
@@ -136,6 +136,7 @@ export function StoresTable({ rows, menus, emptyAction, franchises, franchise }:
                   { label: "Prices", onClick: () => router.push(`/admin/locations/${l.id}/prices`) },
                   { label: "Files", onClick: () => router.push(`/admin/locations/${l.id}/files`) },
                   { label: "Edit store details", onClick: () => setDialog({ k: "edit", store: l }) },
+                  { label: "Copy this store", onClick: () => setDialog({ k: "copy", store: l }) },
                   { label: "Add a TV", onClick: () => setDialog({ k: "screen", store: l }) },
                   { label: "AI assistant", onClick: () => setDialog({ k: "ai", store: l }) },
                 ]} />
@@ -147,6 +148,7 @@ export function StoresTable({ rows, menus, emptyAction, franchises, franchise }:
       </table></div>
       )}
       {dialog?.k === "edit" && <EditLocationDialog loc={dialog.store} menus={menusAt(dialog.store)} canDelete redirect="/admin/locations" onClose={close} />}
+      {dialog?.k === "copy" && <CreateLocationDialog orgs={orgs} orgId={dialog.store.org_id} like={dialog.store.id} onClose={close} />}
       {dialog?.k === "screen" && <AddScreenDialog locationId={dialog.store.id} storeName={dialog.store.name} menus={menusAt(dialog.store)} defaultMenuId={dialog.store.default_menu_id} onClose={close} />}
       {dialog?.k === "ai" && <AiDialog orgId={dialog.store.org_id} storeId={dialog.store.id} name={dialog.store.name} onClose={close} />}
     </>
