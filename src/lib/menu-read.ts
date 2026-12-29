@@ -1,5 +1,6 @@
 import { CANVAS_H, CANVAS_W, FONTS, tableMetrics, uid, type El, type ImageEl, type Slide, type TableEl, type TextEl } from "./design";
 import { fitSlide } from "./fit";
+import { dishesOf, type Cell, type Dish } from "./register";
 
 /**
  * A menu as Boardly reads it, before it is a board: sections with their size columns, items and prices, the
@@ -241,36 +242,42 @@ function colOf(l: string): ReadColumn {
 export interface CatalogItem { name: string; category: string; variations: { name: string; cents: number | null }[] }
 
 /**
- * Sections from a point of sale's items: one per category (in the order they come), the variations' names as size
- * columns when a category's items share them (up to four), else one row per variation.
+ * Sections from a point of sale's items: one per category (in the order they come). Items are read as dishes first
+ * (src/lib/register.ts), so "Sm Iced Latte", "Med Iced Latte" and "Sm Hot Latte" make one row with a price under HOT and
+ * ICED and each size. Dishes with other sizes, or one price, get their own list under the same title.
  */
 export function fromCatalog(items: CatalogItem[], o: { brand?: string; categories?: string[] } = {}): MenuRead {
-  const money = (c: number | null) => (c == null ? "" : (c / 100).toFixed(2));
-  const byCat = new Map<string, CatalogItem[]>();
-  for (const it of items) {
-    const cat = it.category.trim() || "Menu";
-    if (o.categories && !o.categories.includes(cat)) continue;
-    if (!it.variations.some((v) => v.cents != null)) continue;
-    byCat.set(cat, [...(byCat.get(cat) ?? []), it]);
-  }
+  const money = (c: number | null | undefined) => (c == null ? "" : (c / 100).toFixed(2));
+  const chosen = items.filter((it) => (!o.categories || o.categories.includes(it.category.trim() || "Menu")) && it.variations.some((v) => v.cents != null));
+  const dishes = dishesOf(chosen.map((it, n) => ({ id: `${n}`, name: it.name, category: it.category.trim(), everywhere: true, only: [], except: [],
+    variations: it.variations.flatMap((v, m) => (v.cents == null ? [] : [{ id: `${n}.${m}`, name: v.name, cents: v.cents, at: {}, everywhere: true, only: [], except: [] }])) })));
+  const byCat = new Map<string, Dish[]>();
+  for (const d of dishes) byCat.set(d.category || "Menu", [...(byCat.get(d.category || "Menu") ?? []), d]);
   const sections: ReadSection[] = [];
+  const col = (c: Cell) => `${c.temp}|${c.size}`;
   for (const [title, list] of byCat) {
-    const sizes: string[] = [];
-    for (const it of list) for (const v of it.variations) if (it.variations.length > 1 && v.name.trim() && !sizes.includes(v.name.trim())) sizes.push(v.name.trim());
-    const asColumns = sizes.length >= 2 && sizes.length <= 4;
-    const columns = asColumns ? sizes.map((label) => ({ label, group: "" })) : [{ label: "", group: "" }];
-    const rows: ReadItem[] = [];
-    for (const it of list) {
-      if (asColumns && it.variations.length > 1) {
-        rows.push({ name: it.name, note: "", prices: sizes.map((sz) => money(it.variations.find((v) => v.name.trim() === sz)?.cents ?? null)) });
-      } else if (it.variations.length > 1) {
-        for (const v of it.variations) if (v.cents != null) rows.push({ name: `${it.name} ${v.name}`.trim(), note: "", prices: asColumns ? sizes.map((_, i) => (i === 0 ? money(v.cents) : "")) : [money(v.cents)] });
-      } else {
-        const p = money(it.variations[0]?.cents ?? null);
-        rows.push({ name: it.name, note: "", prices: asColumns ? sizes.map((_, i) => (i === 0 ? p : "")) : [p] });
-      }
+    // dishes whose sizes go together share a table: the largest sets of sizes first, smaller ones join them
+    const groups: { cells: Cell[]; dishes: Dish[] }[] = [];
+    for (const d of list.filter((x) => x.cells.length > 1).sort((a, b) => b.cells.length - a.cells.length)) {
+      const g = groups.find((x) => d.cells.every((c) => x.cells.some((y) => col(y) === col(c))));
+      if (g) g.dishes.push(d); else groups.push({ cells: d.cells, dishes: [d] });
     }
-    sections.push({ title, note: "", columns, items: rows, box: null });
+    const inOrder = (ds: Dish[]) => [...ds].sort((a, b) => list.indexOf(a) - list.indexOf(b));
+    const lone = list.filter((x) => x.cells.length === 1);
+    const rows: ReadItem[] = [];
+    for (const g of groups) {
+      const temps = new Set(g.cells.map((c) => c.temp)).size;
+      if (g.cells.length > (temps > 1 ? 6 : 4)) {
+        // too many to stand side by side: a row for each
+        for (const d of inOrder(g.dishes)) for (const c of d.cells) rows.push({ name: [d.base, c.temp && (c.temp === "hot" ? "Hot" : "Iced"), c.size].filter(Boolean).join(" "), note: "", prices: [money(c.cents)] });
+        continue;
+      }
+      sections.push({ title, note: "", box: null,
+        columns: g.cells.map((c) => ({ label: c.size || (c.temp === "hot" ? "Hot" : c.temp === "iced" ? "Iced" : ""), group: temps > 1 && c.size ? (c.temp === "hot" ? "HOT" : c.temp === "iced" ? "ICED" : "") : "" })),
+        items: inOrder(g.dishes).map((d) => ({ name: temps > 1 ? d.base : d.name, note: "", prices: g.cells.map((c) => money(d.cells.find((x) => col(x) === col(c))?.cents)) })) });
+    }
+    for (const d of lone) rows.push({ name: d.name, note: "", prices: [money(d.cells[0].cents)] });
+    if (rows.length) sections.push({ title, note: "", columns: [{ label: "", group: "" }], items: rows, box: null });
   }
   return cleanRead({ background: "#141414", sections, texts: o.brand ? [{ text: o.brand, role: "brand", box: null }] : [], photos: [], unclear: [] });
 }

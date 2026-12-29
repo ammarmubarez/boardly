@@ -103,11 +103,21 @@ export async function locations(env: SquareEnv, token: string): Promise<SqLocati
  * One way to buy an item ("Latte" → "12 oz"). `cents` is its price (null when the price is set at the register);
  * `at` holds prices a location charges instead. `everywhere`/`only`/`except` say which locations sell it.
  */
-export interface SqVariation { id: string; name: string; cents: number | null; at: Record<string, number>; everywhere: boolean; only: string[]; except: string[] }
-export interface SqItem { id: string; name: string; category: string; everywhere: boolean; only: string[]; except: string[]; variations: SqVariation[] }
+export interface SqVariation { id: string; name: string; cents: number | null; at: Record<string, number>; everywhere: boolean; only: string[]; except: string[];
+  /** where it's sold out at the moment: a location's id, or "*" for everywhere */
+  out?: string[] }
+export interface SqItem { id: string; name: string; category: string;
+  /** kept in the register but not offered there (Clover's hidden items) */
+  hidden?: boolean;
+  /** when the register last changed it (ISO) */
+  changed?: string; everywhere: boolean; only: string[]; except: string[]; variations: SqVariation[] }
 
 const presence = (o: any) => ({ everywhere: o.present_at_all_locations !== false, only: o.present_at_location_ids ?? [], except: o.absent_at_location_ids ?? [] });
 const sells = (p: { everywhere: boolean; only: string[]; except: string[] }, loc: string) => p.everywhere ? !p.except.includes(loc) : p.only.includes(loc);
+
+/** What a location's register says about a variation: on sale, sold out for now, or not sold there. */
+export const saleAt = (item: SqItem, v: SqVariation, loc: string): "on" | "out" | "gone" =>
+  !sells(item, loc) || !sells(v, loc) ? "gone" : v.out?.some((l) => l === "*" || l === loc) ? "out" : "on";
 
 /** Whether a location sells this variation of the item, and its price there in cents. */
 export function priceAt(item: SqItem, v: SqVariation, loc: string): number | null {
@@ -127,22 +137,24 @@ export async function catalog(env: SquareEnv, token: string): Promise<SqItem[]> 
   }
   const categories = new Map(objects.filter((o) => o.type === "CATEGORY").map((o) => [o.id, o.category_data?.name ?? ""]));
   return objects
-    .filter((o) => o.type === "ITEM" && !o.is_deleted && o.item_data)
+    .filter((o) => o.type === "ITEM" && !o.is_deleted && o.item_data && !o.item_data.is_archived)
     .map((o) => {
       const d = o.item_data;
       const catId = d.categories?.[0]?.id ?? d.reporting_category?.id ?? d.category_id;
       return {
-        id: o.id, name: d.name ?? "", category: categories.get(catId) ?? "", ...presence(o),
+        id: o.id, name: d.name ?? "", category: categories.get(catId) ?? "", ...presence(o), ...(o.updated_at ? { changed: o.updated_at } : {}),
         variations: (d.variations ?? [])
           .filter((v: any) => !v.is_deleted && v.item_variation_data)
           .map((v: any) => {
             const vd = v.item_variation_data;
             const fixed = vd.pricing_type !== "VARIABLE_PRICING" && vd.price_money?.amount != null;
             const at: Record<string, number> = {};
+            const out: string[] = [];
             for (const lo of vd.location_overrides ?? []) {
+              if (lo.location_id && lo.sold_out && !(lo.sold_out_valid_until && new Date(lo.sold_out_valid_until).getTime() <= Date.now())) out.push(lo.location_id);
               if (lo.location_id && lo.price_money?.amount != null) at[lo.location_id] = Number(lo.price_money.amount);
             }
-            return { id: v.id, name: vd.name ?? "", cents: fixed ? Number(vd.price_money.amount) : null, at, ...presence(v) };
+            return { id: v.id, name: vd.name ?? "", cents: fixed ? Number(vd.price_money.amount) : null, at, ...presence(v), ...(out.length ? { out } : {}) };
           }),
       };
     });

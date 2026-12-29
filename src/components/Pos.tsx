@@ -1,5 +1,6 @@
 "use client";
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { api } from "@/lib/client";
 import { cashCents, MAX_CARD_FEE, SYNC_CHOICES } from "@/lib/prices";
@@ -166,7 +167,7 @@ export function SyncEvery({ id, minutes, provider }: { id: string; minutes: numb
   }
   return (
     <label className="pos-every">
-      <span className="muted small">Check {provider} for new prices every</span>
+      <span className="muted small">Check {provider} for changes every</span>
       <select value={value} onChange={(e) => change(Number(e.target.value))} aria-label={`How often Boardly checks ${provider}`}>
         {SYNC_CHOICES.map((m) => <option key={m} value={m}>{m === 1 ? "minute" : `${m} minutes`}</option>)}
       </select>
@@ -268,11 +269,15 @@ export function StoreLocationSelect({ storeId, storeName, conn, loc, options }: 
   );
 }
 
-export interface ItemRow { key: string; category: string; name: string; size: string; price: string; how: "auto" | "picked" | "off" | "suggested" | "none"; variation: string | null }
+export interface ItemRow { key: string; category: string; name: string; size: string; price: string; how: "auto" | "picked" | "off" | "suggested" | "none"; variation: string | null;
+  /** the price it shows once it follows that item */
+  next?: string }
 export interface VariationOption { id: string; label: string }
 
 /** Every price on the boards and the point-of-sale item it follows, with a filter for the ones not linked yet. */
-export function PosItems({ conn, rows, options, provider = "Square" }: { conn: string; rows: ItemRow[]; options: VariationOption[]; provider?: string }) {
+export function PosItems({ conn, rows, options, provider = "Square", surcharge = 0, settings }: { conn: string; rows: ItemRow[]; options: VariationOption[]; provider?: string;
+  /** the percent the suggested items cost more than the boards, when most do: a card surcharge */
+  surcharge?: number; settings?: string }) {
   const router = useRouter();
   const [only, setOnly] = useState<"all" | "linked" | "unlinked" | "off" | "suggested">(rows.some((r) => r.how === "suggested") ? "suggested" : rows.some((r) => r.how === "none") ? "unlinked" : "all");
   const [cat, setCat] = useState("");
@@ -297,6 +302,7 @@ export function PosItems({ conn, rows, options, provider = "Square" }: { conn: s
   }
   const linked = rows.filter(linkedNow).length, off = rows.filter((r) => r.how === "off").length, unlinked = rows.length - linked - off;
   const suggested = rows.filter((r) => r.how === "suggested").length;
+  const would = rows.filter((r) => r.how === "suggested" && r.next && r.next !== r.price);
   async function confirmAll() {
     setBusy("all"); setErr(""); setNote("");
     try {
@@ -322,7 +328,9 @@ export function PosItems({ conn, rows, options, provider = "Square" }: { conn: s
       </div>
       {suggested > 0 && (
         <div className="notice pos-suggest">
-          <span><b>{suggested} price{suggested === 1 ? " has" : "s have"} a likely {provider} match</b> (similar names, like “Iced Latte” and “Latte - Iced”). They don&apos;t follow {provider} until you confirm.</span>
+          <span><b>{suggested} price{suggested === 1 ? " has" : "s have"} a likely {provider} match.</b> They don&apos;t follow {provider} until you confirm.{" "}
+            {would.length ? <>Confirming all changes {would.length} price{would.length === 1 ? "" : "s"} on the TVs, like {would[0].name}{would[0].size ? ` ${would[0].size}` : ""} from {would[0].price} to {would[0].next}.</> : "The TVs already show the same prices."}
+            {surcharge > 0 && <> <b>Most are {surcharge}% more in {provider}</b>, which looks like a card surcharge. To keep cash prices on the TVs, <Link href={settings ?? "#"}>turn on Cash prices at {surcharge}%</Link> first.</>}</span>
           <button type="button" className="primary sm" disabled={busy === "all"} onClick={confirmAll}>{busy === "all" ? "Linking…" : `Confirm all ${suggested}`}</button>
         </div>
       )}
@@ -335,7 +343,7 @@ export function PosItems({ conn, rows, options, provider = "Square" }: { conn: s
             {shown.map((r) => (
               <tr key={r.key}>
                 <td><b>{r.name}</b>{r.size && <span className="muted"> · {r.size}</span>}<div className="muted small">{r.category}</div></td>
-                <td>{r.price}</td>
+                <td>{r.price}{r.how === "suggested" && r.next && r.next !== r.price && <div className="muted small">→ {r.next}</div>}</td>
                 <td>
                   <ItemPicker label={`${provider} item for ${r.name}${r.size ? ` ${r.size}` : ""}`} disabled={busy === r.key} provider={provider}
                     want={`${r.name} ${r.size}`} options={options}

@@ -4,6 +4,7 @@ import { managesFiles, type User } from "@/lib/auth";
 import { q } from "@/lib/db";
 import { PageHead } from "./page";
 import { StoreSwitch } from "./StoreSwitch";
+import { PosTodo } from "./PosTodo";
 
 type Tab = "tvs" | "menus" | "prices" | "files" | "history" | "settings";
 const TITLE: Record<Tab, string> = { tvs: "TVs", menus: "Menus", prices: "Prices", files: "Files", history: "History", settings: "Settings" };
@@ -38,6 +39,7 @@ export async function StoreHead({ u, loc, on, inside, sub, actions }: {
           {tabs.map((t) => <Link key={t} href={href(t)} className={`tab${t === on ? " on" : ""}`} aria-current={t === on ? "page" : undefined}>{TITLE[t]}</Link>)}
         </nav>
       )}
+      {!manager && !inside && (on === "tvs" || on === "menus" || on === "prices") && <PosTodo storeId={loc.id} prices={on === "prices"} />}
     </>
   );
 }

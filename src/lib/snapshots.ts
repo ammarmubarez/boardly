@@ -1,6 +1,6 @@
 import { q, q1 } from "./db";
 import { getLocationFor, HttpError, type User } from "./auth";
-import { applyPrices } from "./prices";
+import { asStore } from "./prices";
 import type { Design } from "./design";
 
 /** A screen the signed-in person may act on, with a TV connected to it. */
@@ -20,6 +20,7 @@ export const CAPTURE_APP = 7;
 export async function designAsShown(menuId: string, locationId: string): Promise<{ name: string; design: Design } | null> {
   const m = await q1<{ name: string; design: Design }>("select name, design from menus where id = $1", [menuId]);
   if (!m) return null;
-  const overrides = await q<{ key: string; price: string }>("select key, price from price_overrides where location_id = $1 and menu_id = $2", [locationId, menuId]);
-  return { name: m.name, design: overrides.length ? applyPrices(m.design, Object.fromEntries(overrides.map((o) => [o.key, o.price]))).design : m.design };
+  const overrides = await q<{ key: string; price: string | null }>(
+    "select key, price from price_overrides where location_id = $1 and menu_id = $2 union all select key, null from pos_off where location_id = $1 and hidden", [locationId, menuId]);
+  return { name: m.name, design: asStore(m.design, overrides) };
 }

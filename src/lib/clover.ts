@@ -74,27 +74,41 @@ async function all(region: CloverRegion, path: string, token: string): Promise<a
  */
 export async function catalog(region: CloverRegion, id: string, token: string): Promise<SqItem[]> {
   const m = encodeURIComponent(id);
-  const [items, groups] = await Promise.all([
+  const [items, groups, addons] = await Promise.all([
     all(region, `/v3/merchants/${m}/items?expand=categories,itemGroup,options`, token),
     all(region, `/v3/merchants/${m}/item_groups`, token),
+    // a token that may not read these, or a merchant without them, is fine; any other trouble stops the sync (below)
+    all(region, `/v3/merchants/${m}/modifier_groups?expand=modifiers,items`, token).catch((e) => { if ([400, 403, 404, 405].includes(e?.status)) return []; throw e; }),
   ]);
+  // sizes kept as add-ons: one "Latte" with a "Size" question whose answers cost more. Each answer is a size with its price.
+  const sizes = new Map<string, any[]>();
+  for (const g of addons) {
+    const mods = (g.modifiers?.elements ?? []).filter((x: any) => x.name && x.price != null);
+    if (!/\bsizes?\b/i.test(g.name ?? "") || mods.length < 2) continue;
+    for (const i of g.items?.elements ?? []) if (!sizes.has(i.id)) sizes.set(i.id, mods);
+  }
   const groupName = new Map<string, string>(groups.map((g: any) => [g.id, g.name ?? ""]));
   const cents = (i: any) => (i.priceType === "VARIABLE" || i.price == null ? null : Number(i.price));
   const category = (i: any) => i.categories?.elements?.[0]?.name ?? "";
-  const variation = (i: any, name: string) => ({ id: i.id, name, cents: cents(i), at: {}, everywhere: true, only: [], except: [] });
+  const variation = (i: any, name: string) => ({ id: i.id, name, cents: cents(i), at: {}, everywhere: true, only: [], except: [], ...(i.available === false ? { out: ["*"] } : {}) });
+  const extra = (i: any) => ({ ...(i.hidden ? { hidden: true } : {}), ...(i.modifiedTime ? { changed: new Date(Number(i.modifiedTime)).toISOString() } : {}) });
   const out: SqItem[] = [];
   const grouped = new Map<string, SqItem>();
   for (const i of items) {
     if (i.deleted || !i.id) continue;
     const gid = i.itemGroup?.id;
     if (!gid) {
-      out.push({ id: i.id, name: i.name ?? "", category: category(i), everywhere: true, only: [], except: [], variations: [variation(i, "")] });
+      const own = variation(i, ""), mods = own.cents == null ? undefined : sizes.get(i.id);
+      // the cheapest size keeps the item's own id, so a price that followed the item before still does
+      const least = mods && [...mods].sort((a, b) => a.price - b.price)[0];
+      out.push({ id: i.id, name: i.name ?? "", category: category(i), everywhere: true, only: [], except: [], ...extra(i),
+        variations: mods ? mods.map((x) => ({ ...own, id: x === least ? i.id : `${i.id}+${x.id}`, name: x.name, cents: own.cents! + Number(x.price) })) : [own] });
       continue;
     }
     const gname = groupName.get(gid) || i.itemGroup?.name || i.name || "";
     let g = grouped.get(gid);
     if (!g) {
-      g = { id: `group:${gid}`, name: gname, category: category(i), everywhere: true, only: [], except: [], variations: [] };
+      g = { id: `group:${gid}`, name: gname, category: category(i), everywhere: true, only: [], except: [], ...extra(i), variations: [] };
       grouped.set(gid, g);
       out.push(g);
     }

@@ -27,7 +27,7 @@ const label = (el: El) => {
 const half = (n: number) => Math.round(n * 2) / 2;
 
 /** Every size in a table scaled by k (fonts, rows, columns, nudges), so it keeps its look at a smaller size. */
-function scaleTable(t: TableEl, k: number): TableEl {
+export function scaleTable(t: TableEl, k: number): TableEl {
   const next: TableEl = {
     ...t,
     titleSize: half(t.titleSize * k), itemSize: half(t.itemSize * k), colWidth: Math.round(t.colWidth * k),

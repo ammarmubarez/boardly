@@ -2020,8 +2020,7 @@ button.more { margin-top: 14px; }
 .toolbar.filters { flex-wrap: wrap; gap: 8px; }
 .toolbar.filters .linkbtn { margin-left: 6px; font-size: 13.5px; }
 .tbl .linkbtn { height: auto; font-weight: 400; }
-/* Franchises: each company a branch, its stores hanging from it */
-.tree { --stem: 17px; }
+/* Franchises: each company a branch, its stores set in under it */
 .branch-btn { height: auto; padding: 0; border: 0; border-radius: 6px; background: transparent; color: var(--ink); display: flex; align-items: center; gap: 12px; text-align: left; line-height: 1.35; font-weight: 400; white-space: normal; }
 .branch-btn:hover { background: transparent; }
 .branch-btn:hover b { text-decoration: underline; }
@@ -2030,10 +2029,8 @@ button.more { margin-top: 14px; }
 .branch-btn b, .branch-btn small { display: block; }
 .branch-btn b { font-size: 14.5px; font-weight: 600; }
 .branch-btn small { font-size: 12.5px; color: var(--muted); }
-.tree .leaf > td:first-child { position: relative; padding-left: 52px; }
-.tree .leaf > td:first-child::before, .tree .leaf > td:first-child::after { content: ""; position: absolute; left: var(--stem); border-left: 1.5px solid var(--line-2); }
-.tree .leaf > td:first-child::before { top: 0; height: 50%; width: 22px; border-bottom: 1.5px solid var(--line-2); border-bottom-left-radius: 8px; }
-.tree .leaf:has(+ .leaf) > td:first-child::after { top: 0; bottom: -1px; }
+.tree .leaf > td:first-child { padding-left: 56px; }
+.tree code { white-space: nowrap; }
 .tree .leaf.more > td { padding-top: 12px; padding-bottom: 12px; }
 .tree .leaf.more .linkbtn { margin: 0; }
 /* the columns stay where they are as branches open and close */
@@ -2047,7 +2044,7 @@ button.more { margin-top: 14px; }
 .tree .leaf > td { padding-top: 12px; padding-bottom: 12px; }
 @media (prefers-reduced-motion: reduce) { .branch-btn svg { transition: none; } }
 @media (max-width: 640px) {
-  .tbl.tree[data-cards] > tbody > tr.leaf { width: auto; margin-left: var(--stem); padding-left: 10px; border-left: 1.5px solid var(--line-2); }
+  .tbl.tree[data-cards] > tbody > tr.leaf { width: auto; margin-left: 28px; }
   .tree .leaf > td:first-child::after { content: none !important; }
 }
 
@@ -2159,3 +2156,45 @@ button.more { margin-top: 14px; }
 .connect-list svg { color: var(--muted); flex: none; }
 .connect-list p { padding: 18px 4px; }
 .connect .choices-v { margin-bottom: 14px; }
+
+/* what changed at a store's register (Point of sale) */
+.pos-todo { display: flex; flex-direction: column; gap: 6px; }
+.pos-todo a { display: flex; justify-content: space-between; align-items: baseline; gap: 16px; color: inherit; text-decoration: none; }
+.pos-todo a b { text-decoration: underline; text-underline-offset: 3px; }
+.list-tools { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 14px; }
+.list-tools .search { flex: 1 1 220px; max-width: 340px; }
+.pos-list ul { list-style: none; margin: 0; padding: 0; }
+.pos-list li { display: flex; align-items: center; gap: 12px; padding: 11px 8px; border-bottom: 1px solid var(--line); }
+.pos-list li:last-child { border-bottom: 0; }
+.pos-list li:hover { background: var(--row-hover); }
+.pos-list input[type=checkbox] { width: 18px; height: 18px; margin: 0; flex: none; }
+.pos-bar { display: flex; align-items: center; gap: 10px; min-height: 48px; padding: 6px 8px; border-bottom: 1px solid var(--line); }
+.pos-bar .check { margin: 0; font-weight: 600; gap: 12px; }
+.pos-bar.on { position: sticky; top: 0; z-index: 5; background: var(--surface); }
+.pos-li { flex: 1; min-width: 0; display: flex; align-items: center; justify-content: space-between; gap: 6px 20px; }
+.pos-li > div { min-width: 0; }
+.pos-li b { font-weight: 600; }
+.pos-li .pill { margin-left: 8px; }
+.pos-li .muted { display: block; margin-top: 1px; }
+.pos-li-price { color: var(--ink-2); font-size: 13.5px; text-align: right; font-variant-numeric: tabular-nums; }
+.pos-acts { display: flex; align-items: center; gap: 8px; flex: none; }
+.pos-add { display: flex; flex-direction: column; gap: 18px; }
+.pos-add-lines { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 14px; }
+.pos-add-lines p { margin: 6px 2px 0; }
+.pos-add-lines .link { margin-left: 8px; }
+.pos-add-look { margin: 0; }
+.pos-add-look .stage, .pos-add-look > div { border-radius: 8px; overflow: hidden; }
+.pos-add-look figcaption { margin-top: 6px; }
+.pos-add-who { border: 1px solid var(--line); border-radius: 8px; padding: 12px 14px; margin: 0; display: flex; flex-direction: column; gap: 8px; }
+.pos-add-who .check { margin: 0; }
+.pos-add-who legend { float: left; width: 100%; padding: 0; margin: 0; font-weight: 600; }
+.pos-add-who legend + * { clear: both; }
+.pos-rules { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; max-width: 760px; }
+@media (max-width: 700px) {
+  .pos-rules, .pos-add-lines .fld-row.even { grid-template-columns: 1fr; }
+  .list-tools .search { flex-basis: 100%; max-width: none; }
+  .pos-li { flex-direction: column; align-items: flex-start; }
+  .pos-li-price { text-align: left; }
+  .pos-list li { align-items: flex-start; flex-wrap: wrap; }
+  .pos-acts { width: 100%; flex-wrap: wrap; }
+}

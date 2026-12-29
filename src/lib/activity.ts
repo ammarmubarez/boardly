@@ -16,7 +16,7 @@ import type { Design } from "./design";
 export interface Change { label: string; from?: string; to?: string }
 
 export type Action =
-  | "menu.create" | "menu.edit" | "menu.delete"
+  | "menu.create" | "menu.edit" | "menu.additems" | "menu.delete"
   | "prices.edit"
   | "store.create" | "store.edit" | "store.delete" | "store.code"
   | "screen.add" | "screen.edit" | "screen.delete" | "screen.swap" | "screen.disconnect" | "screen.connect"
@@ -27,7 +27,7 @@ export type Action =
 
 /** What undoing each action does (and which action records it, so an undo can be redone). */
 const INVERSE: Partial<Record<Action, Action>> = {
-  "menu.create": "menu.delete", "menu.delete": "menu.create", "menu.edit": "menu.edit",
+  "menu.create": "menu.delete", "menu.delete": "menu.create", "menu.edit": "menu.edit", "menu.additems": "menu.edit",
   "prices.edit": "prices.edit", "store.edit": "store.edit",
   "screen.add": "screen.delete", "screen.delete": "screen.add", "screen.edit": "screen.edit", "screen.swap": "screen.swap",
   "franchise.rename": "franchise.rename",
@@ -138,6 +138,7 @@ const STORE_FIELDS: [string, string][] = [["name", "Name"], ["address", "Street 
 
 export function describe(action: Action | string, before: any, after: any): Change[] {
   switch (action) {
+    case "menu.additems": // from the point of sale: an entry of its own, so undoing it keeps the edits just before it
     case "menu.edit": {
       const out: Change[] = [];
       if (before?.name !== after?.name) out.push({ label: "Menu name", from: before?.name, to: after?.name });
@@ -284,6 +285,7 @@ export async function undoActivity(u: User, id: string, force = false) {
   let log: Omit<LogEntry, "orgId" | "action"> & { locationId?: string | null };
 
   switch (a.action as Action) {
+    case "menu.additems": // from the point of sale: an entry of its own, so undoing it keeps the edits just before it
     case "menu.edit": {
       const m = await getMenuFor(u, a.target_id).catch(() => { throw new HttpError(404, "That menu no longer exists"); });
       await q("update menus set name = $2, design = $3, version = version + 1, updated_at = now() where id = $1", [m.id, b.name, JSON.stringify(b.design)]);

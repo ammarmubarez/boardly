@@ -17,7 +17,7 @@ const norm = (s: string | undefined) => (s ?? "").toLowerCase().replace(/\s+/g, 
 export const priceKey = (category: string, name: string, size = "") => `${norm(category)}|${norm(name)}|${norm(size)}`;
 
 /** Visit every price in the design, in board order. `set` replaces that price in the (mutable) element. */
-function walk(design: Design, visit: (e: PriceEntry, set: (price: string) => void) => void) {
+export function walk(design: Design, visit: (e: PriceEntry, set: (price: string) => void, row?: object, el?: El, col?: number) => void) {
   for (const slide of design.slides) {
     let lastTitle = ""; // an untitled table/list belongs to the section above it (e.g. Mokafé's "6 oz" espresso block)
     for (const el of slide.elements as El[]) {
@@ -29,7 +29,7 @@ function walk(design: Design, visit: (e: PriceEntry, set: (price: string) => voi
             const price = r.prices[ci] ?? "";
             if (!price.trim()) return;
             const size = [c.group, c.label].filter(Boolean).join(" ");
-            visit({ key: priceKey(category, r.name, size), category, name: r.name, size, price }, (p) => { r.prices[ci] = p; });
+            visit({ key: priceKey(category, r.name, size), category, name: r.name, size, price }, (p) => { r.prices[ci] = p; }, r, el, ci);
           }),
         );
       } else if (el.type === "menu") {
@@ -37,7 +37,7 @@ function walk(design: Design, visit: (e: PriceEntry, set: (price: string) => voi
         if (el.title?.trim()) lastTitle = el.title.trim();
         el.items.forEach((it) => {
           if (!it.price.trim()) return;
-          visit({ key: priceKey(category, it.name), category, name: it.name, size: "", price: it.price }, (p) => { it.price = p; });
+          visit({ key: priceKey(category, it.name), category, name: it.name, size: "", price: it.price }, (p) => { it.price = p; }, it, el, 0);
         });
       } else if (el.type === "html") {
         for (const slot of el.prices) {
@@ -70,6 +70,31 @@ export function applyPrices(design: Design, changes: Record<string, string>): { 
     if (changes[e.key] !== e.price) { set(changes[e.key]); changed++; }
   });
   return { design: copy, changed, missing: Object.keys(changes).filter((k) => !hit.has(k)) };
+}
+
+/**
+ * A design without the prices in `off` (items a store's register has removed or sold out): the row goes, or just that
+ * size's price when its other sizes are still sold. A custom HTML board can't lose a row, so it says "Sold out".
+ */
+export function leaveOut(design: Design, off: ReadonlySet<string>): Design {
+  if (!off.size) return design;
+  const copy: Design = JSON.parse(JSON.stringify(design));
+  const cut = new Set<object>();
+  walk(copy, (e, set, row) => { if (off.has(e.key)) { set(row ? "" : "Sold out"); if (row) cut.add(row); } });
+  for (const slide of copy.slides) {
+    slide.elements = (slide.elements as El[]).filter((el) => {
+      if (el.type === "table") { const n = el.rows.length; el.rows = el.rows.filter((r) => !cut.has(r) || r.prices.some((p) => p.trim())); return el.rows.length > 0 || n === 0; }
+      if (el.type === "menu") { const n = el.items.length; el.items = el.items.filter((it) => !cut.has(it)); return el.items.length > 0 || n === 0; }
+      return true;
+    });
+  }
+  return copy;
+}
+
+/** A design as one store shows it: its own prices, without what its register no longer sells (price null). */
+export function asStore(design: Design, rows: { key: string; price: string | null }[]): Design {
+  const own = rows.filter((r) => r.price !== null);
+  return leaveOut(own.length ? applyPrices(design, Object.fromEntries(own.map((r) => [r.key, r.price!]))).design : design, new Set(rows.filter((r) => r.price === null).map((r) => r.key)));
 }
 
 const escapeHtml = (s: string) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
@@ -119,3 +144,30 @@ export const MAX_CARD_FEE = 10;
 /** How often Boardly can check a point of sale for new prices (minutes), and how often it does unless told. */
 export const SYNC_CHOICES = [1, 2, 5, 10, 15, 30] as const;
 export const syncEvery = (c: { provider?: string; sync_minutes?: number | null }) => c.sync_minutes ?? (c.provider === "square" ? 10 : 2);
+
+/** Words of a name, for likeness: lower case, no accents, common shorthand spelled out, plurals as singular. */
+const SHORT: Record<string, string> = { sm: "small", sml: "small", med: "medium", md: "medium", lg: "large", lrg: "large", reg: "regular", xl: "extralarge",
+  w: "with", "&": "and", n: "and", choc: "chocolate", bfast: "breakfast", sandwhich: "sandwich", sammy: "sandwich", pc: "piece", pcs: "piece", ozs: "oz", pie: "pizza", za: "pizza", moka: "mocha", mochas: "mocha", capp: "cappuccino" };
+const STOP = new Set(["the", "a", "an", "and", "with", "of", "our", "house", "fresh", "classic"]);
+export function words(s: string): string[] {
+  return s.normalize("NFKD").replace(/[̀-ͯ]/g, "").toLowerCase()
+    .replace(/(\d+)\s*(oz|in|inch|"|”|pc|pcs|lb)\b/g, "$1 $2").replace(/["”]/g, " in ").replace(/(\d)(oz|in|pc)\b/g, "$1 $2")
+    .split(/[^a-z0-9&]+/).map((w) => SHORT[w] ?? w).map((w) => (w.length > 3 && w.endsWith("s") && !w.endsWith("ss") ? w.slice(0, -1) : w))
+    .filter((w) => w && !STOP.has(w));
+}
+
+/**
+ * Square's price written the way the board writes it: "$4.50" → "$4.75", "4.5" → "4.8" only when it ends in 0,
+ * "7" → "7" or "7.25". A board price without a number becomes a plain "4.75".
+ */
+export function priceLike(board: string, cents: number): string {
+  const value = cents / 100;
+  const m = /^(\D*?)(\d+(?:[.,]\d+)?)(.*)$/.exec(board.trim());
+  if (!m) return value.toFixed(2);
+  const [, pre, n, post] = m;
+  const comma = n.includes(",");
+  const dec = (n.split(/[.,]/)[1] ?? "").length;
+  const places = dec === 0 ? (cents % 100 === 0 ? 0 : 2) : dec === 1 && cents % 10 === 0 ? 1 : 2;
+  const num = value.toFixed(places);
+  return `${pre}${comma ? num.replace(".", ",") : num}${post}`;
+}

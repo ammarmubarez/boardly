@@ -2,7 +2,7 @@ import { route, json } from "@/lib/api";
 import { q1, q } from "@/lib/db";
 import { HttpError } from "@/lib/auth";
 import { sha256 } from "@/lib/crypto";
-import { applyPrices } from "@/lib/prices";
+import { asStore } from "@/lib/prices";
 import { moveTo } from "@/lib/cloud";
 import { PLAYER_VERSION } from "@/lib/player-version";
 import { appVersionOf, OUTAGE_MIN_MS, recordGap } from "@/lib/device";
@@ -88,9 +88,11 @@ export const GET = route(async (req) => {
     if (told.length) autoUpdate = latest.versionCode;
   }
 
-  // this store's own prices for a franchise-wide menu; they are part of the etag so a price change reaches the TV
+  // this store's own prices for a franchise-wide menu, and what its register no longer sells (no price); they are part of the etag so a price change reaches the TV
   const overrides = row.menu_id
-    ? await q<{ key: string; price: string }>("select key, price from price_overrides where location_id = $1 and menu_id = $2 order by key", [row.location_id, row.menu_id])
+    ? await q<{ key: string; price: string | null }>(
+      `select key, price from price_overrides where location_id = $1 and menu_id = $2
+        union all select key, null from pos_off where location_id = $1 and hidden order by 1, 2`, [row.location_id, row.menu_id])
     : [];
   const priceTag = overrides.length ? ":" + sha256(JSON.stringify(overrides)).slice(0, 12) : "";
   const etag = row.menu_id ? `${row.menu_id}:${row.version}${priceTag}` : "none";
@@ -112,9 +114,7 @@ export const GET = route(async (req) => {
   if (sp.get("etag") === etag) return json({ ...base, unchanged: true });
   // the menu itself is read only when the TV doesn't have this version yet (it is most of what a check-in reads)
   const menu = row.menu_id ? await q1<{ design: any }>("select design from menus where id = $1", [row.menu_id]) : null;
-  const design = menu?.design && overrides.length
-    ? applyPrices(menu.design, Object.fromEntries(overrides.map((o) => [o.key, o.price]))).design
-    : menu?.design;
+  const design = menu?.design && overrides.length ? asStore(menu.design, overrides) : menu?.design;
   return json({ ...base, design: design ?? null });
 });
 

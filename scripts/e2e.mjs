@@ -585,6 +585,87 @@ check("pos: unknown account", (await owner.req("POST", `/api/pos/${noConn}/sync`
 check("pos: a store manager can't change cash prices", (await mgr.req("PATCH", `/api/pos/${noConn}`, { cardFee: 4 })).status !== 200);
 check("pos: how often it's checked is the owner's too", (await owner.req("PATCH", `/api/pos/${noConn}`, { syncMinutes: 2 })).status === 404
   && (await mgr.req("PATCH", `/api/pos/${noConn}`, { syncMinutes: 2 })).status !== 200);
+// --- what happens on the TVs when a register changes, with a pretend Clover (the server's CLOVER_BASE_URL points at it) ---
+if (/^http:\/\/localhost:\d+$/.test(process.env.CLOVER_BASE_URL ?? "")) {
+  let n = 0;
+  const item = (name, price, cat, more = {}) => ({ id: `P${++n}`, name, price, priceType: "FIXED", available: true, hidden: false, modifiedTime: Date.now(), categories: { elements: [{ name: cat }] }, ...more });
+  // a pizza shop: nothing like a café's menu
+  let shop = [item("Cheese Pizza Small", 1200, "Pizza"), item("Cheese Pizza Large", 1800, "Pizza"), item("Pepperoni Pizza Small", 1400, "Pizza"), item("Pepperoni Pizza Large", 2000, "Pizza"),
+    item("Garlic Knots", 600, "Sides"), item("Mozzarella Sticks", 900, "Sides"), item("Onion Rings", 700, "Sides"), item("Gift Card", 2500, "Other")];
+  const { createServer } = await import("node:http");
+  const clover = createServer((q, r) => {
+    const u = new URL(q.url, "http://x"), from = Number(u.searchParams.get("offset") ?? 0);
+    r.setHeader("content-type", "application/json");
+    r.end(JSON.stringify(/\/items$/.test(u.pathname) ? { elements: shop.slice(from, from + 100) } : /groups$/.test(u.pathname) ? { elements: [] } : { id: "9ABCDEF1GHJK2", name: "Pizza Test" }));
+  });
+  await new Promise((ok) => clover.listen(Number(new URL(process.env.CLOVER_BASE_URL).port), ok));
+  try {
+    const store = (await owner.req("POST", "/api/locations", { name: "Register store" })).data;
+    const at = (await owner.req("GET", "/api/locations")).data.find((l) => l.id === store.id);
+    const list = (id, title, x, columns, rows) => ({ id, type: "table", x, y: 60, w: 700, h: 400, title, columns, rows, fontFamily: "Inter", titleSize: 40, itemSize: 28, colWidth: 110, uppercase: false, titleColor: "#fff", titleGlow: "", headerColor: "#fff", color: "#fff", priceColor: "#fff" });
+    const made = (await owner.req("POST", "/api/menus", { orgId: org.id, name: "Register menu", locationId: store.id, template: "blank" })).data;
+    const m0 = (await owner.req("GET", `/api/menus/${made.id}`)).data;
+    const design = { ...m0.design, slides: [{ ...m0.design.slides[0], elements: [
+      list("tp", "Pizza", 60, [{ label: "Small" }, { label: "Large" }], [{ name: "Cheese Pizza", prices: ["12.00", "18.00"] }, { name: "Pepperoni Pizza", prices: ["14.00", "20.00"] }]),
+      list("ts", "Sides", 900, [{ label: "" }], [{ name: "Garlic Knots", prices: ["6.00"] }, { name: "Mozzarella Sticks", prices: ["9.00"] }, { name: "Onion Rings", prices: ["7.00"] }])] }] };
+    const put = await owner.req("PUT", `/api/menus/${made.id}`, { version: m0.version, design });
+    await owner.req("PATCH", `/api/locations/${store.id}`, { defaultMenuId: made.id });
+    const box = (await new Client().req("POST", "/api/device/enroll", { code: at.enroll_code })).data;
+    const shown = async () => { const d = (await new Client().req("GET", "/api/device/config", undefined, { authorization: `Bearer ${box.token}` })).data;
+      return { etag: d.etag, rows: Object.fromEntries((d.design?.slides ?? []).flatMap((s) => s.elements.filter((e) => e.type === "table").flatMap((e) => e.rows.map((r) => [r.name, r.prices.join("|")])))) }; };
+    const conn = await owner.req("POST", `/api/orgs/${org.id}/pos`, { provider: "clover", accessToken: "tok", merchantId: "9ABCDEF1GHJK2", region: "na", storeId: store.id });
+    const id = conn.data?.id, api = `/api/pos/${id}`, sync = async () => (await owner.req("POST", `${api}/sync`)).data;
+    check("register: a different menu connects, its boards as they were", put.status === 200 && conn.status === 200 && (await shown()).rows["Cheese Pizza"] === "12.00|18.00", JSON.stringify([put.data, conn.data]));
+    await owner.req("POST", `${api}/links`, { confirm: "suggested" });
+    const links = (await owner.req("GET", `${api}/links`)).data.counts;
+    check("register: every size and side finds its item", links.linked >= 7 && links.suggested === 0, JSON.stringify(links));
+    await sync();
+
+    const was = await shown();
+    shop.find((i) => i.name === "Onion Rings").available = false;
+    let r = await sync(), now = await shown();
+    check("register: sold out comes off the TVs", !("Onion Rings" in now.rows) && now.etag !== was.etag && r.changed.some((c) => c.what === "hidden"), JSON.stringify(r));
+    shop.find((i) => i.name === "Onion Rings").available = true;
+    r = await sync();
+    check("register: and comes back", (await shown()).rows["Onion Rings"] === "7.00", JSON.stringify(r));
+    const knots = shop.find((i) => i.name === "Garlic Knots");
+    shop = shop.filter((i) => i !== knots); await sync();
+    check("register: removed comes off the TVs, not off the menu", !("Garlic Knots" in (await shown()).rows) && JSON.stringify((await owner.req("GET", `/api/menus/${made.id}`)).data.design).includes("Garlic Knots"));
+    const keys = ["sides|garlic knots|"];
+    check("register: shown anyway, if the owner says so", (await owner.req("PUT", `${api}/off`, { store: store.id, keys, hidden: false })).status === 200 && (await shown()).rows["Garlic Knots"] === "6.00");
+    shop.push(item("Garlic Knots", 650, "Sides")); await sync();
+    check("register: made again, its price follows the new one", (await shown()).rows["Garlic Knots"] === "6.50", JSON.stringify((await shown()).rows));
+    const all = shop; shop = []; r = await sync();
+    check("register: an empty answer changes nothing", !!r.error && Object.keys((await shown()).rows).length === 5, JSON.stringify(r)); shop = all;
+    shop.find((i) => i.name === "Mozzarella Sticks").name = "Mozz Sticks"; shop.find((i) => i.name === "Mozz Sticks").price = 950; await sync();
+    check("register: renamed, its price still follows", (await shown()).rows["Mozzarella Sticks"] === "9.50");
+
+    const wings = [item("Hawaiian Pizza Small", 1500, "Pizza"), item("Hawaiian Pizza Large", 2100, "Pizza")]; shop.push(...wings); await sync();
+    const offer = (await owner.req("POST", `${api}/items`, { store: store.id, offer: [wings[0].id] })).data;
+    const it = offer.items?.[0], add = it && [{ id: it.id, section: it.guess, name: it.names[it.guess] }];
+    check("register: a new item is offered for the section it belongs in", offer.sections?.find((s) => s.id === it?.guess)?.title === "Pizza" && !("Hawaiian Pizza" in (await shown()).rows), JSON.stringify(it));
+    check("register: a preview changes nothing", (await owner.req("POST", `${api}/items`, { store: store.id, preview: add })).data?.lines?.[0]?.ok === true && !("Hawaiian Pizza" in (await shown()).rows));
+    const added = await owner.req("POST", `${api}/items`, { store: store.id, add, only: false });
+    check("register: added with each price under its size", added.status === 200 && (await shown()).rows["Hawaiian Pizza"] === "15.00|21.00", JSON.stringify([added.data, (await shown()).rows]));
+    wings[1].price = 2200; await sync();
+    check("register: and its price follows from then on", (await shown()).rows["Hawaiian Pizza"] === "15.00|22.00");
+    const entry = (await owner.req("GET", "/api/activity")).data.items.find((a) => a.action === "menu.additems");
+    const undone = await owner.req("POST", `/api/activity/${entry?.id}/undo`), left = await shown();
+    check("register: undoing it keeps the edits made just before", undone.status === 200 && !("Hawaiian Pizza" in left.rows) && "Cheese Pizza" in left.rows, JSON.stringify([undone.data, left.rows]));
+
+    check("register: new items can add themselves", (await owner.req("PATCH", api, { whenNew: "add" })).status === 200); await sync();
+    now = await shown();
+    check("register: … where they clearly belong", now.rows["Hawaiian Pizza"] === "15.00|22.00" && !("Gift Card" in now.rows), JSON.stringify(now.rows));
+    check("register: only known choices", (await owner.req("PATCH", api, { whenGone: "zap" })).status === 400 && (await owner.req("POST", `${api}/items`, { store: store.id, add: [] })).status === 400
+      && (await owner.req("PATCH", `${api}/items`, { ids: ["x"] })).status === 400 && (await owner.req("PUT", `${api}/off`, { store: store.id, keys: [], hidden: true })).status === 400);
+    const refused = [await mgr.req("POST", `${api}/items`, { store: store.id, offer: [] }), await other.req("PUT", `${api}/off`, { store: store.id, keys, hidden: true }),
+      await owner.req("POST", `${api}/items`, { store: otherLoc.id, offer: [wings[0].id] }), await owner.req("PUT", `${api}/off`, { store: otherLoc.id, keys, hidden: true })].map((x) => x.status);
+    check("register: not for a manager, another franchise or another store", refused.every((x) => [400, 403, 404].includes(x)), refused.join());
+    for (const tab of ["new", "menus", "settings"]) check(`register: the Point of sale page's “${tab}” tab opens`, (await page(owner, `/admin/locations/${store.id}/pos?tab=${tab}`)).status === 200);
+    await owner.req("DELETE", `${api}?store=${store.id}`);
+    check("register: disconnected, the boards stay", (await shown()).rows["Cheese Pizza"] === "12.00|18.00");
+  } finally { clover.close(); }
+}
 {
   const full = async (c, path) => { const r = await fetch(BASE + path, { headers: { cookie: c.cookie }, redirect: "manual" }); return { status: r.status, text: await r.text() }; };
   const own = await full(owner, `/admin/locations/${locB.id}/pos`), man = await full(mgr, `/admin/locations/${locB.id}/pos`);

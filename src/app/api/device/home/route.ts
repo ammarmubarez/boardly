@@ -2,7 +2,7 @@ import { route, json } from "@/lib/api";
 import { q, q1 } from "@/lib/db";
 import { deviceScreen } from "@/lib/device";
 import { latestTvApp } from "@/lib/tv-app";
-import { applyPrices } from "@/lib/prices";
+import { asStore } from "@/lib/prices";
 
 /**
  * GET /api/device/home — what the TV's Home screen shows: its store's details, the menus it may show (the franchise's
@@ -19,13 +19,12 @@ export const GET = route(async (req) => {
        from menus where org_id = $1 and (location_id is null or location_id = $2)
       order by (location_id is null), lower(name)`, [s.org_id, s.location_id]);
   // the cards' pictures show this store's own prices on the franchise's shared menus, as the TV would
-  const overrides = await q<{ menu_id: string; key: string; price: string }>(
-    "select menu_id, key, price from price_overrides where location_id = $1", [s.location_id]);
+  const overrides = await q<{ menu_id: string | null; key: string; price: string | null }>(
+    "select menu_id, key, price from price_overrides where location_id = $1 union all select null, key, null from pos_off where location_id = $1 and hidden", [s.location_id]);
   const preview = (m: (typeof menus)[number]) => {
     if (!m.slide) return null;
-    const mine = overrides.filter((o) => o.menu_id === m.id);
-    if (!mine.length || m.scope !== "franchise") return m.slide;
-    return applyPrices({ slides: [m.slide] } as any, Object.fromEntries(mine.map((o) => [o.key, o.price]))).design.slides[0];
+    const mine = overrides.filter((o) => o.menu_id === null || (o.menu_id === m.id && m.scope === "franchise"));
+    return mine.length ? asStore({ slides: [m.slide] } as any, mine).slides[0] : m.slide;
   };
   const def = menus.find((m) => m.id === store.default_menu_id) ?? null;
   return json({

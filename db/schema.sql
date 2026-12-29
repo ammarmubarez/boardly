@@ -443,6 +443,41 @@ create table if not exists pos_syncs (
   error         text
 );
 create index if not exists pos_syncs_conn_idx on pos_syncs(connection_id, created_at desc);
+-- What Boardly does by itself when the point of sale changes: a new item is listed for someone to add ('ask') or put on
+-- the menu its kind is on ('add'); one that was removed or sold out comes off the TVs ('hide') or waits ('ask').
+alter table pos_connections add column if not exists when_new text not null default 'ask';
+alter table pos_connections add column if not exists when_gone text not null default 'hide';
+-- what waits for someone: { fresh, suggested, look: { store id: n } }, counted by the sync so pages needn't read the catalog
+alter table pos_connections add column if not exists todo jsonb not null default '{}';
+-- auto: Boardly matched it by name (kept, so a new name at the register doesn't lose it); seen_on: it has been on sale since it was linked
+alter table pos_links add column if not exists auto boolean not null default false;
+alter table pos_links add column if not exists seen_on boolean not null default false;
+-- every item an account has had, to tell what is new and what is gone. fresh: it came after the first look at the account.
+create table if not exists pos_items (
+  connection_id uuid not null references pos_connections(id) on delete cascade,
+  id            text not null,
+  name          text not null default '',
+  category      text not null default '',
+  first_seen_at timestamptz not null default now(),
+  fresh         boolean not null default false,
+  left_off      boolean not null default false,  -- someone said it doesn't belong on the menus
+  renamed_from  text,
+  gone_at       timestamptz,
+  primary key (connection_id, id)
+);
+-- a price on a store's boards whose item isn't on sale at its register: 'gone' (removed) or 'out' (sold out).
+-- hidden: its TVs leave it out; decided: by the setting or a person, so nobody needs to look at it.
+create table if not exists pos_off (
+  location_id   uuid not null references locations(id) on delete cascade,
+  key           text not null,
+  connection_id uuid not null references pos_connections(id) on delete cascade,
+  reason        text not null,
+  since         timestamptz not null default now(),
+  hidden        boolean not null default false,
+  decided       boolean not null default false,
+  primary key (location_id, key)
+);
+create index if not exists pos_off_conn_idx on pos_off(connection_id);
 -- Clover too (one Clover merchant is one store); for Clover, environment is its region (na, eu, la) or sandbox
 alter table pos_connections drop constraint if exists pos_connections_provider_check;
 alter table pos_connections add constraint pos_connections_provider_check check (provider in ('square', 'clover'));
@@ -503,7 +538,7 @@ begin
   foreach t in array array['organizations','locations','menus','screens','users','sessions','assets','price_overrides',
                            'ai_settings','store_ai_settings','ai_usage','pairing_requests','asset_blobs','asset_parts',
                            'helpers','helper_jobs','activity','screen_outages','ai_prices','ai_keys','screen_snapshots','offline_alerts','email_log',
-                           'pos_connections','pos_links','pos_syncs','tv_events','db_reads','server_hours','server_starts','menu_drafts'] loop
+                           'pos_connections','pos_links','pos_syncs','pos_items','pos_off','tv_events','db_reads','server_hours','server_starts','menu_drafts'] loop
     execute format('alter table %I enable row level security', t);
   end loop;
   if exists (select 1 from pg_roles where rolname = 'anon') then

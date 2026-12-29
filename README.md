@@ -427,12 +427,31 @@ variation: matched by name (and size, e.g. "HOT 12 oz" ↔ "12 oz"), or picked b
 (`pos_links`). When no name matches exactly, Boardly **suggests** the register item it probably is ("Iced Latte" ↔
 "Latte - Iced", "Wings (10)" ↔ "Wings - 10 pc", "White Pie" ↔ "White Pizza", "Fountain" ↔ "Fountain Soda";
 `suggestMatch` in `src/lib/pos.ts`). Only a clear best is suggested, and a suggestion is never followed until someone
-confirms it: the Point of sale page opens on *Suggested*, with *Confirm* per row and *Confirm all*
+confirms it: *On the menus* on the Point of sale page opens on *Suggested*, with *Confirm* per row and *Confirm all*
 (`POST /api/pos/{id}/links {confirm:"suggested"}`). `GET /api/pos/{id}/links` gives the "X of Y prices linked" count. A sync (every few minutes, set per account on the Point of sale page: Clover every 2 and Square every 10 by default, choices 1–30; *Sync now*; or a Square webhook) reads Square's catalog and writes each
 store's price where it differs, in the board's own style ("$4.50" stays "$X.XX"): a store's own price on a
 franchise-wide menu, or the price in the store's own menu. Square's location price wins over its default. TVs get it
 at their next check-in. The changes are listed under *Recent price changes* (`pos_syncs`), and a store's Prices
 page marks the prices that come from Square. Boardly never changes anything in Square.
+
+**When items change at the register.** The boards aren't a copy of the register: a store sells things customers never
+see on a menu, so Boardly compares the two at every sync and either does the obvious thing or asks. Nothing here depends
+on what kind of menu it is (`src/lib/register.ts` reads names, sizes and hot/iced the way registers write them:
+"Sm Iced Latte", "Cheese Pizza Large", `Small 12"`, or one item with variations).
+
+| At the register | On the TVs |
+|---|---|
+| **New item** | Listed under *Not on the menus* with a *New* mark, and the store's pages say so. *Add to a menu* offers the section it belongs in, puts each size under its column, makes room, and shows the board before saving (`src/lib/placing.ts`, `src/lib/add-items.ts`). A menu other stores show can be changed for all of them or copied for this one. It's an entry in History (*Undo*). |
+| **Removed or sold out** | Comes off the store's TVs until it's back; it stays in the menu itself (`pos_off`, `asStore()` in `src/lib/prices.ts`). Only items Boardly has seen on sale go by themselves, and when more than 8 are *removed* at once it asks first. *Show it anyway* keeps one. |
+| **Deleted and made again** | The new one takes over, with its price. |
+| **Renamed** | The price keeps following. If the new name looks like something else, it's listed under *Needs a look*. |
+| **An empty list, or no answer** | Counts as an error: the boards stay as they are. |
+
+*Settings and history* on the page changes two of these per account: new items can **add themselves** where they clearly
+belong (`pos_connections.when_new`; one taken off by hand stays off), and removed ones can **wait for an OK**
+(`when_gone`). *Leave off* hides things like gift cards from the list (`pos_items.left_off`). The first sync of an
+account is the starting point: what's already there is listed, not marked New. Square's "sold out" (with its end time)
+and Clover's *Available* and *Show on register* switches are read; Clover sizes kept as a "Size" modifier group count as sizes.
 
 **Prices from Clover.** The store's Point of sale tab → *Connect Clover*. A Clover account (merchant) is one store, so
 each store connects its own: in the Clover web dashboard, *Account & Setup → API Tokens → Create new token* with **Read** for *Merchant*
@@ -1000,7 +1019,7 @@ best on a logo with a transparent background.
 
 ## What's tested
 
-- `npm run e2e`: over 420 checks — login, one-step franchise creation (owner, first stores, shared menu), franchise page access, store creation, code pairing, tenant isolation between franchises,
+- `npm run e2e`: over 440 checks (start the server and the tests with the same `CLOVER_BASE_URL=http://localhost:4790` to include the ones with a pretend Clover) — login, one-step franchise creation (owner, first stores, shared menu), franchise page access, store creation, code pairing, tenant isolation between franchises,
   store-manager limits, menu inheritance and per-screen override, optimistic-locking conflicts, uploads and HTTP Range,
   screen revocation, code rotation, search from anywhere, copying a store, drafts (clashes, prices that change meanwhile, publishing), the QR code on a new TV and where it leads, per-store prices reaching only that store's TVs, price permissions, custom boards, history visibility per role and undo (including later changes and redo), the TV Home screen's menu choices and choosing a menu from the TV (with undo), app version reporting, asking a TV to update from the website, the TV Editor (PIN, lockout, no-PIN mode, saving a shared menu as the store's copy, versions, History), Analytics access and AI prices, importing a store's menu (who may, the read's guards, the no-AI notice), and the public privacy page. Passes on both the dev server and the production build.
 - Browser walkthrough (Playwright): admin flows, editor drag/resize/undo/save, TV pairing with a wrong then right code,
