@@ -1,7 +1,7 @@
 import { assertCredit } from "@/lib/ai-credits";
 import { route, body, json } from "@/lib/api";
 import { apiUser, HttpError } from "@/lib/auth";
-import { priceBook, type PriceBook } from "@/lib/queries";
+import { priceList, type PriceList } from "@/lib/price-list";
 import { runPriceAgent, type PriceChange } from "@/lib/ai";
 import { aiFor, recordUsage } from "@/lib/ai-config";
 import { aiErrorMessage } from "@/lib/ai-providers";
@@ -9,30 +9,28 @@ import { noAi } from "@/lib/ai-access";
 
 export const maxDuration = 120;
 
-/** The price book as compact text for the model: ids, names, and "key = price [Store: own price]". */
-function bookText(book: PriceBook): string {
+/** The prices as compact text for the model: stores by id, then "key = price [Store: its own price]" by section. */
+function bookText(book: PriceList): string {
   const lines = [`Brand: ${book.org.name}`, book.store ? "Store:" : "Stores:", ...book.stores.map((s) => `  ${s.id}  ${s.name}`)];
-  const storeName = new Map(book.stores.map((s) => [s.id, s.name]));
-  for (const m of book.menus) {
-    lines.push("", `Menu ${m.id}  "${m.name}"  ${m.storeId ? `(only at ${m.storeName}, store ${m.storeId})` : "(franchise-wide)"}${m.canEditBase ? "" : " (read-only menu price)"}`);
-    for (const e of m.entries) {
-      const own = Object.entries(m.overrides).flatMap(([sid, o]) => (o[e.key] ? [`${storeName.get(sid) ?? sid}: ${o[e.key]}`] : []));
-      lines.push(`  ${e.key} = ${e.price}${own.length ? `  [${own.join("; ")}]` : ""}`);
-    }
+  const name = new Map(book.stores.map((s) => [s.id, s.name]));
+  let section: string | null = null;
+  for (const it of book.items) {
+    if (it.category !== section) lines.push("", section = it.category);
+    const own = Object.entries(it.own).map(([id, p]) => `${name.get(id)}: ${p}`);
+    lines.push(`  ${it.key} = ${it.price}${own.length ? `  [${own.join("; ")}]` : ""}${!book.store && !it.shared ? `  (only at ${it.only.map((id) => name.get(id)).join(", ")})` : ""}`);
   }
   return lines.join("\n");
 }
 
 /**
  * POST /api/ai/prices — { orgId, storeId?, instruction } -> { summary, changes } for a Prices page to show as unsaved
- * edits. With storeId, only that store's prices change (its own price on franchise menus, the menu price on its own
- * menus); without, only franchise prices. Changes outside that, that the user isn't allowed to make, or that name
- * unknown items, are dropped here.
+ * edits. With storeId, only that store's prices change; without, what every store charges, or a store the
+ * instruction names. Anything else, or an unknown item, is dropped here.
  */
 export const POST = route(async (req) => {
   const u = await apiUser();
   const b = await body(req);
-  const book = await priceBook(u, String(b.orgId ?? ""), typeof b.storeId === "string" && b.storeId ? b.storeId : null);
+  const book = await priceList(u, String(b.orgId ?? ""), typeof b.storeId === "string" && b.storeId ? b.storeId : null);
   if (!book) throw new HttpError(404, "Not found");
   // a store's Prices tab uses only that store's key, so its usage is billed to it
   const cfg = await aiFor(book.org.id, book.store?.id);
@@ -44,8 +42,8 @@ export const POST = route(async (req) => {
   let result: { summary: string; changes: PriceChange[] };
   try {
     const scope = book.store
-      ? `(You are on ${book.store.name}'s prices page: change only prices at this store — storeId "${book.store.id}" on franchise-wide menus, storeId "" on menus that belong only to this store.)`
-      : `(You are on the franchise prices page: change only franchise prices, storeId "", which every store without its own price shows.)`;
+      ? `(You are on ${book.store.name}'s prices page: change only this store's prices, storeId "${book.store.id}".)`
+      : `(You are on the page with every store's prices.)`;
     result = await runPriceAgent(cfg, { book: bookText(book), instruction: `${instruction}\n\n${scope}` });
   } catch (e) {
     console.error("[ai/prices]", e);
@@ -53,15 +51,13 @@ export const POST = route(async (req) => {
   } finally {
     await recordUsage(cfg, { orgId: book.org.id, storeId: book.store?.id, userId: u.id, feature: "prices" });
   }
+  const items = new Map(book.items.map((it) => [it.key, it]));
   const stores = new Set(book.stores.map((s) => s.id));
   const changes = (result.changes ?? []).filter((c) => {
-    const m = book.menus.find((x) => x.id === c.menuId);
-    if (!m || !m.entries.some((e) => e.key === c.key) || typeof c.price !== "string") return false;
-    if (book.store) {
-      // one store: its own price on franchise menus; the menu price on its own menus
-      return m.storeId ? !c.storeId && m.canEditBase && !!c.price.trim() : c.storeId === book.store.id;
-    }
-    return !c.storeId && m.canEditBase && !!c.price.trim();
+    const it = items.get(c.key);
+    if (!it || typeof c.price !== "string") return false;
+    if (book.store) return c.storeId === book.store.id;
+    return c.storeId ? stores.has(c.storeId) && (it.shared || it.only.includes(c.storeId)) : !!c.price.trim();
   });
   return json({ summary: result.summary, changes });
 });

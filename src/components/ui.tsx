@@ -128,3 +128,22 @@ export function ActionsMenu({ items, label = "Actions" }: { items: MenuItem[]; l
     </div>
   );
 }
+
+/** A filter as a pill, like Square's: its name in grey and what's picked in bold. Pressing it opens the list. */
+export function FilterPill({ label, value, options, onChange }: { label: string; value: string; options: { value: string; label: string }[]; onChange: (v: string) => void }) {
+  return (
+    <span className={`fpill${value ? " on" : ""}`}>
+      <span aria-hidden>{label} <b>{options.find((o) => o.value === value)?.label ?? options[0]?.label}</b></span>
+      <select value={value} aria-label={label} onChange={(e) => onChange(e.target.value)}>{options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}</select>
+    </span>
+  );
+}
+
+export function SearchBox({ value, onChange, placeholder, label }: { value: string; onChange: (v: string) => void; placeholder: string; label: string }) {
+  return (
+    <label className="search">
+      <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden><circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" /></svg>
+      <input value={value} onChange={(e) => onChange(e.target.value)} placeholder={placeholder} aria-label={label} />
+    </label>
+  );
+}

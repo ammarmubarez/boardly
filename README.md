@@ -47,9 +47,9 @@ The sidebar has one page per job, all about the franchise named at the top. Boar
 | Page | What it's for |
 |---|---|
 | **Home** | every TV as a picture of what it shows, store by store. Press a TV to edit its menu, show another one, see it live, or fix it. *List* shows the same TVs with serial numbers and app versions |
-| **Menus** | every menu as a picture: press one to edit it; ··· → *Show on TVs…* puts it on several TVs at once |
-| **Prices** | every store's prices, or one store's (picked at the top right), laid out like the menu |
-| **Files** | uploaded pictures and videos |
+| **Menus** | the menus every store shares, as pictures, then one line per store for the menus only it uses (press a line to open it). Press a menu to edit it; ··· → *Show on TVs…* ticks whole stores or single TVs |
+| **Prices** | each item once, with the price every store charges and how many stores differ; the *Store* filter shows one store's prices |
+| **Files** | uploaded pictures and videos in three groups: not on a menu, shared by your stores, and one line per store for files only it uses. Filter by store or type, or search |
 | **Stores** | the stores; each opens on tabs: TVs, Menus, Prices, History, Settings (details, opening hours, store code, editor PIN, point of sale, AI, managers) |
 | **Team**, **History**, **Settings** | logins; every change with Undo; the logo screen, owners, TV alerts & updates, AI assistant |
 
@@ -699,21 +699,19 @@ Four steps:
 
 ## Prices across stores
 
-Prices live with the store they're charged at, so the page stays the same size however many stores a franchise has.
+The page lists each item once, however many menus and stores have it, so it stays the same length as stores are added.
 
-- **Store → Prices** (a tab on every store) shows what that store's TVs charge, one row per item with a column per size. Menus on
-  the store's TVs come first; other franchise menus sit folded underneath, so a price can be set before a TV starts
-  showing one. On a franchise-wide menu an empty cell means "the franchise price" (shown in it in grey); typing a
-  price gives this store its own, which only its TVs show (within a minute), and clearing it goes back to the
-  franchise price. Menus made just for this store have one plain price column. Store managers see only this page,
-  for their own store.
-- **Prices** in the sidebar (owners and admins) sets the price every store charges unless it has its own. In place of a column per store,
-  a line under an item names the stores that differ (a few by name, then "and N more"), each a link to that
-  store's Prices tab.
+- **Prices** in the sidebar (owners and admins) shows what every store charges, a row per item and a column per size.
+  Typing over a price changes it everywhere: on the shared menus and on stores' own copies of them. Stores that charge
+  something else, or whose price comes from their point of sale, keep theirs. "6 stores differ" (or the item's name)
+  opens a window with the everyone price and the stores that are exceptions, where one can be added, changed or removed.
+- The **Store** filter, or a store's own **Prices** tab, shows what that store charges. Its own prices are blue with
+  "others 4" underneath; clearing one goes back to what every store charges. Prices that follow the point of sale are
+  locked. Items that aren't on the store's TVs are folded at the bottom. Store managers see only this, for their store.
 
-On both, search narrows the list, *Change all prices by* adds an amount or a percentage to everything shown (at this
-store, or for every store), and nothing is saved until *Save prices*. The AI assistant on each page works within it:
-asked from a store it only changes that store's prices, asked from Franchise prices only the franchise price.
+Search and the *Section* and *Differs by store* filters narrow the list. **Change many prices** raises or lowers
+everything in it by an amount or a percentage, or asks the AI assistant ("raise every latte 25¢ in Harlem"). The new
+prices are highlighted, and nothing is saved until *Save prices*. A store's page only ever changes that store.
 
 Prices are found inside the designs themselves (price tables, price lists, custom-board slots) and keyed by
 `category|item|size` (`src/lib/prices.ts`), so there is no second copy of the menu to keep in sync.
@@ -767,8 +765,8 @@ Checked in Chromium with an iPad's sizes and touch, not yet on a real iPad.
 
 The dashboard works on a phone. The pages sit behind a button at the top that shows the page you're on;
 tap it to open the list. Tables turn into cards, one per row, with each value named; a row's buttons sit
-at its top right (or along its bottom when one has a label, such as **Open editor**). The price grid stays a
-grid and scrolls sideways. Tabs scroll sideways in one row. The menu editor becomes one column you scroll:
+at its top right (or along its bottom when one has a label, such as **Open editor**). On Prices each
+item has its sizes under its name. Tabs scroll sideways in one row. The menu editor becomes one column you scroll:
 the slide, the slide strip, the selected item's settings, then the tools (AI, Looks, Elements, Uploads,
 Canva). Tap an item on the slide to select it and drag it with a finger.
 
@@ -859,7 +857,7 @@ The assistant works in two places:
   nothing reaches the TVs until **Save**. The chat stays while you use the other editor tabs (a request keeps running
   meanwhile) and for the rest of the browser session; *New chat* clears it. A failed answer shows the reason and
   **Try again**.
-- **Prices → Ask the assistant** (a store's Prices tab, or Franchise prices). "Raise every latte 25¢ here", "+5% on iced drinks". The answer appears as
+- **Prices → Change many prices → Ask the assistant.** "Raise every latte 25¢ here", "+5% on iced drinks". The answer appears as
   highlighted, unsaved edits to review, then *Save prices*.
 
 Keys stay on the server. `src/lib/ai.ts` holds the instructions and tools; `src/lib/ai-providers.ts` speaks each

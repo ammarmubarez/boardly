@@ -154,7 +154,7 @@ const getConnectionForSync = (id: string) => q1<Connection>(
  * a menu whose version changed is read again: reading every design every time was most of the database's data out.
  */
 const designs = new Map<string, { version: number; design: Design }>();
-async function orgMenus(orgId: string): Promise<{ id: string; name: string; location_id: string | null; version: number; design: Design }[]> {
+export async function orgMenus(orgId: string): Promise<{ id: string; name: string; location_id: string | null; version: number; design: Design }[]> {
   const rows = await q<{ id: string; name: string; location_id: string | null; version: number }>(
     "select id, name, location_id, version from menus where org_id = $1 order by location_id nulls first, name", [orgId]);
   const stale = rows.filter((r) => designs.get(r.id)?.version !== r.version).map((r) => r.id);
@@ -439,23 +439,34 @@ export async function setSyncMinutes(c: Connection, minutes: number) {
   await q("update pos_connections set sync_minutes = $2 where id = $1", [c.id, minutes]);
 }
 
-/** Which board prices at a store come from Square (for its Prices page). */
-export async function squareKeys(storeId: string): Promise<{ merchant: string; provider: string; every: number; keys: Set<string> } | null> {
-  const s = await q1<{ org_id: string; pos_connection_id: string | null; pos_location_id: string | null }>(
-    "select org_id, pos_connection_id, pos_location_id from locations where id = $1", [storeId]);
-  if (!s?.pos_connection_id || !s.pos_location_id) return null;
-  const c = await getConnection(s.pos_connection_id);
-  if (!c) return null;
-  const byId = new Map(c.catalog.flatMap((i) => i.variations.map((v) => [v.id, { item: i, v }] as const)));
-  const links = await linksFor(c, await boardPrices(s.org_id), c.catalog);
-  const keys = new Set<string>();
-  for (const [key, l] of links) {
-    // only prices that follow an item (picked, or matched by name), not a suggestion nobody confirmed
-    const vid = follows(l);
-    const hit = vid ? byId.get(vid) : undefined;
-    if (hit && sq.priceAt(hit.item, hit.v, s.pos_location_id) != null) keys.add(key);
-  }
-  return { merchant: c.merchant_name || providerName(c), provider: providerName(c), every: syncEvery(c), keys };
+/** The prices at a store that follow its point of sale: changed there, not in Boardly. */
+export interface PosPrices { merchant: string; provider: string; /** minutes between syncs */ every: number; keys: string[] }
+
+/** The followed prices of each store of a franchise that's linked to a point of sale (or of one store). */
+export async function posPrices(orgId: string, storeId?: string): Promise<Record<string, PosPrices>> {
+  const stores = await q<{ id: string; pos_connection_id: string; pos_location_id: string }>(
+    `select id, pos_connection_id, pos_location_id from locations where org_id = $1 and pos_connection_id is not null and pos_location_id is not null ${storeId ? "and id = $2" : ""}`,
+    storeId ? [orgId, storeId] : [orgId]);
+  if (!stores.length) return {};
+  const entries = await boardPrices(orgId);
+  const out: Record<string, PosPrices> = {};
+  await Promise.all([...new Set(stores.map((s) => s.pos_connection_id))].map(async (id) => {
+    const c = await getConnection(id);
+    if (!c) return;
+    const byId = new Map(c.catalog.flatMap((i) => i.variations.map((v) => [v.id, { item: i, v }] as const)));
+    const links = await linksFor(c, entries, c.catalog);
+    for (const s of stores.filter((x) => x.pos_connection_id === id)) {
+      const keys: string[] = [];
+      for (const [key, l] of links) {
+        // only prices that follow an item (picked, or matched by name), not a suggestion nobody confirmed
+        const vid = follows(l);
+        const hit = vid ? byId.get(vid) : undefined;
+        if (hit && sq.priceAt(hit.item, hit.v, s.pos_location_id) != null) keys.push(key);
+      }
+      out[s.id] = { merchant: c.merchant_name || providerName(c), provider: providerName(c), every: syncEvery(c), keys };
+    }
+  }));
+  return out;
 }
 
 // ------------------------------------------------------------------ who may

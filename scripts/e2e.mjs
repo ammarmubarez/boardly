@@ -240,29 +240,42 @@ const enrB = await tvB.req("POST", "/api/device/enroll", { code: locB.enroll_cod
 const authTvB = { authorization: `Bearer ${enrB.data.token}` };
 const before = (await tvB.req("GET", "/api/device/config", null, authTvB)).data;
 const latteIn = (cfgData) => cfgData.design.slides[0].elements.find((e) => e.id === "tb1").rows[0].prices[0];
-const book = (await owner.req("GET", `/api/prices?org=${org.id}`)).data;
-check("price book lists the table's prices", book.menus.find((m) => m.id === menu.id)?.entries.some((e) => e.key === LATTE && e.price === "4"));
-check("franchise prices leave out menus made for one store", !book.menus.some((m) => m.storeId));
+const setPrices = (who, ...changes) => who.req("PUT", "/api/prices", { org: org.id, changes: changes.map(([store, price, was]) => ({ key: LATTE, store, price, ...(was ? { was } : {}) })) });
+const latteOf = async (who, store) => (await who.req("GET", `/api/prices?org=${org.id}${store ? `&store=${store}` : ""}`)).data.items?.find((it) => it.key === LATTE);
+const tvLatte = async () => latteIn((await tvB.req("GET", "/api/device/config", null, authTvB)).data);
+const everyPrice = (await owner.req("GET", `/api/prices?org=${org.id}`)).data;
+check("the price list has the table's price, once", everyPrice.items.filter((it) => it.key === LATTE).length === 1 && (await latteOf(owner)).price === "4");
 check("manager can't open franchise prices", (await mgr.req("GET", `/api/prices?org=${org.id}`)).status === 404);
-const bookB = (await mgr.req("GET", `/api/prices?org=${org.id}&store=${locB.id}`)).data;
-check("store prices: manager sees their store, its TV's menu first", bookB?.store?.id === locB.id && bookB.menus[0]?.id === menu.id && bookB.menus[0].onTv);
+const listB = (await mgr.req("GET", `/api/prices?org=${org.id}&store=${locB.id}`)).data;
+check("store prices: manager sees their store only, and what's on its TV", listB?.store?.id === locB.id && listB.stores.length === 1 && listB.items.find((it) => it.key === LATTE)?.onTv === true);
 check("manager can't open another store's prices", (await mgr.req("GET", `/api/prices?org=${org.id}&store=${locA.id}`)).status === 404);
-check("manager can't change the franchise price", (await mgr.req("PUT", "/api/prices", { menuId: menu.id, version: 3, base: { [LATTE]: "9" } })).status === 404);
-check("manager sets their store's own price", (await mgr.req("PUT", "/api/prices", { menuId: menu.id, stores: { [locB.id]: { [LATTE]: "4.75" } } })).status === 200);
-check("manager can't set another store's price", (await mgr.req("PUT", "/api/prices", { menuId: menu.id, stores: { [locA.id]: { [LATTE]: "1" } } })).status === 404);
-check("unknown item rejected", (await owner.req("PUT", "/api/prices", { menuId: menu.id, stores: { [locB.id]: { "nope|nope|": "1" } } })).status === 400);
+check("manager can't change the franchise price", (await setPrices(mgr, [null, "9"])).status === 404);
+check("manager sets their store's own price", (await setPrices(mgr, [locB.id, "4.75"])).status === 200);
+check("manager can't set another store's price", (await setPrices(mgr, [locA.id, "1"])).status === 404);
+check("manager can't mix in the franchise price", (await setPrices(mgr, [locB.id, "4.75"], [null, "9"])).status === 404);
+check("unknown item rejected", (await owner.req("PUT", "/api/prices", { org: org.id, changes: [{ key: "nope|nope|", store: locB.id, price: "1" }] })).status === 400);
+check("a franchise price can't be emptied", (await setPrices(owner, [null, ""])).status === 400);
 const after = (await tvB.req("GET", `/api/device/config?etag=${encodeURIComponent(before.etag)}`, null, authTvB)).data;
 check("store price reaches that store's TV", !after.unchanged && latteIn(after) === "4.75" && latteIn(before) === "4");
-const ownerBase = await owner.req("PUT", "/api/prices", { menuId: menu.id, version: 3, base: { [LATTE]: "4.25" } });
-check("owner changes the franchise price", ownerBase.status === 200 && ownerBase.data.version === 4);
-check("stale price save -> 409", (await owner.req("PUT", "/api/prices", { menuId: menu.id, version: 3, base: { [LATTE]: "5" } })).status === 409);
-check("store's own price still wins", latteIn((await tvB.req("GET", "/api/device/config", null, authTvB)).data) === "4.75");
-check("clearing a store price falls back to the menu", (await owner.req("PUT", "/api/prices", { menuId: menu.id, stores: { [locB.id]: { [LATTE]: null } } })).status === 200
-  && latteIn((await tvB.req("GET", "/api/device/config", null, authTvB)).data) === "4.25");
+check("the list says which store differs", (await latteOf(owner)).own[locB.id] === "4.75" && !(await latteOf(owner)).own[locA.id]);
+check("owner changes the franchise price", (await setPrices(owner, [null, "4.25", "4"])).status === 200 && (await latteOf(owner)).price === "4.25");
+check("stale price save -> 409", (await setPrices(owner, [null, "5", "4"])).status === 409);
+check("store's own price still wins", (await tvLatte()) === "4.75");
+check("clearing a store price falls back to the menu", (await setPrices(owner, [locB.id, null])).status === 200 && (await tvLatte()) === "4.25");
+// a store with its own copy of the menu: the same item, so the same price until it's told otherwise
+const copyShop = (await owner.req("POST", "/api/locations", { name: "Copy Shop", menu: { copyFrom: menu.id, name: "Copy" } })).data;
+const enrC = await new Client().req("POST", "/api/device/enroll", { code: copyShop.enroll_code });
+const copyLatte = async () => latteIn((await new Client().req("GET", "/api/device/config", null, { authorization: `Bearer ${enrC.data.token}` })).data);
+check("a store's own copy of a menu isn't listed as another item", (await owner.req("GET", `/api/prices?org=${org.id}`)).data.items.filter((it) => it.key === LATTE).length === 1);
+check("a franchise price reaches stores with their own copy of the menu", (await setPrices(owner, [null, "4.50"])).status === 200 && (await copyLatte()) === "4.50" && (await tvLatte()) === "4.50");
+check("one of those stores can charge something else", (await setPrices(owner, [copyShop.id, "5.50"])).status === 200 && (await copyLatte()) === "5.50" && (await tvLatte()) === "4.50" && (await latteOf(owner)).own[copyShop.id] === "5.50");
+check("and keeps it when the franchise price changes", (await setPrices(owner, [null, "4.25"])).status === 200 && (await copyLatte()) === "5.50" && (await tvLatte()) === "4.25");
+check("until it goes back to the franchise price", (await setPrices(owner, [copyShop.id, null])).status === 200 && (await copyLatte()) === "4.25");
+check("the extra store is deleted", (await owner.req("DELETE", `/api/locations/${copyShop.id}`)).status === 200);
 const menu4 = (await owner.req("GET", `/api/menus/${menu.id}`)).data;
 const board = { id: "h1", type: "html", x: 0, y: 0, w: 1920, h: 1080, html: "<h1>Mochas {{price:m1}}</h1>", prices: [{ id: "m1", category: "Hot", name: "Mocha", size: "12 oz", price: "5" }] };
 check("html board saves", (await owner.req("PUT", `/api/menus/${menu.id}`, { version: menu4.version, design: { slides: [{ ...menu4.design.slides[0], elements: [...menu4.design.slides[0].elements, board] }] } })).status === 200);
-check("html board prices are in the price book", (await owner.req("GET", `/api/prices?org=${org.id}`)).data.menus.find((m) => m.id === menu.id).entries.some((e) => e.key === "hot|mocha|12 oz" && e.price === "5"));
+check("html board prices are in the price book", (await owner.req("GET", `/api/prices?org=${org.id}`)).data.items.some((e) => e.key === "hot|mocha|12 oz" && e.price === "5"));
 // --- AI assistant: each franchise brings its own key ---
 const ai = await owner.req("GET", `/api/ai/settings?orgId=${org.id}`);
 check("owner sees the franchise's AI settings (no key yet)", ai.status === 200 && ai.data.own === null);
@@ -632,7 +645,7 @@ check("TV app downloads without signing in", apk.status === 200 && apk.headers.g
     && (await admin.req("GET", `/api/activity?org=${org.id}&kind=franchise`)).data.items.some((a) => a.undo_of === rename.id));
 
   // a store price on the franchise menu: the manager changed it, the owner undoes it
-  check("history: manager sets a store price", (await mgr.req("PUT", "/api/prices", { menuId: menu.id, stores: { [locB.id]: { [LATTE]: "9.99" } } })).status === 200);
+  check("history: manager sets a store price", (await setPrices(mgr, [locB.id, "9.99"])).status === 200);
   const priceEdit = find(await hist(owner, `?kind=prices&store=${locB.id}`), (a) => a.action === "prices.edit");
   check("history: the price change reads old → new", priceEdit?.details.some((d) => d.to === "9.99"), JSON.stringify(priceEdit?.details));
   check("history: manager can undo their store's price", priceEdit?.can_undo === true);

@@ -163,7 +163,7 @@ export async function* runDesignAgent(cfg: AiConfig, opts: {
 
 // ---------------------------------------------------------------- price assistant
 
-export interface PriceChange { menuId: string; storeId: string; key: string; price: string }
+export interface PriceChange { storeId: string; key: string; price: string }
 
 const PRICE_SCHEMA: Record<string, unknown> = {
   type: "object",
@@ -174,12 +174,11 @@ const PRICE_SCHEMA: Record<string, unknown> = {
     changes: {
       type: "array",
       items: {
-        type: "object", additionalProperties: false, required: ["menuId", "storeId", "key", "price"],
+        type: "object", additionalProperties: false, required: ["storeId", "key", "price"],
         properties: {
-          menuId: { type: "string" },
-          storeId: { type: "string", description: "Store id for that store's own price; empty string for the menu's price" },
+          storeId: { type: "string", description: "Store id for that store's own price; empty string for the price every store charges" },
           key: { type: "string" },
-          price: { type: "string", description: "New price in the same style as the current one; empty string clears a store's own price" },
+          price: { type: "string", description: "New price in the same style as the current one; empty string puts a store back to the price every store charges" },
         },
       },
     },
@@ -188,14 +187,13 @@ const PRICE_SCHEMA: Record<string, unknown> = {
 
 const PRICE_SYSTEM = `You maintain menu prices for a restaurant/café brand with one or more stores. You get the brand's price book and an instruction from the owner, and you answer with the exact price changes to make. The owner reviews them before anything is saved.
 
-The price book lists each menu, the stores, and every item as "key = menu price", followed by any store's own price as [Store name: price]. A franchise-wide menu shows on every store's TVs; a store can have its own price for an item, which then replaces the menu price on that store's TVs. A store-only menu belongs to one store and has no store prices.
+The price book lists the stores and every item once, by section, as "key = price", followed by any store that charges something else as [Store name: price]. An item marked (only at …) is only on those stores' menus.
 
 Rules:
-- "Change the price" with no store named means the menu price (storeId ""). Naming a store means that store's own price on franchise-wide menus, or the menu price if the menu belongs only to that store.
+- "Change the price" with no store named means the price every store charges (storeId ""). Stores listed with their own price keep it, so when the owner clearly means those too ("at every store, whatever they charge"), change them as well. Naming a store means that store's own price (its storeId).
 - Use keys exactly as given. Keep each price's existing format (decimals, currency sign).
 - For relative changes ("raise lattes 25¢", "+5%") compute from the price that store currently shows. Round sensibly (cents; for % increases, to the nearest 0.05 unless the board uses whole numbers).
-- Only change what was asked. If the instruction is unclear or matches nothing, make no changes and say so in summary.
-- Stores marked (read-only menu price) cannot change that menu's price, only their own store price.`;
+- Only change what was asked. If the instruction is unclear or matches nothing, make no changes and say so in summary.`;
 
 export async function runPriceAgent(cfg: AiConfig, opts: { book: string; instruction: string }): Promise<{ summary: string; changes: PriceChange[] }> {
   const text = await askJson(cfg, PRICE_SYSTEM, `<price_book>\n${opts.book}\n</price_book>\n\n${opts.instruction}`, PRICE_SCHEMA);

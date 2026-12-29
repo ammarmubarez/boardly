@@ -1,185 +1,156 @@
 "use client";
-import { Fragment, useMemo, useState } from "react";
-import Link from "next/link";
+import { Fragment, useState } from "react";
 import { useRouter } from "next/navigation";
-import type { PriceBook, PriceBookMenu } from "@/lib/queries";
-import { bumpPrice, type PriceEntry } from "@/lib/prices";
+import type { PriceEdit, PriceItem, PriceList } from "@/lib/price-list";
+import { bumpPrice } from "@/lib/prices";
+import { api } from "@/lib/client";
+import { FilterPill, SearchBox } from "./ui";
+import { PriceWindow } from "./PriceWindow";
+import { PriceMany, type ManyPrices } from "./PriceMany";
 
-/** Unsaved changes for one menu: its own prices, and each store's own prices ("" = back to the franchise price). */
-interface MenuEdits { base: Record<string, string>; stores: Record<string, Record<string, string>> }
-type Edits = Record<string, MenuEdits>;
+/** One line of the list: an item with its sizes. */
+export interface PriceRow { name: string; category: string; cells: Record<string, PriceItem> }
+interface Section { name: string; cols: string[]; rows: PriceRow[] }
 
-const cellId = (menuId: string, storeId: string | null, key: string) => `${menuId}|${storeId ?? ""}|${key}`;
+const at = (store: string | null, key: string) => `${store ?? ""}|${key}`;
+const same = (s: string) => s.toLowerCase().replace(/\s+/g, " ").trim();
+/** the stores that charge something else for any size of an item */
+export const differing = (r: PriceRow) => [...new Set(Object.values(r.cells).flatMap((it) => Object.keys(it.own)))];
+
+/** The items as on the menus, section by section, each once however many menus it's on. */
+function sections(items: PriceItem[]): Section[] {
+  const out = new Map<string, Section & { byName: Map<string, PriceRow> }>();
+  for (const it of items) {
+    let s = out.get(same(it.category));
+    if (!s) out.set(same(it.category), s = { name: it.category, cols: [], rows: [], byName: new Map() });
+    let r = s.byName.get(same(it.name));
+    if (!r) { s.byName.set(same(it.name), r = { name: it.name, category: it.category, cells: {} }); s.rows.push(r); }
+    r.cells[it.size] = it;
+    if (!s.cols.includes(it.size)) s.cols.push(it.size);
+  }
+  return [...out.values()];
+}
 
 /**
- * A price grid in one of two places:
- *  - a store's Prices tab (book.store set): the price at that store. On franchise menus an empty cell
- *    means "the franchise price" and typing gives the store its own price; on the store's own menus it is the price.
- *  - Franchise prices (book.store null): the price every store shows unless it has its own, and which stores do.
+ * Prices, one line per item:
+ *  - every store's (list.store null): what they all charge, and how many charge something else. The item opens a
+ *    window with each store's price.
+ *  - one store's: what it charges. A price that differs from the other stores' says so; emptying it goes back.
  */
-export function PriceBoard({ book, ai, square }: {
-  book: PriceBook; ai: boolean;
-  /** at a store linked to Square: the prices that follow Square (changed there, not here) */
-  square?: { merchant: string; provider?: string; keys: string[] };
+export function PriceBoard({ list, ai, pick }: {
+  list: PriceList; ai: boolean;
+  /** the stores to pick from, on the franchise's Prices page */
+  pick?: { id: string; name: string }[];
 }) {
-  const fromSquare = new Set(square?.keys ?? []);
   const router = useRouter();
-  const store = book.store;
-  const [edits, setEdits] = useState<Edits>({});
-  const [filter, setFilter] = useState("");
+  const store = list.store;
+  const pos = store ? list.pos[store.id] : undefined;
+  const follows = new Set(pos?.keys);
+  const [edits, setEdits] = useState<Record<string, string>>({});
+  const [proposed, setProposed] = useState<Set<string>>(new Set());
+  const [term, setTerm] = useState("");
+  const [section, setSection] = useState("");
+  const [only, setOnly] = useState("");
+  const [open, setOpen] = useState<PriceRow | null>(null);
+  const [many, setMany] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
-  const [proposed, setProposed] = useState<Set<string>>(new Set());
 
-  const base = (m: PriceBookMenu, e: PriceEntry) => edits[m.id]?.base[e.key] ?? e.price;
-  const own = (m: PriceBookMenu, sid: string, key: string) => edits[m.id]?.stores[sid]?.[key] ?? m.overrides[sid]?.[key] ?? "";
+  const byKey = new Map(list.items.map((it) => [it.key, it]));
+  /** what's saved for a store (null: for every store) */
+  const saved = (it: PriceItem, s: string | null) => (s ? it.own[s] ?? it.price : it.price);
+  const pending: PriceEdit[] = Object.entries(edits).flatMap(([id, v]): PriceEdit[] => {
+    const [s, ...k] = id.split("|");
+    const it = byKey.get(k.join("|"));
+    if (!it) return [];
+    const was = saved(it, s || null), price = v.trim();
+    // an emptied store price goes back to every store's; every store's price can't be empty
+    if (!price) return s && it.own[s] !== undefined ? [{ key: it.key, store: s, price: null, was }] : [];
+    return price === was ? [] : [{ key: it.key, store: s || null, price, was }];
+  });
+  const changing = new Set(pending.map((p) => at(p.store, p.key)));
 
-  function set(menuId: string, storeId: string | null, key: string, value: string, fromAi = false) {
-    setEdits((prev) => {
-      const m = prev[menuId] ?? { base: {}, stores: {} };
-      const next: MenuEdits = storeId
-        ? { ...m, stores: { ...m.stores, [storeId]: { ...m.stores[storeId], [key]: value } } }
-        : { ...m, base: { ...m.base, [key]: value } };
-      return { ...prev, [menuId]: next };
-    });
-    setProposed((p) => { const n = new Set(p); if (fromAi) n.add(cellId(menuId, storeId, key)); else n.delete(cellId(menuId, storeId, key)); return n; });
+  const put = (s: string | null, key: string, v: string) => {
+    setEdits((e) => ({ ...e, [at(s, key)]: v }));
+    setProposed((p) => { const n = new Set(p); n.delete(at(s, key)); return n; });
+  };
+  /** changes worked out for the user (many at once, or the assistant's): shown highlighted, not saved yet */
+  function propose(changes: { store: string | null; key: string; price: string }[], text: string) {
+    setEdits((e) => ({ ...e, ...Object.fromEntries(changes.map((c) => [at(c.store, c.key), c.price])) }));
+    setProposed(new Set(changes.map((c) => at(c.store, c.key))));
+    setNotice(changes.length ? `${text} Check the highlighted prices, then save.` : text);
+    setError(""); setMany(false);
   }
 
-  // edits that differ from what's saved
-  const pending = useMemo(() => {
-    let n = 0;
-    for (const m of book.menus) {
-      const e = edits[m.id];
-      if (!e) continue;
-      for (const en of m.entries) {
-        if (e.base[en.key] !== undefined && e.base[en.key] !== en.price) n++;
-        for (const [sid, o] of Object.entries(e.stores)) if (o[en.key] !== undefined && o[en.key] !== (m.overrides[sid]?.[en.key] ?? "")) n++;
-      }
-    }
-    return n;
-  }, [edits, book.menus]);
-
-  const words = filter.toLowerCase().split(/\s+/).filter(Boolean);
-  const shown = (e: PriceEntry) => words.every((w) => `${e.category} ${e.name} ${e.size}`.toLowerCase().includes(w));
-
-  async function save() {
+  async function save(changes: PriceEdit[]) {
+    await api("PUT", "/api/prices", { org: list.org.id, changes });
+    setEdits((e) => Object.fromEntries(Object.entries(e).filter(([id]) => !changes.some((c) => at(c.store, c.key) === id))));
+    setNotice(`Saved. ${store ? `${store.name}'s TVs show` : "The TVs show"} the new prices within a minute.`);
+    router.refresh();
+  }
+  async function saveAll() {
     setSaving(true); setError("");
-    try {
-      for (const m of book.menus) {
-        const e = edits[m.id];
-        if (!e) continue;
-        const res = await fetch("/api/prices", {
-          method: "PUT", headers: { "content-type": "application/json" },
-          body: JSON.stringify({ menuId: m.id, version: m.version, base: e.base,
-            stores: Object.fromEntries(Object.entries(e.stores).map(([sid, o]) => [sid, Object.fromEntries(Object.entries(o).map(([k, v]) => [k, v.trim() || null]))])) }),
-        });
-        const data = await res.json().catch(() => ({}));
-        if (!res.ok) throw new Error(`${m.name}: ${data.error || "couldn't save"}`);
-      }
-      setEdits({}); setProposed(new Set());
-      setNotice(store ? `Saved — ${store.name}'s TVs show the new prices within a minute.` : "Saved — every store without its own price shows the new prices within a minute.");
-      router.refresh();
-    } catch (err: any) {
-      setError(err.message);
-    } finally {
-      setSaving(false);
-    }
+    try { await save(pending); setEdits({}); setProposed(new Set()); } catch (e: any) { setError(e.message); } finally { setSaving(false); }
   }
 
-  // ---- change many prices at once (no AI needed)
-  const [amount, setAmount] = useState("0.25");
-  const [mode, setMode] = useState<"add" | "percent">("add");
-  function adjust() {
-    const a = parseFloat(amount);
-    if (!Number.isFinite(a) || a === 0) return setError("Enter an amount, e.g. 0.25 or -1");
-    setError("");
-    let n = 0;
-    for (const m of book.menus) {
-      for (const e of m.entries.filter(shown)) {
-        if (store && !m.storeId) { set(m.id, store.id, e.key, bumpPrice(own(m, store.id, e.key) || base(m, e), a, mode)); n++; }
-        else if (m.canEditBase) { set(m.id, null, e.key, bumpPrice(base(m, e), a, mode)); n++; }
-      }
+  const words = same(term).split(" ").filter(Boolean);
+  const names = [...new Map(list.items.map((it) => [same(it.category), it.category || "Other"]))].map(([value, label]) => ({ value: value || "-", label }));
+  const shown = list.items.filter((it) => words.every((w) => `${it.category} ${it.name} ${it.size}`.toLowerCase().includes(w)) && (!section || (same(it.category) || "-") === section));
+  const differs = new Set(list.items.filter((it) => Object.keys(it.own).length).map((it) => `${same(it.category)}|${same(it.name)}`));
+  const visible = only ? shown.filter((it) => differs.has(`${same(it.category)}|${same(it.name)}`)) : shown;
+  const narrowed = words.length > 0 || !!section || !!only;
+
+  function change(m: ManyPrices) {
+    const pool = m.items === "shown" ? visible : m.items ? list.items.filter((it) => (same(it.category) || "-") === m.items) : list.items;
+    const out: { store: string | null; key: string; price: string }[] = [];
+    const add = (s: string | null, it: PriceItem) => {
+      const from = edits[at(s, it.key)]?.trim() || saved(it, s), price = bumpPrice(from, m.amount, m.mode);
+      if (price !== from) out.push({ store: s, key: it.key, price });
+    };
+    for (const it of pool) {
+      if (store) { if (!follows.has(it.key)) add(store.id, it); continue; }
+      add(null, it);
+      if (m.own) for (const s of Object.keys(it.own)) if (!list.pos[s]?.keys.includes(it.key)) add(s, it);
     }
-    setNotice(n ? `Changed ${n} price${n === 1 ? "" : "s"} — review, then Save.` : "Nothing to change for that search.");
+    propose(out, out.length ? `${out.length} price${out.length === 1 ? "" : "s"} changed.` : "Nothing to change there.");
   }
 
-  // ---- ask the assistant
-  const [ask, setAsk] = useState("");
-  const [thinking, setThinking] = useState(false);
-  async function runAi() {
-    if (!ask.trim()) return;
-    setThinking(true); setError(""); setNotice("");
-    try {
-      const res = await fetch("/api/ai/prices", { method: "POST", headers: { "content-type": "application/json" },
-        body: JSON.stringify({ orgId: book.org.id, storeId: store?.id ?? null, instruction: ask }) });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || "The assistant couldn't do that");
-      for (const c of data.changes as { menuId: string; storeId: string; key: string; price: string }[]) set(c.menuId, c.storeId || null, c.key, c.price, true);
-      setNotice(`${data.summary}${data.changes.length ? " Highlighted below — review, then Save." : ""}`);
-    } catch (err: any) {
-      setError(err.message);
-    } finally {
-      setThinking(false);
-    }
-  }
-
-  const onTv = store ? book.menus.filter((m) => m.onTv) : book.menus;
-  const offTv = store ? book.menus.filter((m) => !m.onTv) : [];
-  const priced = (list: PriceBookMenu[]) => list.filter((m) => m.entries.some(shown));
-
-  /** a menu's prices laid out as on the menu, category by category: a row per item, a column per size */
-  const table = (m: PriceBookMenu) => {
-    const rows = m.entries.filter(shown);
-    const franchiseMenu = !m.storeId;
-    const cats: { name: string; cols: string[]; items: { name: string; cells: Record<string, PriceEntry> }[] }[] = [];
-    for (const e of rows) {
-      let c = cats[cats.length - 1];
-      if (!c || c.name !== e.category) cats.push(c = { name: e.category, cols: [], items: [] });
-      let it = c.items[c.items.length - 1];
-      if (!it || it.name !== e.name) c.items.push(it = { name: e.name, cells: {} });
-      // the same size twice in one item (hot and iced 16 oz) gets its own column
-      let col = e.size;
-      while (it.cells[col]) col += "\u200b";
-      it.cells[col] = e;
-      if (!c.cols.includes(col)) c.cols.push(col);
-    }
-    const wide = Math.max(1, ...cats.map((c) => c.cols.length));
+  const storesCol = !store && list.stores.length > 1;
+  const table = (items: PriceItem[]) => {
+    const secs = sections(items);
+    const wide = Math.max(1, ...secs.map((s) => s.cols.length));
+    // a section with fewer sizes keeps its prices at the right, under the others' last ones
+    const slots = (s: Section) => [...Array<null>(wide - s.cols.length).fill(null), ...s.cols];
     return (
       <div className="price-scroll">
         <table className="tbl prices">
           <tbody>
-            {cats.map((c, k) => (
-              <Fragment key={k}>
-                <tr className="cat"><th>{c.name || "Other"}</th>
-                  {Array.from({ length: wide }, (_, i) => <th key={i} className="num">{c.cols[i] !== undefined ? c.cols[i].replace(/\u200b/g, "") || "Price" : ""}</th>)}</tr>
-                {c.items.map((it, j) => {
-                  const entries = Object.values(it.cells);
-                  return (
-                    <tr key={j} className="item">
-                      <td>{it.name}
-                        {entries.some((e) => fromSquare.has(e.key)) && <span className="price-src" title={`Prices that follow ${square!.merchant} in ${square!.provider ?? "Square"}: change them there`}>{square!.provider ?? "Square"}</span>}
-                        {!store && <StoresOwn m={m} entries={entries} stores={book.stores} />}</td>
-                      {Array.from({ length: wide }, (_, i) => {
-                        const e = c.cols[i] === undefined ? undefined : it.cells[c.cols[i]];
-                        if (!e) return <td key={i} className="num none" />;
-                        const label = `${e.name} ${e.size}`.trim();
-                        return (
-                          <td key={i} className="num" data-size={e.size}>
-                            {store && franchiseMenu
-                              ? <>
-                                  <PriceInput value={own(m, store.id, e.key)} saved={m.overrides[store.id]?.[e.key] ?? ""} placeholder={base(m, e)}
-                                    ai={proposed.has(cellId(m.id, store.id, e.key))} label={`${label} at ${store.name}`} onChange={(v) => set(m.id, store.id, e.key, v)} />
-                                  {own(m, store.id, e.key) && <small>franchise {base(m, e)}</small>}
-                                </>
-                              : <PriceInput value={base(m, e)} saved={e.price} disabled={!m.canEditBase} ai={proposed.has(cellId(m.id, null, e.key))}
-                                  label={`${label} price`} onChange={(v) => set(m.id, null, e.key, v)} />}
-                          </td>
-                        );
-                      })}
-                    </tr>
-                  );
-                })}
+            {secs.map((s, n) => (
+              <Fragment key={s.name}>
+                <tr className="cat"><th>{s.name || "Other"}</th>{storesCol && <th className="who">{n === 0 ? "Stores" : ""}</th>}
+                  {slots(s).map((c, i) => <th key={i} className="num">{c === null ? "" : c || "Price"}</th>)}</tr>
+                {s.rows.map((r) => (
+                  <tr key={r.name} className="item">
+                    <td>{storesCol ? <button type="button" className="rowlink" onClick={() => setOpen(r)}>{r.name}</button> : r.name}
+                      {Object.values(r.cells).some((it) => follows.has(it.key)) && <span className="price-src" title={`Follows ${pos!.merchant}: change it in ${pos!.provider}`}>{pos!.provider}</span>}</td>
+                    {storesCol && <td className="who"><Stores row={r} list={list} changing={changing} onOpen={() => setOpen(r)} /></td>}
+                    {slots(s).map((c, i) => {
+                      const it = c === null ? undefined : r.cells[c];
+                      if (!it) return <td key={i} className="num none" />;
+                      const id = at(store?.id ?? null, it.key), own = store && it.own[store.id] !== undefined;
+                      const value = edits[id] ?? saved(it, store?.id ?? null);
+                      return (
+                        <td key={i} className="num" data-size={it.size}>
+                          <input className={["pin", changing.has(id) && (proposed.has(id) ? "new" : "dirty"), store && it.shared && !!value && value !== it.price && "own"].filter(Boolean).join(" ")}
+                            value={value} placeholder={it.price} disabled={follows.has(it.key)} inputMode="decimal" aria-label={`${it.name} ${it.size}`.trim() + (store ? ` at ${store.name}` : " price")}
+                            onChange={(e) => put(store?.id ?? null, it.key, e.target.value)} onFocus={(e) => e.target.select()} />
+                          {own && <small>others {it.price}</small>}
+                        </td>
+                      );
+                    })}
+                  </tr>
+                ))}
               </Fragment>
             ))}
           </tbody>
@@ -188,93 +159,57 @@ export function PriceBoard({ book, ai, square }: {
     );
   };
 
-  const section = (m: PriceBookMenu) => (
-    <section key={m.id} className="sec">
-      <div className="sec-head"><div>
-        <h2>{m.name}</h2>
-        <p>{m.storeId
-          ? `Only at ${m.storeName}.`
-          : store
-            ? `Grey prices are the franchise's. Type one to charge something different at ${store.name}.`
-            : `On every store's menus, unless a store has its own price.`}</p>
-      </div></div>
-      {table(m)}
-    </section>
-  );
-
+  const main = store ? visible.filter((it) => it.onTv) : visible;
+  const rest = store ? visible.filter((it) => !it.onTv) : [];
   return (
     <>
-      {ai && (
-        <div className="ai-ask">
-          <span className="ai-badge" aria-hidden>✦</span>
-          <input value={ask} onChange={(e) => setAsk(e.target.value)} onKeyDown={(e) => e.key === "Enter" && runAi()} disabled={thinking}
-            placeholder={store ? "Ask the assistant — “raise all lattes 25¢ here”" : "Ask the assistant — “raise every iced drink by 5% everywhere”"}
-            aria-label="Ask the assistant to change prices" />
-          <button className="primary sm" onClick={runAi} disabled={thinking || !ask.trim()}>{thinking ? "Working…" : "Ask"}</button>
-        </div>
-      )}
-
       <div className="toolbar price-tools">
-        <label className="search">
-          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden><circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" /></svg>
-          <input value={filter} onChange={(e) => setFilter(e.target.value)} placeholder="Find an item, e.g. latte" aria-label="Find an item" />
-        </label>
+        <SearchBox value={term} onChange={setTerm} placeholder="Find an item" label="Find an item" />
+        {pick && pick.length > 1 && <FilterPill label="Store" value={store?.id ?? ""} options={[{ value: "", label: "All" }, ...pick.map((s) => ({ value: s.id, label: s.name }))]}
+          onChange={(v) => { if (!pending.length || confirm(`Leave without saving ${pending.length} price change${pending.length === 1 ? "" : "s"}?`)) router.push(v ? `/admin/prices?store=${v}` : "/admin/prices"); }} />}
+        {names.length > 1 && <FilterPill label="Section" value={section} options={[{ value: "", label: "All" }, ...names]} onChange={setSection} />}
+        {(differs.size > 0 || only) && <button type="button" className={`fpill${only ? " on" : ""}`} aria-pressed={!!only} onClick={() => setOnly(only ? "" : "1")}>{store ? "Own prices" : "Differs by store"} <b>{differs.size}</b></button>}
         <span className="sp" />
-        <span className="muted small">Change {words.length ? "shown" : "all"} prices{store ? ` at ${store.name}` : " for every store"} by</span>
-        <input className="adj" value={amount} onChange={(e) => setAmount(e.target.value)} aria-label="Amount" inputMode="decimal" />
-        <select value={mode} onChange={(e) => setMode(e.target.value as "add" | "percent")} aria-label="Amount or percent">
-          <option value="add">$ amount</option><option value="percent">percent</option>
-        </select>
-        <button className="secondary sm" onClick={adjust}>Apply</button>
+        <button type="button" className="secondary" onClick={() => setMany(true)}>Change many prices</button>
       </div>
 
+      {pos && follows.size > 0 && <div className="notice">{follows.size} price{follows.size === 1 ? "" : "s"} here follow {pos.merchant} in {pos.provider}: change them there and the TVs
+        show the new price within {pos.every === 1 ? "a minute" : `${pos.every} minutes`}. <a className="link" href={`/admin/locations/${store!.id}/pos`}>Point of sale</a></div>}
       {notice && <div className="notice ok" role="status">{notice}</div>}
       {error && <div className="notice bad" role="alert">{error}</div>}
 
-      {priced(onTv).map(section)}
-      {store && priced(onTv).length === 0 && (
-        <p className="muted">{words.length ? "Nothing matches that search on this store's TVs." : `None of ${store.name}'s TVs shows a menu with prices yet.`}</p>
-      )}
-      {store && priced(offTv).length > 0 && (
-        <details className="price-more" open={words.length > 0 || priced(onTv).length === 0}>
-          <summary>Franchise menus not on {store.name}&apos;s TVs <span className="muted">({priced(offTv).length})</span></summary>
-          <p className="muted small">Set prices here now so they&apos;re right when a TV starts showing one of these.</p>
-          {priced(offTv).map(section)}
+      {main.length > 0 && table(main)}
+      {main.length === 0 && (narrowed ? rest.length === 0 && <p className="muted">No items match.</p> : <p className="muted">None of {store?.name}&apos;s TVs shows a menu with prices yet.</p>)}
+      {rest.length > 0 && (
+        <details className="price-more" open={narrowed || main.length === 0}>
+          <summary>Not on {store!.name}&apos;s TVs right now <span className="muted">({rest.length})</span></summary>
+          {table(rest)}
         </details>
       )}
 
-      {pending > 0 && (
+      {pending.length > 0 && (
         <div className="savebar" role="region" aria-label="Unsaved price changes">
-          <b>{pending} unsaved change{pending === 1 ? "" : "s"}</b>
+          <b>{pending.length} unsaved change{pending.length === 1 ? "" : "s"}</b>
           <span className="sp" />
           <button className="secondary" onClick={() => { setEdits({}); setProposed(new Set()); setNotice(""); }} disabled={saving}>Discard</button>
-          <button className="primary" onClick={save} disabled={saving}>{saving ? "Saving…" : "Save prices"}</button>
+          <button className="primary" onClick={saveAll} disabled={saving}>{saving ? "Saving…" : "Save prices"}</button>
         </div>
       )}
+      {open && <PriceWindow row={open} list={list} edits={edits} onClose={() => setOpen(null)} onSave={save} />}
+      {many && <PriceMany list={list} ai={ai} sections={names} found={narrowed ? visible.length : 0} onClose={() => setMany(false)} onChange={change} onProposed={propose} />}
     </>
   );
 }
 
-/** Franchise prices: the stores that charge something else for this item (a few by name, then a count). */
-function StoresOwn({ m, entries, stores }: { m: PriceBookMenu; entries: PriceEntry[]; stores: { id: string; name: string }[] }) {
-  const own = entries.flatMap((e) => stores.flatMap((s) => (m.overrides[s.id]?.[e.key] ? [{ ...s, key: e.key, price: `${e.size ? `${e.size} ` : ""}${m.overrides[s.id][e.key]}` }] : [])));
-  if (!own.length) return null;
-  return (
-    <span className="store-prices small" title={own.map((s) => `${s.name}: ${s.price}`).join("\n")}>
-      {own.slice(0, 3).map((s, i) => (
-        <Fragment key={s.id + s.key}>{i > 0 && ", "}<Link className="link" href={`/admin/locations/${s.id}/prices`}>{s.name}</Link> {s.price}</Fragment>
-      ))}
-      {own.length > 3 && <span className="muted"> and {own.length - 3} more</span>}
-    </span>
-  );
-}
-
-/** A price cell. Empty store cells show the franchise price in grey, meaning "same as the franchise". */
-function PriceInput({ value, saved, placeholder, disabled, ai, label, onChange }: {
-  value: string; saved: string; placeholder?: string; disabled?: boolean; ai?: boolean; label: string; onChange: (v: string) => void;
-}) {
-  const cls = ["pin", value !== saved && "dirty", ai && value !== saved && "ai", placeholder !== undefined && value && "own"].filter(Boolean).join(" ");
-  return <input className={cls} value={value} placeholder={placeholder} disabled={disabled} aria-label={label}
-    title={placeholder !== undefined ? (value ? "This store's own price — clear it to use the franchise price" : "Same as the franchise price") : undefined}
-    onChange={(e) => onChange(e.target.value)} />;
+/** Who charges this: the same everywhere, how many stores differ, or the only stores that have it. */
+function Stores({ row, list, changing, onOpen }: { row: PriceRow; list: PriceList; changing: Set<string>; onOpen: () => void }) {
+  const items = Object.values(row.cells);
+  const own = differing(row);
+  const name = (id: string) => list.stores.find((s) => s.id === id)?.name ?? "";
+  const has = [...new Set(items.flatMap((it) => it.only))];
+  const shared = items.some((it) => it.shared);
+  const dirty = list.stores.some((s) => items.some((it) => changing.has(at(s.id, it.key))));
+  const where = shared ? "" : has.length === 1 ? `Only ${name(has[0])}` : `Only ${has.length} stores`;
+  const text = [where, own.length ? `${own.length} store${own.length === 1 ? " differs" : "s differ"}` : ""].filter(Boolean).join(" · ");
+  return <button type="button" className={`who-btn${own.length ? " some" : text ? "" : " same"}${dirty ? " dirty" : ""}`} onClick={onOpen} title={own.map(name).join("\n") || undefined}>{text || "Same everywhere"}</button>;
 }

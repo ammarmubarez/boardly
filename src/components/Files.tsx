@@ -7,7 +7,8 @@ import { api } from "@/lib/client";
 import { FORMATS, canvasOf, mediaSlide, type Design, type Slide } from "@/lib/design";
 import { MEDIA_ACCEPT, MEDIA_NAMES, MAX_UPLOAD, cantPlay, fileSize, mediaKind, uploadFile, videoInfo } from "@/lib/media";
 import type { FileRow } from "@/lib/files";
-import { Field, Kebab, Modal } from "./ui";
+import { Field, FilterPill, Kebab, Modal, SearchBox } from "./ui";
+import { StoreFolds } from "./StoreFold";
 import { MediaThumb } from "./MediaThumb";
 import { Footer, useAction } from "./forms";
 
@@ -36,9 +37,18 @@ async function slidesFor(files: FileRow[], design: Pick<Design, "screen">): Prom
   return out;
 }
 
+/** files shown before "Show more" */
+const PAGE = 60, NEW = 12;
+/** where a file is used: nowhere yet, by several stores (or a menu they share), or at one store */
+const place = (f: FileRow) => {
+  const at = new Set(f.usedOn.map((m) => m.location_id));
+  return !at.size ? "unused" : at.size > 1 || at.has(null) ? "shared" : [...at][0]!;
+};
+
 /**
- * A franchise's Files tab: every picture and video it uploaded, where it's used and how much room it takes. Upload
- * more, preview, delete (it comes off its menus too), or use them: a new menu made of them, or added to a menu.
+ * A franchise's files as pictures: the ones not on a menu yet, the ones its stores share, then a line per store that
+ * opens to its own. Searching or a filter shows what matches in one grid. Upload more, preview, delete (it comes off
+ * its menus too), or use them: a new menu made of them, or added to a menu.
  */
 export function FilesManager({ orgId, files, stores, menus, canDelete, ownStore }: {
   orgId: string; files: FileRow[]; stores: Store[]; menus: MenuOpt[]; canDelete: boolean;
@@ -47,22 +57,29 @@ export function FilesManager({ orgId, files, stores, menus, canDelete, ownStore 
 }) {
   const router = useRouter();
   const [find, setFind] = useState("");
-  const [only, setOnly] = useState<"all" | "pictures" | "videos" | "unused">("all");
+  const [kind, setKind] = useState("");
+  const [at, setAt] = useState("");
+  const [max, setMax] = useState(PAGE);
+  const [allNew, setAllNew] = useState(false);
   const [picked, setPicked] = useState<Set<string>>(new Set());
   const [dialog, setDialog] = useState<null | { kind: "preview" | "delete" | "new" | "add"; files: FileRow[] }>(null);
   const [upload, setUpload] = useState("");
   const [err, setErr] = useState("");
   const [dropping, setDropping] = useState(false);
   const input = useRef<HTMLInputElement>(null);
-  const storeName = (id: string | null) => (id ? stores.find((s) => s.id === id)?.name ?? "A store" : "Whole franchise");
+  const storeName = (id: string | null) => (id ? stores.find((s) => s.id === id)?.name ?? "A store" : "Every store");
 
+  const by = useMemo(() => { const m = new Map<string, FileRow[]>(); for (const f of files) m.set(place(f), [...(m.get(place(f)) ?? []), f]); return m; }, [files]);
+  const unused = by.get("unused") ?? [], shared = by.get("shared") ?? [];
+  const perStore = stores.flatMap((s) => (by.get(s.id) ? [{ ...s, files: by.get(s.id)! }] : []));
+  const words = find.trim().toLowerCase();
+  const narrowed = !!(words || kind || at);
   const shown = useMemo(() => files.filter((f) =>
-    (only === "all" || (only === "pictures" && !isVideo(f)) || (only === "videos" && isVideo(f)) || (only === "unused" && f.usedOn.length === 0))
-    && (!find.trim() || f.filename.toLowerCase().includes(find.trim().toLowerCase()))), [files, only, find]);
+    (!kind || (kind === "videos") === isVideo(f))
+    && (!at || (at === "unused" || at === "shared" ? place(f) === at : place(f) === at || f.location_id === at || f.usedOn.some((m) => m.location_id === at)))
+    && (!words || f.filename.toLowerCase().includes(words) || f.usedOn.some((m) => m.name.toLowerCase().includes(words)))), [files, kind, at, words]);
   const selected = files.filter((f) => picked.has(f.id));
-  const allOn = shown.length > 0 && shown.every((f) => picked.has(f.id));
   const toggle = (id: string) => setPicked((p) => { const n = new Set(p); if (n.has(id)) n.delete(id); else n.add(id); return n; });
-  const videos = files.filter(isVideo).length, unused = files.filter((f) => f.usedOn.length === 0).length;
 
   async function send(list: FileList | File[]) {
     const all = Array.from(list);
@@ -80,22 +97,44 @@ export function FilesManager({ orgId, files, stores, menus, canDelete, ownStore 
     router.refresh();
   }
 
+  const selectAll = (list: FileRow[]) => {
+    const all = list.every((f) => picked.has(f.id));
+    return <button type="button" className="linkbtn" onClick={() => setPicked((p) => { const n = new Set(p); for (const f of list) { if (all) n.delete(f.id); else n.add(f.id); } return n; })}>{all ? "Deselect all" : `Select all ${list.length}`}</button>;
+  };
+  const grid = (list: FileRow[]) => (
+    <div className={`fgrid${picked.size ? " picking" : ""}`}>
+      {list.map((f) => (
+        <article key={f.id} className={`fcard${picked.has(f.id) ? " on" : ""}`}>
+          <button type="button" className="fcard-pic" onClick={() => (picked.size ? toggle(f.id) : setDialog({ kind: "preview", files: [f] }))} aria-label={`Preview ${f.filename}`}><MediaThumb id={f.id} mime={f.mime} /></button>
+          <label className="fcard-chk"><input type="checkbox" aria-label={`Select ${f.filename}`} checked={picked.has(f.id)} onChange={() => toggle(f.id)} /></label>
+          <div className="fcard-body">
+            <div title={f.filename}><b>{f.filename}</b><span>{f.usedOn.length === 0 ? "Not on a menu" : f.usedOn.length === 1 ? `On ${f.usedOn[0].name}` : `On ${f.usedOn.length} menus`}</span></div>
+            <Kebab label={`Actions for ${f.filename}`} items={[
+              { label: "Preview", onClick: () => setDialog({ kind: "preview", files: [f] }) },
+              { label: "New menu from it", onClick: () => setDialog({ kind: "new", files: [f] }) },
+              { label: "Add to a menu…", onClick: () => setDialog({ kind: "add", files: [f] }), disabled: menus.length === 0 },
+              { label: "Download", onClick: () => {
+                // the Home Screen app has no downloads list: a page over the app, with its own Share and Done buttons
+                if (isAppleTouch() && isInstalled()) { window.open(src(f.id), "_blank"); return; }
+                const a = document.createElement("a"); a.href = src(f.id); a.download = f.filename; a.click(); } },
+              ...(canDelete ? [{ label: "Delete", danger: true, onClick: () => setDialog({ kind: "delete", files: [f] }) }] : []),
+            ]} />
+          </div>
+        </article>
+      ))}
+    </div>
+  );
+
   return (
     <div className={`files${dropping ? " drop" : ""}`}
       onDragOver={(e) => { if (e.dataTransfer.types.includes("Files")) { e.preventDefault(); setDropping(true); } }}
       onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node)) setDropping(false); }}
       onDrop={(e) => { e.preventDefault(); setDropping(false); if (e.dataTransfer.files.length) send(e.dataTransfer.files); }}>
       <div className="toolbar">
-        <label className="search">
-          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden><circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" /></svg>
-          <input type="search" value={find} onChange={(e) => setFind(e.target.value)} placeholder="Search files" aria-label="Search files" />
-        </label>
-        <div className="seg" role="group" aria-label="Show">
-          <button type="button" className={only === "all" ? "on" : ""} onClick={() => setOnly("all")}>All {files.length}</button>
-          <button type="button" className={only === "pictures" ? "on" : ""} onClick={() => setOnly("pictures")}>Pictures {files.length - videos}</button>
-          <button type="button" className={only === "videos" ? "on" : ""} onClick={() => setOnly("videos")}>Videos {videos}</button>
-          <button type="button" className={only === "unused" ? "on" : ""} onClick={() => setOnly("unused")}>Not on a menu {unused}</button>
-        </div>
+        <SearchBox value={find} onChange={setFind} placeholder="Search files" label="Search files" />
+        <FilterPill label="Where" value={at} onChange={(v) => { setAt(v); setMax(PAGE); }} options={[{ value: "", label: "All" }, { value: "unused", label: "Not on a menu" },
+          ...(stores.length > 1 ? [{ value: "shared", label: "Shared by stores" }, ...stores.map((s) => ({ value: s.id, label: s.name }))] : [])]} />
+        <FilterPill label="Type" value={kind} onChange={(v) => { setKind(v); setMax(PAGE); }} options={[{ value: "", label: "All" }, { value: "pictures", label: "Pictures" }, { value: "videos", label: "Videos" }]} />
         <span className="sp" />
         <button type="button" className="primary" disabled={!!upload} onClick={() => input.current?.click()}>{upload ? "Uploading…" : "Upload files"}</button>
         <input ref={input} type="file" multiple hidden accept={MEDIA_ACCEPT} onChange={(e) => { if (e.target.files?.length) send(e.target.files); e.target.value = ""; }} />
@@ -108,50 +147,37 @@ export function FilesManager({ orgId, files, stores, menus, canDelete, ownStore 
           <b>No files yet</b>
           <p className="muted">Drop pictures and videos here, or press Upload files. {MEDIA_NAMES}, up to {MAX_UPLOAD / 1048576} MB each.</p>
         </div>
-      ) : shown.length === 0 ? <p className="muted small">No file matches that.</p> : (
-        <div className="tbl-wrap">
-          <table className="tbl files-tbl">
-            <thead>
-              <tr>
-                <th className="chk"><input type="checkbox" aria-label="Select all shown" checked={allOn}
-                  onChange={() => setPicked((p) => { const n = new Set(p); for (const f of shown) { if (allOn) n.delete(f.id); else n.add(f.id); } return n; })} /></th>
-                <th>File</th><th>Store</th><th>On menus</th><th className="num">Size</th><th>Uploaded</th><th aria-label="Actions" />
-              </tr>
-            </thead>
-            <tbody>
-              {shown.map((f) => (
-                <tr key={f.id} className={picked.has(f.id) ? "on" : undefined}>
-                  <td className="chk"><input type="checkbox" aria-label={`Select ${f.filename}`} checked={picked.has(f.id)} onChange={() => toggle(f.id)} /></td>
-                  <td>
-                    <button type="button" className="file-cell" onClick={() => setDialog({ kind: "preview", files: [f] })} title="Preview">
-                      <span className="file-thumb"><MediaThumb id={f.id} mime={f.mime} /></span>
-                      <span className="file-name"><b>{f.filename}</b><small>{isVideo(f) ? "Video" : "Picture"}</small></span>
-                    </button>
-                  </td>
-                  <td className="muted">{storeName(f.store)}</td>
-                  <td>{f.usedOn.length === 0 ? <span className="muted">Not on a menu</span> : (
-                    <span className="file-menus">{f.usedOn.slice(0, 3).map((m) => <Link key={m.id} className="link" href={`/editor/${m.id}`}>{m.name}</Link>)}
-                      {f.usedOn.length > 3 && <span className="muted"> +{f.usedOn.length - 3} more</span>}</span>
-                  )}</td>
-                  <td className="num">{fileSize(Number(f.size))}</td>
-                  <td className="muted">{new Date(f.created_at).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}</td>
-                  <td className="act">
-                    <Kebab label={`Actions for ${f.filename}`} items={[
-                      { label: "Preview", onClick: () => setDialog({ kind: "preview", files: [f] }) },
-                      { label: "New menu from it", onClick: () => setDialog({ kind: "new", files: [f] }) },
-                      { label: "Add to a menu…", onClick: () => setDialog({ kind: "add", files: [f] }), disabled: menus.length === 0 },
-                      { label: "Download", onClick: () => {
-                        // the Home Screen app has no downloads list: a page over the app, with its own Share and Done buttons
-                        if (isAppleTouch() && isInstalled()) { window.open(src(f.id), "_blank"); return; }
-                        const a = document.createElement("a"); a.href = src(f.id); a.download = f.filename; a.click(); } },
-                      ...(canDelete ? [{ label: "Delete", danger: true, onClick: () => setDialog({ kind: "delete", files: [f] }) }] : []),
-                    ]} />
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+      ) : narrowed ? (shown.length === 0 ? <p className="muted">No files match.</p> : (
+        <section className="sec">
+          <div className="sec-head"><div><h2>{shown.length} file{shown.length === 1 ? "" : "s"}</h2></div>{selectAll(shown)}</div>
+          {grid(shown.slice(0, max))}
+          {shown.length > max && <button type="button" className="secondary more" onClick={() => setMax(max + PAGE)}>Show more</button>}
+        </section>
+      )) : (
+        <>
+          {unused.length > 0 && (
+            <section className="sec">
+              <div className="sec-head"><div><h2>Not on a menu</h2><p>New uploads, and files no menu uses any more.</p></div>{selectAll(unused)}</div>
+              {grid(allNew ? unused : unused.slice(0, NEW))}
+              {!allNew && unused.length > NEW && <button type="button" className="secondary more" onClick={() => setAllNew(true)}>Show all {unused.length}</button>}
+            </section>
+          )}
+          {shared.length > 0 && (
+            <section className="sec">
+              <div className="sec-head"><div><h2>Shared by your stores</h2><p>On a menu every store can show, or on the menus of more than one store.</p></div></div>
+              {grid(shared.slice(0, max))}
+              {shared.length > max && <button type="button" className="secondary more" onClick={() => setMax(max + PAGE)}>Show more</button>}
+            </section>
+          )}
+          {perStore.length > 0 && (
+            <section className="sec">
+              <div className="sec-head"><div><h2>At one store</h2><p>Only on that store&apos;s own menus.</p></div></div>
+              <StoreFolds rows={perStore.map((s) => ({ id: s.id, name: s.name,
+                note: `${s.files.length} file${s.files.length === 1 ? "" : "s"} · ${fileSize(s.files.reduce((t, f) => t + Number(f.size), 0))}`,
+                pics: s.files.slice(0, 3).map((f) => <MediaThumb key={f.id} id={f.id} mime={f.mime} />), children: () => grid(s.files) }))} />
+            </section>
+          )}
+        </>
       )}
 
       {selected.length > 0 && (
@@ -251,7 +277,9 @@ function AddToMenuDialog({ files, menus, onClose }: { files: FileRow[]; menus: M
         <p className="dialog-lead">{files.length === 1 ? "It's added as a full-screen slide" : "Each is added as a full-screen slide"} at the end of the menu, which then opens in the editor.</p>
         <Field label="Menu">
           <select value={menu} onChange={(e) => setMenu(e.target.value)} required>
-            {menus.map((m) => <option key={m.id} value={m.id}>{m.name}{m.location_name ? ` (${m.location_name} only)` : ""}</option>)}
+            {[...new Set(menus.map((m) => m.location_name))].sort((a, b) => (a ?? "").localeCompare(b ?? "")).map((at) => (
+              <optgroup key={at ?? ""} label={at ?? "For every store"}>{menus.filter((m) => m.location_name === at).map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}</optgroup>
+            ))}
           </select>
         </Field>
         {error && <div className="err">{error}</div>}
