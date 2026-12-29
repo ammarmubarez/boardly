@@ -74,7 +74,7 @@ export function buildSection(design: Design, at: number, dishes: Dish[], o: { ti
     let el: TableEl;
     if (look) el = dressSection({ ...base, itemSize: Math.min(40, Math.max(26, like?.itemSize ?? 32)) }, look, ink);
     else {
-      const m = like ?? { style: sectionLook("clean")!.style(ink, 32), itemSize: 32, titleSize: 46 };
+      const m = like ?? { style: sectionLook("clean")!.style(ink), itemSize: 32, titleSize: 46 };
       el = { ...wear(base, m.style), itemSize: m.itemSize, titleSize: m.titleSize, ...("rowHeight" in m && m.rowHeight ? { rowHeight: m.rowHeight } : null), ...("noteSize" in m && m.noteSize ? { noteSize: m.noteSize } : null), ...("gap" in m && m.gap !== undefined ? { gap: m.gap } : null) };
     }
     const s = el.itemSize, caps = el.uppercase ? 1.15 : 1;

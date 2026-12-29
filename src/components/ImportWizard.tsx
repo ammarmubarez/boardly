@@ -668,8 +668,7 @@ function LookStep({ store, screens, crops, onBack, onDone }: {
             </div>
           ))}
           <h2 className="imp-h">Pick the lettering</h2>
-          {/* the ones with a box need room around them: they're for single sections, in the editor */}
-          <div className="imp-looks">{letterOption(null, fresh ? "Plain" : "Their lettering", "As it is now")}{SECTION_LOOKS.filter((k) => !k.boxed && !(fresh && k.id === "clean")).map((k) => letterOption(k, k.name, k.note))}</div>
+          <div className="imp-looks">{letterOption(null, fresh ? "Plain" : "Their lettering", "As it is now")}{SECTION_LOOKS.filter((k) => !(fresh && k.id === "clean")).map((k) => letterOption(k, k.name, k.note))}</div>
         </>
       ) : <p className="imp-lead">These screens keep their own design: a video or an HTML design isn&apos;t restyled by a look.</p>}
 

@@ -93,7 +93,7 @@ function SectionDialog({ category, dishes, provider, here, design, at, cv, onClo
   const [title, setTitle] = useState(category);
   // what's on the menu already isn't put on it twice, unless it all is
   const [on, setOn] = useState(() => { const fresh = dishes.filter((d) => !here(d)); return new Set((fresh.length ? fresh : dishes).map((d) => d.id)); });
-  const [style, setStyle] = useState(() => (matchStyle(design, at) ? "match" : slide.elements.some((e) => e.type === "image" && e.locked) ? "glass" : "clean"));
+  const [style, setStyle] = useState(() => (matchStyle(design, at) ? "match" : "clean"));
   const [takes, setTakes] = useState(true);
   const chosen = useMemo(() => dishes.filter((d) => on.has(d.id)), [dishes, on]);
   const draw = useCallback((s: string) => buildSection(design, at, (chosen.length ? chosen : dishes).slice(0, 3), { title: title || "Title", style: s, tone })[0], [design, at, chosen, dishes, title, category, tone]);

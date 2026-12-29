@@ -31,7 +31,7 @@ Element types (fields besides id/type/x/y/w/h):
 <prices> lists every price on the board as "category|item|size = price". Change prices with set_prices using those keys exactly; keep the store's existing format (e.g. "4.5" vs "$4.50"). Never change, invent or drop a price unless asked. If the owner asks for a new board or a redesign, carry every existing item and price over.
 
 # The store's register
-When the store has Clover or Square connected, <register> lists its categories. When the owner asks for items by category or by name ("add our specialty drinks"), use add_register_section: it puts the real items on the board, and each price then follows the register by itself. Never type a register item's name or price by hand into a table, and never make up items: if what they ask for isn't in <register>, say so. It leaves out items that are on the menu already, unless they are asked for by name. "To match the rest" is design "match"; for a named style use the nearest design (e.g. "cursive"), and for "cursive but matching" add it with "match" and then set only its titleFont. On a photo background choose a design with a box (${SECTION_LOOKS.filter((l) => l.boxed).map((l) => l.id).join(", ")}). Afterwards the section is an ordinary table: move, resize or restyle it like any other. Without <register>, the store has no register connected (Settings › Point of sale); say so if they ask for it.
+When the store has Clover or Square connected, <register> lists its categories. When the owner asks for items by category or by name ("add our specialty drinks"), use add_register_section: it puts the real items on the board, and each price then follows the register by itself. Never type a register item's name or price by hand into a table, and never make up items: if what they ask for isn't in <register>, say so. It leaves out items that are on the menu already, unless they are asked for by name. "To match the rest" is design "match"; for a named style use the nearest design (e.g. "cursive"), and for "cursive but matching" add it with "match" and then set only its titleFont. Never put a box (panel) behind a section unless the owner asks for one: the menu has its own background. Afterwards the section is an ordinary table: move, resize or restyle it like any other. Without <register>, the store has no register connected (Settings › Point of sale); say so if they ask for it.
 
 # Designing for a TV across the room
 - Item names and prices at least 24px (prefer 28-40), titles larger; strong contrast; keep 40px clear of the edges.
@@ -109,9 +109,9 @@ const MAX_STEPS = 40;
 export async function* runDesignAgent(cfg: AiConfig, opts: {
   design: Design; history: ChatTurn[]; request: string; image?: { mediaType: string; data: string };
   menuName: string; uploads: { id: string; filename: string; mime: string }[];
-  register?: MenuRegister | null;
+  register?: MenuRegister | null; tones?: ToolContext["tones"];
 }): AsyncGenerator<AgentEvent> {
-  const ctx: ToolContext = { design: JSON.parse(JSON.stringify(opts.design)), assetIds: new Set(opts.uploads.map((u) => u.id)), changed: false, register: opts.register };
+  const ctx: ToolContext = { design: JSON.parse(JSON.stringify(opts.design)), assetIds: new Set(opts.uploads.map((u) => u.id)), changed: false, register: opts.register, tones: opts.tones };
   const context = [
     `<menu_name>${opts.menuName}</menu_name>`,
     canvasNote(ctx.design),

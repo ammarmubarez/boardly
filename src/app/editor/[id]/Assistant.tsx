@@ -65,9 +65,11 @@ function saveTurns(menuId: string, turns: Turn[]) {
  * The editor keeps this mounted while other tabs are open, so a request keeps running and the chat stays;
  * the chat is also kept for the browser tab's session, so it survives a reload.
  */
-export function Assistant({ menuId, service, setup, store, getDesign, apply }: {
+export function Assistant({ menuId, service, setup, store, tones, getDesign, apply }: {
   /** the store whose Clover or Square items it can use */
   store?: string | null;
+  /** whether a slide's full-screen picture is light or dark, so letters can be read on it */
+  tones?: Record<string, "light" | "dark">;
   /** the AI service this menu's key uses ("OpenAI", …), or null when none is set up */
   menuId: string; service: string | null; getDesign: () => Design; apply: (d: Design) => void;
   setup: { href: string | null; scope: string; store: boolean };
@@ -158,7 +160,7 @@ export function Assistant({ menuId, service, setup, store, getDesign, apply }: {
     try {
       const res = await fetch("/api/ai/design", {
         method: "POST", headers: { "content-type": "application/json" }, signal: abort.current.signal,
-        body: JSON.stringify({ menuId, store, design: getDesign(), request, history, image: pic ? { mediaType: "image/jpeg", data: pic.data } : undefined, ...(pick ?? {}) }),
+        body: JSON.stringify({ menuId, store, tones, design: getDesign(), request, history, image: pic ? { mediaType: "image/jpeg", data: pic.data } : undefined, ...(pick ?? {}) }),
       });
       if (!res.ok || !res.body) {
         const data = await res.json().catch(() => ({}));

@@ -779,7 +779,7 @@ export default function MenuEditor({ menu, scopeLabel, back, ai, aiSetup, startT
         {/* kept mounted while other tabs are open, so the chat and a running request survive a tab switch */}
         <div hidden={tab !== "assistant"} style={{ height: "100%" }}>
           <Assistant menuId={menu.id} service={ai} setup={aiSetup} getDesign={() => designRef.current}
-            store={reg.data?.store.id ?? register?.store} apply={(d) => {
+            tones={tone && { [slide.id]: tone }} store={reg.data?.store.id ?? register?.store} apply={(d) => {
               change(() => withIds(d));
               setSelectedId(null); setEditingId(null);
               setSlideIdx((i) => Math.min(i, d.slides.length - 1));

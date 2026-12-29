@@ -4,9 +4,10 @@ import { scaleTable } from "./fit";
 import { mainTable, wear } from "./looks";
 
 /**
- * Ready-made designs for one section of a menu (a price table or a price list): its letters, a box behind it, lines
- * between the items. The colours come from the menu it's on, so a section suits the board; the ones with a box bring
- * their own and can be read on anything, a photo included. "match" isn't one of these: it copies the menu's own style.
+ * Ready-made designs for one section of a menu (a price table or a price list): its letters and the lines between the
+ * items. None of them puts anything behind the section: a menu has its own background, and a box on top spoils it
+ * (there is "A box behind it" in the editor for who wants one). The colours come from the menu it's on.
+ * "match" isn't one of these: it copies the menu's own style.
  */
 export interface Ink { title: string; header: string; text: string; price: string }
 type Style = Parameters<typeof wear>[1];
@@ -14,9 +15,7 @@ export interface SectionLook {
   id: string; name: string; note: string;
   /** how big these letters must be to read as well as ordinary ones, and the title beside them */
   size: number; title: number;
-  boxed?: boolean;
-  /** `em`: the item size, for the box's edge */
-  style: (i: Ink, em: number) => Style;
+  style: (i: Ink) => Style;
 }
 const plain = (i: Ink): Style => ({ titleColor: i.title, titleGlow: "", headerColor: i.header, color: i.text, priceColor: i.price, uppercase: false });
 const line = (hex: string) => (/^#[0-9a-f]{6}$/i.test(hex) ? `${hex}38` : "rgba(128,128,128,.3)");
@@ -29,17 +28,7 @@ export const SECTION_LOOKS: SectionLook[] = [
   { id: "elegant", name: "Elegant", note: "A flowing title and fine serif items", size: 1, title: 2.2,
     style: (i) => ({ ...plain(i), fontFamily: fontNamed("Playfair"), titleFont: fontNamed("Great Vibes") }) },
   { id: "handwritten", name: "Handwritten", note: "As if written by hand", size: 1.28, title: 1.45, style: (i) => ({ ...plain(i), fontFamily: fontNamed("Caveat") }) },
-  { id: "chalkboard", name: "Chalkboard", note: "Chalk letters on a slate board", size: 1.05, title: 1.5, boxed: true,
-    style: (_i, em) => ({ ...plain({ title: "#ffe08a", header: "#b9cfc3", text: "#f5f3ea", price: "#ffffff" }), fontFamily: fontNamed("Cabin Sketch"),
-      panel: { fill: "#22302b", pad: Math.round(em * 0.95), radius: 14, border: "#8a6a48", borderWidth: Math.max(4, Math.round(em * 0.2)) } }) },
-  { id: "card", name: "Paper card", note: "Dark letters on a cream card", size: 1, title: 1.45, boxed: true,
-    style: (_i, em) => ({ ...plain({ title: "#8a4b1f", header: "#7c6a58", text: "#2a2019", price: "#8a4b1f" }), fontFamily: SANS, titleFont: fontNamed("League Spartan"), rowLine: "#2a201926",
-      panel: { fill: "#fbf5e9", pad: Math.round(em * 0.95), radius: Math.round(em * 0.7) } }) },
-  { id: "glass", name: "Dark glass", note: "A see-through box, for on top of a picture", size: 1, title: 1.5, boxed: true,
-    style: (_i, em) => ({ ...plain({ title: "#ffd98a", header: "#d6d3cc", text: "#ffffff", price: "#ffd98a" }), fontFamily: SANS,
-      panel: { fill: "rgba(12,12,14,.72)", pad: Math.round(em * 0.95), radius: Math.round(em * 0.6) } }) },
-  { id: "sign", name: "Shop sign", note: "The title on a solid sign", size: 1, title: 1.35,
-    style: (i) => ({ ...plain(i), fontFamily: fontNamed("League Spartan"), uppercase: true, titleBg: i.title, titleColor: /^#[0-9a-f]{6}$/i.test(i.title) && luminance(i.title) > 0.4 ? "#1a1a1a" : "#ffffff" }) },
+  { id: "chalkboard", name: "Chalk", note: "As if drawn with chalk", size: 1.05, title: 1.5, style: (i) => ({ ...plain(i), fontFamily: fontNamed("Cabin Sketch") }) },
   { id: "retro", name: "Retro diner", note: "A diner title, with a line under each item", size: 1, title: 1.75,
     style: (i) => ({ ...plain(i), fontFamily: fontNamed("Friendly"), titleFont: fontNamed("Lobster"), rowLine: line(i.text) }) },
   { id: "tall", name: "Tall and bold", note: "Tall capitals that fit long names", size: 1.08, title: 1.35, style: (i) => ({ ...plain(i), fontFamily: fontNamed("Oswald"), uppercase: true }) },
@@ -53,7 +42,7 @@ const half = (n: number) => Math.round(n * 2) / 2;
 /** A section in one of the designs, at the size it had: its words, prices, width and line spacing stay. */
 export function dressSection<T extends TableEl | MenuEl>(el: T, look: SectionLook, ink: Ink): T {
   const em = el.itemSize / (sectionLook(el.dress)?.size ?? 1), k = (em * look.size) / el.itemSize;
-  const itemSize = half(em * look.size), titleSize = half(em * look.title), style = { ...look.style(ink, em), dress: look.id };
+  const itemSize = half(em * look.size), titleSize = half(em * look.title), style = { ...look.style(ink), dress: look.id };
   if (el.type === "menu") {
     const { titleGlow: _g, headerColor: _h, uppercase: _u, titleBg: _b, ...rest } = style;
     // a list has no sign behind its title: the sign's colour is the title's
@@ -93,7 +82,8 @@ export function matchStyle(design: Design, at: number, tone?: "light" | "dark"):
   const own = mainTable([slide]), main = own ?? mainTable(design.slides);
   if (main) {
     // on a slide without sections the letters are the menu's and the colours ones that can be read there
-    const i = inkFor(design, at, tone), c = canvasOf(design), style = own || main.style.panel ? main.style : { ...main.style, headerColor: i.header, color: i.text, priceColor: i.price, ...(main.style.titleBg ? null : { titleColor: i.title }) };
+    const i = inkFor(design, at, tone), c = canvasOf(design), { panel, ...worn } = main.style;
+    const style = own && !panel ? worn : { ...worn, headerColor: i.header, color: i.text, priceColor: i.price, ...(worn.titleBg ? null : { titleColor: i.title }) };
     const like = main.like, alone = !own && slide.elements.some((e) => fillsCanvas(e, c.w, c.h)), t = alone && like.itemSize < 34 ? scaleTable(like, 34 / like.itemSize) : like;
     return { style, itemSize: t.itemSize, titleSize: t.titleSize, ...(t.rowHeight ? { rowHeight: t.rowHeight } : null), ...(t.noteSize ? { noteSize: t.noteSize } : null), ...(t.gap !== undefined ? { gap: t.gap } : null) };
   }
@@ -102,7 +92,7 @@ export function matchStyle(design: Design, at: number, tone?: "light" | "dark"):
   const ink = inkFor(design, at, tone);
   if (list) {
     return { style: { fontFamily: list.fontFamily, titleColor: list.titleColor, titleGlow: "", headerColor: list.color, color: list.color, priceColor: list.priceColor, uppercase: false,
-      ...(list.titleFont ? { titleFont: list.titleFont } : null), ...(list.panel ? { panel: list.panel } : null), ...(list.rowLine ? { rowLine: list.rowLine } : null) }, itemSize: list.itemSize, titleSize: list.titleSize };
+      ...(list.titleFont ? { titleFont: list.titleFont } : null), ...(list.rowLine ? { rowLine: list.rowLine } : null) }, itemSize: list.itemSize, titleSize: list.titleSize };
   }
   const texts = all.flatMap((s) => s.elements).filter((e) => e.type === "text");
   if (!texts.length) return null;

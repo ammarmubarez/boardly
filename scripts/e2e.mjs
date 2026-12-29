@@ -713,6 +713,7 @@ if (/^http:\/\/localhost:\d+$/.test(process.env.CLOVER_BASE_URL ?? "")) {
         const sec = got?.design?.slides.flatMap((x) => x.elements).find((e) => e.takes === "Pizza"), said = JSON.stringify(asked[0]?.messages ?? "");
         check("assistant: adds a category with real items, prices and links", key.status === 200 && sec?.titleFont?.includes("Pacifico") && sec.rows.length === 1 && sec.rows[0].name === "Hawaiian Pizza" && sec.rows[0].prices.join() === "15.00,22.00" && sec.rows[0].pos.join() === wings.map((w) => w.id).join(), JSON.stringify([key.data, got, asked[1]?.messages?.at(-1)]).slice(0, 700));
         check("assistant: knows the register's categories", said.includes("<register") && said.includes("Pizza: 3 item(s), 2 on this menu"), said.slice(-400));
+        check("assistant: a section brings no background of its own", sec && !sec.panel && !sec.titleBg);
         const again = await ask(before, { calls: [["update_element", { slide: 0, id: t0.id, changes: { rows: t0.rows.map((r, i) => ({ name: i ? r.name : "Spicy One", prices: r.prices })) } }], ["add_register_section", { slide: 0, category: "Wine" }]] });
         check("assistant: a name it changes keeps its line, and it can't make up a category", again?.design?.slides[0].elements[0].rows.map((r) => r.id).join() === t0.rows.map((r) => r.id).join() && JSON.stringify(asked[1]).includes("category must be one of"));
         await owner.req("DELETE", "/api/ai/settings", { orgId: org.id, storeId: store.id });

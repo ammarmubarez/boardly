@@ -68,6 +68,8 @@ export const POST = route(async (req) => {
   // the store's Clover or Square items, for "add our specialty drinks"
   const register = await menuRegister(u, { ...menu, design: b.design }, isId(b.store) ? b.store : null).catch((e) => { console.error("[ai/design] register", e); return null; });
 
+  const tones = Object.fromEntries(Object.entries(b.tones && typeof b.tones === "object" ? b.tones : {}).filter((x): x is [string, "light" | "dark"] => x[1] === "light" || x[1] === "dark").slice(0, 50));
+
   const enc = new TextEncoder();
   let open = true;
   const stream = new ReadableStream({
@@ -80,7 +82,7 @@ export const POST = route(async (req) => {
       const ping = setInterval(() => send({ t: "ping" }), 15_000);
       try {
         for await (const e of runDesignAgent(cfg, {
-          design: b.design, history, image, uploads, register, menuName: menu.name,
+          design: b.design, history, image, uploads, register, tones, menuName: menu.name,
           request: request || "Here is a picture. If it's a menu, recreate it as this board as faithfully as you can; otherwise use it as the reference for this board's design.",
         })) {
           if (e.t === "done" && e.design && image && usesAttached(e.design)) {

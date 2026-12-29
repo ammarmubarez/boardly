@@ -117,6 +117,8 @@ export interface ToolContext {
   changed: boolean;
   /** the store's Clover or Square items, when it has one connected */
   register?: MenuRegister | null;
+  /** whether the full-screen picture on a slide (by its id) is light or dark, as the editor sees it */
+  tones?: Record<string, "light" | "dark">;
 }
 
 function slideAt(ctx: ToolContext, i: unknown): Slide {
@@ -290,7 +292,7 @@ export function runTool(ctx: ToolContext, name: string, input: unknown): string 
         dishes = input.include_existing === true ? all : all.filter((x) => !onMenu(ctx, x));
         if (!dishes.length) throw new ToolError(`every item of ${category} is on this menu already; set include_existing to show them a second time, or restyle the section they're in`);
       }
-      const els = buildSection(d, input.slide as number, dishes, { title: s(input.title, category, 200), style, takes: input.takes_new === false || !category ? undefined : category });
+      const els = buildSection(d, input.slide as number, dishes, { title: s(input.title, category, 200), style, tone: ctx.tones?.[slideAt(ctx, input.slide).id], takes: input.takes_new === false || !category ? undefined : category });
       const res = addSection(d, input.slide as number, els, typeof input.x === "number" && typeof input.y === "number" ? { x: num(input.x, 0), y: num(input.y, 0), ...(typeof input.w === "number" ? { w: num(input.w, 600, 100) } : {}) } : undefined);
       ctx.design = res.design;
       ctx.changed = true;
@@ -302,7 +304,7 @@ export function runTool(ctx: ToolContext, name: string, input: unknown): string 
       const slide = slideAt(ctx, input.slide), el = slide.elements[elAt(slide, input.id)];
       if (el.type !== "table" && el.type !== "menu") throw new ToolError("only a table or a menu element is a section");
       const style = styleOf(input.design);
-      slide.elements = slide.elements.map((e) => ((e.type === "table" || e.type === "menu") && (e.id === el.id || (el.group && e.group === el.group)) ? restyleSection(d, input.slide as number, e, style) : e));
+      slide.elements = slide.elements.map((e) => ((e.type === "table" || e.type === "menu") && (e.id === el.id || (el.group && e.group === el.group)) ? restyleSection(d, input.slide as number, e, style, ctx.tones?.[slide.id]) : e));
       ctx.changed = true;
       return `restyled; it's now ${JSON.stringify(slide.elements.filter((e) => e.id === el.id).map(({ x, y, w, h }) => ({ x, y, w, h }))[0])}`;
     }

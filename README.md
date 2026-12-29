@@ -1022,7 +1022,7 @@ best on a logo with a transparent background.
 
 - **Sections.** The editor's *Clover* (or *Square*) tab lists the register's categories. **+** makes one a section: choose
   its items and a design, *Match this menu* or one of the ready-made ones (`src/lib/section-looks.ts`: Clean, Cursive,
-  Elegant, Handwritten, Chalkboard, Paper card, Dark glass…), each previewed with the real items. It goes in a free place
+  Elegant, Handwritten, Chalk…; none puts anything behind the section), each previewed with the real items. It goes in a free place
   on the slide, or on a new slide when there is none (`src/lib/section.ts`). From then on it's an ordinary price table:
   drag it, pull a corner to make it bigger with its letters, change its fonts and colours by hand, or give it another design.
 - **Links that last.** A price is linked to its register item when the menu is saved. Every line and size has an id
