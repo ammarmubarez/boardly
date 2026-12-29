@@ -359,6 +359,8 @@ ul.list li:last-child { border-bottom: 0; }
 .dialog-foot.inner { margin: 20px -24px -24px; }
 
 /* ---------- login (Square sign-in: form left, promo panel right) ---------- */
+/* the name at the top of the pages outside the dashboard */
+.brand { display: flex; align-items: center; gap: 10px; font-size: 17px; font-weight: 700; }
 .login { min-height: 100vh; min-height: 100dvh; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
 .login-form { padding: 28px 32px; display: flex; flex-direction: column; }
 .login-form .box { margin: auto 0; max-width: 360px; width: 100%; padding-top: 60px; }
@@ -406,7 +408,9 @@ ul.list li:last-child { border-bottom: 0; }
 .enroll-or { display: flex; flex-direction: column; align-items: center; color: #ffffff59; font-size: 24px; }
 .enroll-or::before, .enroll-or::after { content: ""; flex: 1; width: 2px; background: #2a2a2d; }
 .enroll-or span { padding: 16px 0; }
-.pair-code { font-size: 120px; font-weight: 800; letter-spacing: .08em; padding: 28px 56px; border-radius: 24px; background: #1a1a1c; border: 2px solid #3a3a3d; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.pair-code { font-size: 64px; font-weight: 800; letter-spacing: .08em; padding: 12px 32px; border-radius: 18px; background: #1a1a1c; border: 2px solid #3a3a3d; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.qr { width: 400px; height: 400px; border-radius: 20px; display: block; }
+.tv-stage .enroll-col .hint { max-width: 560px; margin: 24px 0 14px; line-height: 1.35; }
 .tv-stage .hint { font-size: 24px; color: #ffffff80; margin-top: 28px; }
 .digits { display: flex; gap: 10px; margin-bottom: 10px; }
 .digit { width: 62px; height: 82px; border: 2px solid #3a3a3d; border-radius: 12px; display: grid; place-items: center; font-size: 44px; font-weight: 700; background: #1a1a1c; font-variant-numeric: tabular-nums; }
@@ -2107,3 +2111,23 @@ button.more { margin-top: 14px; }
 .editor .bar .draft-pill { height: 26px; line-height: 1; padding: 0 12px; flex: none; }
 .tvc-text .cut { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 @media (max-width: 640px) { .dialog-foot { flex-wrap: wrap; } }
+
+/* ---- Scan to connect: the phone's page (app/connect) */
+.connect { max-width: 460px; margin: 0 auto; min-height: 100vh; min-height: 100dvh; padding: calc(24px + env(safe-area-inset-top)) 20px calc(40px + env(safe-area-inset-bottom)); }
+.connect .brand { margin-bottom: 32px; }
+.connect h1 { font-size: 24px; font-weight: 700; margin: 0 0 6px; }
+.connect p.muted { margin: 0 0 18px; }
+.connect .block { width: 100%; height: 48px; margin-top: 10px; font-size: 16px; }
+.connect .btn.block { display: grid; place-items: center; }
+.connect form > .small { margin: 16px 0 0; text-align: center; }
+.connect .search { width: 100%; margin-top: 10px; }
+.connect-ok { width: 56px; height: 56px; border-radius: 50%; background: var(--ok-bg); color: var(--ok); display: grid; place-items: center; margin-bottom: 18px; }
+.connect-list { margin-top: 12px; border-top: 1px solid var(--line); }
+.connect-list button { width: 100%; height: auto; padding: 14px 4px; border-radius: 0; background: transparent; border-bottom: 1px solid var(--line); display: flex; align-items: center; gap: 12px; text-align: left; line-height: 1.35; font-weight: 400; white-space: normal; color: var(--ink); }
+.connect-list button > span { flex: 1; min-width: 0; }
+.connect-list b, .connect-list small { display: block; }
+.connect-list b { font-size: 16px; font-weight: 600; }
+.connect-list small { font-size: 13px; color: var(--muted); margin-top: 1px; }
+.connect-list svg { color: var(--muted); flex: none; }
+.connect-list p { padding: 18px 4px; }
+.connect .choices-v { margin-bottom: 14px; }

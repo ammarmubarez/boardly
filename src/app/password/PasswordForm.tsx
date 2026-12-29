@@ -1,6 +1,7 @@
 "use client";
 import { useState } from "react";
 import { api } from "@/lib/client";
+import { afterLogin } from "@/lib/after-login";
 import { Field } from "@/components/ui";
 import { MIN_PASSWORD } from "@/lib/passwords";
 
@@ -16,7 +17,7 @@ export function PasswordForm({ email, temporary }: { email: string; temporary: b
     setBusy(true); setError("");
     try {
       await api("POST", "/api/account/password", { current: f.current, next: f.next });
-      window.location.href = "/admin";
+      window.location.href = afterLogin(new URLSearchParams(window.location.search).get("next"));
     } catch (err: any) {
       setError(err.message); setBusy(false);
     }

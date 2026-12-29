@@ -77,11 +77,15 @@ export async function getUser(): Promise<User | null> {
   return u;
 }
 
-/** For pages: redirect to /login when signed out, and to /password while a temporary password is in use. */
-export async function requireUser(opts: { allowTemporaryPassword?: boolean } = {}): Promise<User> {
+/**
+ * For pages: redirect to /login when signed out, and to /password while a temporary password is in use. `next`: the
+ * page to come back to after that (src/lib/after-login.ts says which may be).
+ */
+export async function requireUser(opts: { allowTemporaryPassword?: boolean; next?: string } = {}): Promise<User> {
   const u = await getUser();
-  if (!u) redirect("/login");
-  if (u.must_change_password && !opts.allowTemporaryPassword) redirect("/password");
+  const back = opts.next ? `?next=${encodeURIComponent(opts.next)}` : "";
+  if (!u) redirect(`/login${back}`);
+  if (u.must_change_password && !opts.allowTemporaryPassword) redirect(`/password${back}`);
   return u;
 }
 

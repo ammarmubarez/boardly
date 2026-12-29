@@ -65,6 +65,10 @@ store, renames the franchise, or opens its Team, History or Settings. The search
 They also have **Analytics** (stores and TVs, Render, Supabase, AI). A store manager's sidebar has only their store: TVs, Menus, Prices, Files (when
 the owners let them manage files), History, Settings.
 
+**Search** (first in the sidebar, or Ctrl K / ⌘K) goes straight to any page, store, TV, menu or menu item. Someone only
+finds what they may open. An item several stores sell asks which store, then opens that store's Prices on it; a TV opens
+in its window. `GET /api/search` (`src/lib/search.ts`, `src/components/SearchAll.tsx`).
+
 A page inside a franchise or a store starts with a **Back** button to the one above it. Every search box ignores accents,
 capitals and punctuation ("mokafe" finds "Mokafé") and forgives a simple typo or a missing space ("stienway",
 "bayridge"): `src/lib/match.ts`.
@@ -81,14 +85,25 @@ can override it.
   only…*, *Copy to other stores…* (each gets its own copy; nothing changes on their TVs yet), *Delete*.
 - A store manager can't change a shared menu: editing it makes their store's own copy.
 
+**Drafts.** In the editor, *Save draft* keeps unfinished work without the TVs changing; the menu's card says **Draft**, and
+opening it carries on from there. *Publish* puts it on the TVs, *Draft → Discard draft* drops it. There's one draft per menu,
+for everyone who may edit it (`menu_drafts`, `src/lib/drafts.ts`); two people can't write over each other's. Prices that
+change live meanwhile (the Prices tab, a point of sale) are brought into the draft; any other live change is warned about,
+since publishing replaces it. A draft isn't in History until it's published, and the files it uses count as in use.
+
 Copies are made by `POST /api/menus/{id}/copy` (`src/lib/menu-copy.ts`), which writes the store's own prices into them.
 
 ## How a store gets connected
 
 1. You create the franchise (and owner login) with **Create franchise** (on Franchises, or the switcher at the top of the sidebar). Then open it and click **Add store**. One dialog takes the store's name, address, phone and time zone, and which menu its TVs show: a franchise-wide menu, a copy of another location's menu, a new menu from a template, or "later". **Save & add another** keeps the dialog open for brands with many locations. A new store page shows a setup checklist until it has details, a menu, a screen and a connected TV.
+   **Opening a store like one you have:** *Copy this store* (··· on the list of stores), or *Set up: Like …* in Add store. The new
+   store gets that store's own menus as its own copies, its own prices, opening hours, time zone, app update hours, default
+   menu and list of TVs with what each shows, ready to connect. Never copied: the store code, connected TVs, editor PIN,
+   point of sale, AI key and logins (`src/lib/copy-store.ts`).
 2. Each store has an **8-digit code** (on the list of stores, and in the store's Settings). Give it to the store.
 3. Optionally define the store's **screens** ahead of time (*Connect a TV* → *Add it now, connect it later*, e.g. "TV 1 – Drinks", "TV 2 – Food"), each with its own menu.
-4. Connect each TV. Either way works, and the TV's setup screen offers both:
+4. Connect each TV. Any way works, and the TV's setup screen offers all three:
+   - **With a phone (nothing to type):** open the Boardly app on the TV and scan the square code with the phone's camera. Signed in, choose the store (skipped with just one) and which TV it is, and press **Connect**. The code leads to `/connect/{code}` on the public address (`BOARDLY_PUBLIC_URL`, else Render's); the QR code is drawn by `src/lib/qr.ts`.
    - **From a laptop (no remote needed):** open the Boardly app on the TV. It shows a 6-character code (e.g. `XUJ WMN`, valid 15 minutes, then a new one). On the store page click **Connect a TV**, type the code, and pick which screen it is (an existing one, which replaces any TV already on it, or a new screen with its name and menu). The TV switches over within ~3 seconds.
    - **On the TV with the remote:** type the store's 8-digit code. If the store has unpaired screens, the TV asks **"Which screen is this?"** (or *Add as a new screen*). With no screens defined, the TV just appears as "Screen N".
 
@@ -984,9 +999,9 @@ best on a logo with a transparent background.
 
 ## What's tested
 
-- `npm run e2e`: 360 checks — login, one-step franchise creation (owner, first stores, shared menu), franchise page access, store creation, code pairing, tenant isolation between franchises,
+- `npm run e2e`: over 420 checks — login, one-step franchise creation (owner, first stores, shared menu), franchise page access, store creation, code pairing, tenant isolation between franchises,
   store-manager limits, menu inheritance and per-screen override, optimistic-locking conflicts, uploads and HTTP Range,
-  screen revocation, code rotation, per-store prices reaching only that store's TVs, price permissions, custom boards, history visibility per role and undo (including later changes and redo), the TV Home screen's menu choices and choosing a menu from the TV (with undo), app version reporting, asking a TV to update from the website, the TV Editor (PIN, lockout, no-PIN mode, saving a shared menu as the store's copy, versions, History), Analytics access and AI prices, importing a store's menu (who may, the read's guards, the no-AI notice), and the public privacy page. Passes on both the dev server and the production build.
+  screen revocation, code rotation, search from anywhere, copying a store, drafts (clashes, prices that change meanwhile, publishing), the QR code on a new TV and where it leads, per-store prices reaching only that store's TVs, price permissions, custom boards, history visibility per role and undo (including later changes and redo), the TV Home screen's menu choices and choosing a menu from the TV (with undo), app version reporting, asking a TV to update from the website, the TV Editor (PIN, lockout, no-PIN mode, saving a shared menu as the store's copy, versions, History), Analytics access and AI prices, importing a store's menu (who may, the read's guards, the no-AI notice), and the public privacy page. Passes on both the dev server and the production build.
 - Browser walkthrough (Playwright): admin flows, editor drag/resize/undo/save, TV pairing with a wrong then right code,
   persistence across reload.
 

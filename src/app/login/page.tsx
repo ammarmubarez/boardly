@@ -1,6 +1,7 @@
 "use client";
 import { useState } from "react";
 import { api } from "@/lib/client";
+import { afterLogin } from "@/lib/after-login";
 import { AppSetup } from "@/components/AppSetup";
 import { Field } from "@/components/ui";
 
@@ -15,7 +16,7 @@ export default function LoginPage() {
     setBusy(true); setError("");
     try {
       await api("POST", "/api/auth/login", { email, password });
-      window.location.href = "/admin";
+      window.location.href = afterLogin(new URLSearchParams(window.location.search).get("next"));
     } catch (err: any) {
       setError(err.message); setBusy(false);
     }

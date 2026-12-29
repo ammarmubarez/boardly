@@ -705,7 +705,7 @@ export function ConnectTvButton({ locationId, screens, menus, defaultMenuId, sec
               </button>
               <button type="button" className="way" onClick={() => setMode("code")}>
                 <span><b>The TV already shows a code</b>
-                  <small>The Boardly app is open on the TV.</small></span>
+                  <small>The Boardly app is open on the TV. Scan the square code with your phone, or type the letters here.</small></span>
               </button>
             </div>
             <div className="dialog-foot inner">
@@ -744,7 +744,7 @@ export function ConnectTvButton({ locationId, screens, menus, defaultMenuId, sec
               <li>If the TV asks, allow Downloader to install apps (turn it on, then press Back). Choose <b>Install</b>, then <b>Open</b>.
                 <span className="muted small"> If Play Protect warns about the app, choose <i>Install anyway</i>.</span></li>
               <li>Boardly asks once to <b>come back after a power cut</b>: choose <i>Open setting</i>, turn it on for Boardly, press Back.</li>
-              <li>The TV shows a 6-character code. Type it on the next step.</li>
+              <li>The TV shows a code. Scan it with your phone&apos;s camera, or type its 6 characters on the next step.</li>
             </ol>
             <div className="dialog-foot inner">
               {canInstall && <button type="button" className="linkish toolbar-start" onClick={() => { setError(""); setMode("install"); }}>Install from this computer instead</button>}
@@ -773,7 +773,7 @@ export function ConnectTvButton({ locationId, screens, menus, defaultMenuId, sec
           }); }}>
             {installed
               ? <p className="ok-note">Installed and opened on the TV at {installed}. It now shows a 6-character code; type it here.</p>
-              : <p className="dialog-lead">Open the Boardly app on the TV. It shows a 6-character code; type it here.
+              : <p className="dialog-lead">Open the Boardly app on the TV. It shows a 6-character code; type it here, or scan the square code with your phone&apos;s camera.
                   {" "}App not on the TV yet? <button type="button" className="linkish" onClick={() => { setError(""); setMode("app"); }}>Install it on the TV</button></p>}
             <Field label="Code on the TV">
               <input className="pair-input" value={clean.length > 3 ? `${clean.slice(0, 3)} ${clean.slice(3)}` : clean} onChange={(e) => setCode(e.target.value)}

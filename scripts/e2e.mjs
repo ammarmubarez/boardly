@@ -938,4 +938,87 @@ check("TV app downloads without signing in", apk.status === 200 && apk.headers.g
   check("search: an exact match isn't mixed with near ones", find(["Mocha", "Matcha", "Latte"], "mocha", (s) => s).join() === "Mocha");
 }
 
+// ------------------------------------------------------------ search from anywhere, copy a store, drafts, scan to connect
+{
+  const [a, b] = [new Client(), new Client()];
+  const made = (await admin.req("POST", "/api/orgs", { name: `Copy Cafe ${suffix}`, ownerEmail: `copy-${suffix}@test.dev`, ownerName: "Copy Owner", ownerPassword: "password123" })).data;
+  await a.login({ email: `copy-${suffix}@test.dev`, password: "password123" });
+  await b.login({ email: `other-${suffix}@test.dev`, password: "password123" });
+  const page = async (who, path) => { const r = await fetch(BASE + path, { headers: { cookie: who.cookie }, redirect: "manual" }); return { status: r.status, to: r.headers.get("location") ?? "", html: await r.text() }; };
+
+  check("scan: a temporary password is replaced first, then back to the TV", (await page(a, "/connect/K7Q4MD")).to.endsWith(`/password?next=${encodeURIComponent("/connect/K7Q4MD")}`));
+  await a.req("POST", "/api/account/password", { current: "password123", next: "password456" });
+
+  // a store to copy: its own menu, a price of its own on a shared one, hours, two TVs of which one is connected
+  const src = (await a.req("POST", "/api/locations", { name: "Café Élan", city: "Austin", timezone: "America/Chicago" })).data;
+  const shared = (await a.req("POST", "/api/menus", { name: "Shared board", template: "cafe" })).data;
+  const own = (await a.req("POST", "/api/menus", { name: "Drinks – Café Élan", template: "cafe", locationId: src.id })).data;
+  await a.req("PATCH", `/api/locations/${src.id}`, { defaultMenuId: own.id });
+  await a.req("POST", `/api/locations/${src.id}/screens`, { name: "Counter", menuId: own.id });
+  await a.req("POST", `/api/locations/${src.id}/screens`, { name: "Window", menuId: shared.id });
+  const priced = (await a.req("GET", `/api/menus/${shared.id}`)).data;
+  const listed = priced.design.slides.flatMap((s) => s.elements).find((e) => e.type === "menu");
+  const item = listed.items[0];
+
+  // search
+  const hits = async (who, t) => (await who.req("GET", `/api/search?q=${encodeURIComponent(t)}`)).data?.groups.flatMap((g) => g.hits) ?? [];
+  check("search all: a store by its name, without its accents", (await hits(a, "cafe elan")).some((h) => h.kind === "store" && h.id === src.id));
+  check("search all: a TV with its store", (await hits(a, "window elan")).some((h) => h.kind === "tv" && h.title === "Window" && h.href.includes(`${src.id}?tv=`)));
+  check("search all: a menu", (await hits(a, "shared board")).some((h) => h.kind === "menu" && h.href === `/editor/${shared.id}`));
+  check("search all: an item opens its store's prices", (await hits(a, item.name)).some((h) => h.kind === "item" && h.title === item.name && h.href.startsWith(`/admin/locations/${src.id}/prices?q=`)));
+  check("search all: another franchise finds none of it", (await hits(b, "cafe elan")).length === 0 && (await hits(b, "shared board")).length === 0);
+  check("search all: signed out gets nothing", (await new Client().req("GET", "/api/search?q=cafe")).status === 401);
+
+  // copy a store
+  const copy = await a.req("POST", "/api/locations", { name: "Second", like: src.id });
+  const stores = (await a.req("GET", "/api/locations")).data, two = stores.find((x) => x.id === copy.data?.id), one = stores.find((x) => x.id === src.id);
+  const menus = (await a.req("GET", "/api/menus")).data, mine = menus.find((m) => m.location_id === two?.id);
+  check("copy a store: the same TVs, on its own copy of the menu", copy.status === 201 && two.screens.map((t) => t.name).sort().join() === "Counter,Window"
+    && two.screens.find((t) => t.name === "Counter").menu_id === mine?.id && two.screens.find((t) => t.name === "Window").menu_id === shared.id && two.default_menu_id === mine.id, JSON.stringify(two));
+  check("copy a store: the copy is named after the new store", mine?.name === "Drinks – Second", mine?.name);
+  check("copy a store: its time zone comes along, its code doesn't", copy.data.timezone === "America/Chicago" && two.enroll_code !== one.enroll_code && !("tv_pin_hash" in copy.data));
+  await a.req("DELETE", `/api/menus/${mine.id}`);
+  check("copy a store: changing it leaves the first store alone", (await a.req("GET", `/api/menus/${own.id}`)).status === 200);
+  check("copy a store: not another franchise's", (await b.req("POST", "/api/locations", { name: "Mine now", like: src.id })).status === 400);
+
+  // drafts
+  const live = async () => (await a.req("GET", `/api/menus/${shared.id}`)).data;
+  const v1 = await live(), edited = structuredClone(v1.design);
+  edited.slides[0].background = "#010203";
+  const d1 = await a.req("PUT", `/api/menus/${shared.id}/draft`, { name: "Shared board 2", design: edited, version: v1.version, rev: 0 });
+  check("drafts: saved without the menu changing", d1.status === 200 && d1.data.rev === 1 && (await live()).version === v1.version && (await live()).name === "Shared board");
+  check("drafts: two people don't write over each other", (await a.req("PUT", `/api/menus/${shared.id}/draft`, { name: "x", design: edited, version: v1.version, rev: 0 })).status === 409);
+  check("drafts: not for another franchise", (await b.req("PUT", `/api/menus/${shared.id}/draft`, { name: "x", design: edited, version: v1.version, rev: 1 })).status === 404 && (await b.req("DELETE", `/api/menus/${shared.id}/draft`)).status === 404);
+  check("drafts: a design that isn't one is refused", (await a.req("PUT", `/api/menus/${shared.id}/draft`, { name: "x", design: {}, version: v1.version, rev: 1 })).status === 400);
+  // a price changes on the live menu meanwhile: the draft opens with it
+  const repriced = structuredClone(v1.design);
+  repriced.slides.flatMap((s) => s.elements).find((e) => e.type === "menu").items[0].price = "98.76";
+  await a.req("PUT", `/api/menus/${shared.id}`, { version: v1.version, design: repriced });
+  const opened = (await page(a, `/editor/${shared.id}`)).html;
+  check("drafts: the editor opens on the draft, with prices that changed since", opened.includes("#010203") && opened.includes("98.76") && opened.includes("1 price that changed since") === false && opened.includes("Shared board 2"));
+  const v2 = await live();
+  await a.req("PUT", `/api/menus/${shared.id}`, { version: v2.version, name: "Shared board 2", design: edited, draft: 1 });
+  check("drafts: publishing ends the draft", (await live()).name === "Shared board 2" && (await a.req("PUT", `/api/menus/${shared.id}/draft`, { name: "y", design: edited, version: (await live()).version, rev: 0 })).data?.rev === 1);
+  check("drafts: discarded", (await a.req("DELETE", `/api/menus/${shared.id}/draft`)).status === 200 && !(await page(a, `/editor/${shared.id}`)).html.includes("draft-pill"));
+
+  // the QR code on a new TV
+  const { qrCode } = await import("../src/lib/qr.ts");
+  const qr = qrCode("https://boardly.example/connect/K7Q4MD"), n = qr.length;
+  const finder = (x, y) => [0, 1, 2, 3, 4, 5, 6].every((i) => qr[y][x + i] && qr[y + 6][x + i] && qr[y + i][x] && qr[y + i][x + 6]) && !qr[y + 1][x + 1] && qr[y + 3][x + 3];
+  check("scan: a QR code of the right size, with its three corners", n === 29 && finder(0, 0) && finder(n - 7, 0) && finder(0, n - 7) && qrCode("x".repeat(107)) === null);
+  const token = `scan-${suffix}-`.padEnd(40, "t"), tv = new Client();
+  const { code } = (await tv.req("POST", "/api/device/pair", { token })).data;
+  const out = await page(new Client(), `/connect/${code}`);
+  check("scan: signed out goes to the login and back", [302, 303, 307].includes(out.status) && out.to.endsWith(`/login?next=${encodeURIComponent(`/connect/${code}`)}`), out.to);
+  const phone = await page(a, `/connect/${code}`);
+  check("scan: the phone offers their stores only", phone.status === 200 && phone.html.includes("Café Élan") && !phone.html.includes("Cafe One"));
+  check("scan: a code no TV shows has run out", (await page(a, "/connect/ZZZZZZ")).html.includes("This code has run out"));
+  const { afterLogin } = await import("../src/lib/after-login.ts");
+  check("scan: the login follows nothing but that page", afterLogin(`/connect/${code}`) === `/connect/${code}` && ["https://evil.example", "//evil.example", "/connect/../admin", "/connect/a?b=c", null].every((x) => afterLogin(x) === "/admin"));
+  const counter = one.screens.find((t) => t.name === "Counter").id;
+  check("scan: another franchise can't take the TV into this store", (await b.req("POST", `/api/locations/${src.id}/pair`, { code, screenId: counter })).status === 404);
+  check("scan: connected", (await a.req("POST", `/api/locations/${src.id}/pair`, { code, screenId: counter })).status === 201 && (await tv.req("GET", "/api/device/pair", null, { authorization: `Bearer ${token}` })).data?.paired === true);
+  check("scan: the code works once", (await page(a, `/connect/${code}`)).html.includes("This code has run out"));
+}
+
 console.log(`\n${passed} checks passed${process.exitCode ? ", with FAILURES" : ""}`);

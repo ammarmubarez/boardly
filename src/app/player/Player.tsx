@@ -1,10 +1,11 @@
 "use client";
 import "./sim"; // the TV simulator, when this page runs inside it
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { canvasOf, movieOf, sceneIndex, type Design } from "@/lib/design";
 import { Slideshow, type Rotation } from "@/components/Slideshow";
 import { ClockEpoch } from "@/components/SlideView";
 import { measure, serverNow } from "@/lib/clock";
+import { qrCode } from "@/lib/qr";
 import { PLAYER_VERSION } from "@/lib/player-version";
 import { appHeader, followMove, ls, native } from "./native";
 import { TvStage } from "./TvStage";
@@ -315,12 +316,25 @@ function sendSnapshot(token: string, etag: string, now: { slide: number; slides:
 
 interface Choice { id: string; name: string }
 
+/** The code a phone's camera reads: black on white, with the empty border it needs. */
+function Qr({ text }: { text: string }) {
+  const rows = useMemo(() => (text ? qrCode(text) : null), [text]);
+  const n = (rows?.length ?? 33) + 8;
+  return (
+    <svg className="qr" viewBox={`0 0 ${n} ${n}`} shapeRendering="crispEdges" role="img" aria-label="QR code to connect this TV" data-text={text}>
+      <rect width={n} height={n} fill="#fff" />
+      {rows && <path fill="#000" d={rows.flatMap((r, y) => r.map((on, x) => (on ? `M${x + 4} ${y + 4}h1v1h-1z` : ""))).join("")} />}
+    </svg>
+  );
+}
+
 function EnrollScreen({ onDone }: { onDone: () => void }) {
   const [digits, setDigits] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [pick, setPick] = useState<{ locationName: string; options: Choice[] } | null>(null);
   const [pairCode, setPairCode] = useState("");
+  const [site, setSite] = useState("");
   const done = useRef(onDone);
   done.current = onDone;
 
@@ -339,7 +353,7 @@ function EnrollScreen({ onDone }: { onDone: () => void }) {
         if (stopped) return;
         if (followMove(d.moveTo)) return;
         if (d.paired) return paired();
-        if (d.code) setPairCode(d.code);
+        if (d.code) { setPairCode(d.code); setSite(d.site || ""); }
         else {
           const r2 = await fetch("/api/device/pair", {
             method: "POST", headers: { "content-type": "application/json" },
@@ -348,7 +362,7 @@ function EnrollScreen({ onDone }: { onDone: () => void }) {
           const d2 = await r2.json();
           if (stopped) return;
           if (d2.paired) return paired();
-          setPairCode(d2.code || "");
+          setPairCode(d2.code || ""); setSite(d2.site || "");
         }
       } catch { /* server unreachable: keep the last code and try again */ }
       if (!stopped) timer = setTimeout(tick, PAIR_POLL_MS);
@@ -417,9 +431,10 @@ function EnrollScreen({ onDone }: { onDone: () => void }) {
       <h1>Connect this screen</h1>
       <div className="enroll-cols">
         <section className="enroll-col">
-          <p className="lead">On your laptop, open the store in Boardly,<br />click <b>Connect a TV</b> and type:</p>
+          <p className="lead"><b>Scan with your phone&apos;s camera</b><br />and choose which TV this is</p>
+          <Qr text={pairCode ? `${site || window.location.origin}/connect/${pairCode}` : ""} />
+          <p className="hint">On a computer: open the store in Boardly, click <b>Connect a TV</b> and type</p>
           <div className="pair-code" aria-live="polite">{pairCode ? `${pairCode.slice(0, 3)} ${pairCode.slice(3)}` : "· · ·"}</div>
-          <p className="hint">Then choose which screen this TV is. That's all.</p>
         </section>
         <div className="enroll-or"><span>or</span></div>
         <section className="enroll-col">
