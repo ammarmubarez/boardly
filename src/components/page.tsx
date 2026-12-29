@@ -14,9 +14,9 @@ export function PageHead({ title, sub, actions, crumb }: { title: ReactNode; sub
   );
 }
 
-export function Section({ title, sub, aside, children, className = "" }: { title: ReactNode; sub?: ReactNode; aside?: ReactNode; children: ReactNode; className?: string }) {
+export function Section({ title, sub, aside, children, className = "", id }: { title: ReactNode; sub?: ReactNode; aside?: ReactNode; children: ReactNode; className?: string; id?: string }) {
   return (
-    <section className={`sec ${className}`}>
+    <section id={id} className={`sec ${className}`}>
       <div className="sec-head">
         <div><h2>{title}</h2>{sub && <p>{sub}</p>}</div>
         {aside && <div className="sec-aside">{aside}</div>}
@@ -51,4 +51,25 @@ export function Empty({ title, text, action, icon = "screen" }: { title: string;
 
 export function StatusPill({ tone, children }: { tone: "on" | "off" | "wait" | "none"; children: ReactNode }) {
   return <span className={`pill ${tone}`}>{children}</span>;
+}
+
+/** Square's settings: a card of rows, each a name, what it's set to, and what to press. */
+export function SetCard({ title, sub, children, id }: { title: string; sub?: ReactNode; children: ReactNode; id?: string }) {
+  return (
+    <section className="set-card" id={id}>
+      <h2 className="set-title">{title}</h2>
+      {sub && <p className="muted small">{sub}</p>}
+      {children}
+    </section>
+  );
+}
+export function SetRow({ label, children, action }: { label: string; children?: ReactNode; action?: ReactNode }) {
+  return <div className="set-row"><div><b>{label}</b><div className="set-val">{children}</div></div>{action}</div>;
+}
+/** A settings row that opens its own page. */
+export function SetLink({ label, children, href }: { label: string; children?: ReactNode; href: string }) {
+  return (
+    <Link className="set-row set-link" href={href}><div><b>{label}</b><div className="set-val">{children}</div></div>
+      <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="m9 6 6 6-6 6" /></svg></Link>
+  );
 }

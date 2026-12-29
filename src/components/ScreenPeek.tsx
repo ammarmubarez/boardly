@@ -68,7 +68,7 @@ export function ScreenPeek({ screenId, name, open, onClose }: { screenId: string
         ) : snap.state === "home" ? (
           <div className="peek-empty">The TV&apos;s Home screen is open (someone pressed the remote). The menu comes back when it&apos;s closed.</div>
         ) : snap.state === "no-menu" || !slide ? (
-          <div className="peek-empty">The TV is connected but has no menu to show. Choose one for it in the Menu column.</div>
+          <div className="peek-empty">The TV is connected but has no menu to show. Choose one with Change menu.</div>
         ) : (
           <div className="peek-slide"><MenuThumb slide={slide} screen={snap.design?.screen} w={VIEW_W} /></div>
         )}

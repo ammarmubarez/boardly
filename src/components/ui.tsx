@@ -18,16 +18,23 @@ export function useOutsideTap(onClose: () => void) {
   };
 }
 
+/** open dialogs, the last one on top: Escape closes only that one */
+const stack: object[] = [];
+
 export function Modal({ open, onClose, title, children, footer, width = 520 }: {
   open: boolean; onClose: () => void; title: string; children: ReactNode; footer?: ReactNode; width?: number;
 }) {
+  const closing = useRef(onClose);
+  useEffect(() => { closing.current = onClose; });
   useEffect(() => {
     if (!open) return;
-    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
+    const me = {};
+    stack.push(me);
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape" && stack[stack.length - 1] === me) closing.current(); };
     window.addEventListener("keydown", onKey);
     document.body.style.overflow = "hidden";
-    return () => { window.removeEventListener("keydown", onKey); document.body.style.overflow = ""; };
-  }, [open, onClose]);
+    return () => { stack.splice(stack.indexOf(me), 1); window.removeEventListener("keydown", onKey); if (!stack.length) document.body.style.overflow = ""; };
+  }, [open]);
   const outside = useOutsideTap(onClose);
   if (!open) return null;
   return (

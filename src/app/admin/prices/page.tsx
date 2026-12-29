@@ -1,44 +1,31 @@
-import Link from "next/link";
 import { redirect } from "next/navigation";
 import { requireUser } from "@/lib/auth";
-import { q } from "@/lib/db";
-import { priceBook } from "@/lib/queries";
+import { currentOrg } from "@/lib/current-org";
+import { listLocations, priceBook } from "@/lib/queries";
 import { aiFor } from "@/lib/ai-config";
-import { PageHead, Empty } from "@/components/page";
-import { OrgPicker, PriceBoard } from "@/components/PriceBoard";
+import { Empty, PageHead } from "@/components/page";
+import { PriceBoard } from "@/components/PriceBoard";
+import { StorePrices } from "@/components/StorePrices";
+import { PriceScope } from "@/components/PriceScope";
 
-/** Franchise prices: the price every store charges unless it sets its own. One store's prices live on that store. */
-export default async function FranchisePricesPage({ searchParams }: { searchParams: Promise<{ org?: string }> }) {
+/** Prices: what every store charges, or one store's, picked at the top. */
+export default async function PricesPage({ searchParams }: { searchParams: Promise<{ org?: string; store?: string }> }) {
   const u = await requireUser();
   if (u.role === "location_manager") redirect(`/admin/locations/${u.location_id}/prices`);
-  const orgs = u.role === "platform_admin"
-    ? await q<{ id: string; name: string }>("select id, name from organizations order by name")
-    : [];
-  const orgId = u.role === "platform_admin" ? ((await searchParams).org || orgs[0]?.id) : u.org_id;
-  const book = orgId ? await priceBook(u, orgId) : null;
-
-  const switcher = orgs.length > 1 && (orgs.length <= 5 ? (
-    <nav className="tabs" aria-label="Franchise">
-      {orgs.map((o) => <Link key={o.id} href={`/admin/prices?org=${o.id}`} className={`tab${o.id === orgId ? " on" : ""}`} aria-current={o.id === orgId ? "page" : undefined}>{o.name}</Link>)}
-    </nav>
-  ) : <OrgPicker orgs={orgs} current={orgId!} />);
+  const wanted = await searchParams;
+  const orgId = (u.role === "platform_admin" && wanted.org) || (await currentOrg()).org?.id;
+  if (!orgId) redirect("/admin");
+  const stores = await listLocations(u, orgId);
+  const store = stores.find((s) => s.id === wanted.store);
+  const book = store ? null : await priceBook(u, orgId);
+  const shared = !!book?.menus.some((m) => m.entries.length);
   return (
     <>
-      <PageHead
-        crumb={u.role === "platform_admin" && book
-          ? <><Link href="/admin">Home</Link><i>/</i><Link href={`/admin/orgs/${book.org.id}`}>{book.org.name}</Link><i>/</i><span>Prices</span></>
-          : <><Link href="/admin">Home</Link><i>/</i><span>Franchise prices</span></>}
-        title="Franchise prices"
-        sub={book ? `What every ${book.org.name} store charges, unless a store sets its own` : undefined}
-        actions={orgs.length > 5 ? switcher : undefined} />
-      {orgs.length <= 5 && switcher}
-      {!book ? (
-        <Empty title="No franchise yet" text="Create a franchise and a menu, and its prices show up here." />
-      ) : !book.menus.some((m) => m.entries.length) ? (
-        <Empty icon="menu" title="No franchise prices yet" text="Add a price table or price list to a franchise menu and its prices show up here, ready to change for every store at once. Menus made for one store are priced on that store's Prices tab." />
-      ) : (
-        <PriceBoard book={book} ai={!!(await aiFor(book.org.id))} />
-      )}
+      <PageHead title="Prices" sub={store ? `What ${store.name} charges` : "What every store charges, unless a store has its own price"}
+        actions={stores.length > 0 && <PriceScope stores={stores.map(({ id, name }) => ({ id, name }))} current={store?.id ?? ""} />} />
+      {store ? <StorePrices u={u} loc={store} />
+        : shared ? <PriceBoard book={book!} ai={!!(await aiFor(orgId))} />
+        : <Empty icon="menu" title="No shared prices yet" text={stores.length ? "Prices on a menu made for every store show up here. For a menu made for one store, pick that store at the top." : "Add a menu with a price list and its prices show up here."} />}
     </>
   );
 }

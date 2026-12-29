@@ -178,7 +178,19 @@ check("Team page opens for the owner", (await page(owner, "/admin/team")).status
 check("owner opens their franchise page", (await page(owner, `/admin/orgs/${org.id}`)).status === 200);
 check("owner opens their franchise's AI tab", (await page(owner, `/admin/orgs/${org.id}/ai`)).status === 200);
 check("owner can't open another franchise's page", (await page(owner, `/admin/orgs/${otherOrg.id}`)).status === 404);
-check("owner's Stores page goes to their franchise", (await page(owner, "/admin/locations")).to.endsWith(`/admin/orgs/${org.id}`));
+{
+  const full = async (c, path) => { const r = await fetch(BASE + path, { headers: { cookie: c.cookie }, redirect: "manual" }); return { status: r.status, text: await r.text() }; };
+  const stores = await full(owner, "/admin/locations"), menus = await full(owner, "/admin/menus"), set = await full(owner, `/admin/locations/${locB.id}/settings`);
+  check("owner's Stores page lists their stores only", stores.status === 200 && stores.text.includes(locA.name) && stores.text.includes(locB.name) && !stores.text.includes(otherOrg.name));
+  check("owner's Menus page has the franchise's menus and each store's own", menus.status === 200 && menus.text.includes(storeMenu.name) && menus.text.includes(menu.name) && menus.text.includes("New menu"));
+  check("a store's Settings tab leads to Point of sale and AI", set.status === 200 && set.text.includes(`/admin/locations/${locB.id}/pos`) && set.text.includes(`/admin/locations/${locB.id}/ai`));
+  check("a manager opens only their own store's Settings", (await page(mgr, `/admin/locations/${locB.id}/settings`)).status === 200 && (await page(mgr, `/admin/locations/${locA.id}/settings`)).status === 404);
+  check("the Franchises page is the Boardly team's", (await page(owner, "/admin/franchises")).status === 404 && (await page(admin, "/admin/franchises")).status === 200);
+  // the switcher's cookie never opens a franchise the login may not see
+  check("the franchise switcher can't open another franchise", (await full({ cookie: `${owner.cookie}; boardly_org=${otherOrg.id}` }, "/admin")).text.includes(org.name)
+    && !(await full({ cookie: `${owner.cookie}; boardly_org=${otherOrg.id}` }, "/admin")).text.includes(otherOrg.name));
+  check("an admin works in the franchise they switched to", (await full({ cookie: `${admin.cookie}; boardly_org=${org.id}` }, "/admin/locations")).text.includes(locB.name));
+}
 check("old AI page goes to the franchise's AI tab", (await page(owner, "/admin/ai")).to.endsWith(`/admin/orgs/${org.id}/ai`));
 check("store manager can't open the franchise page", (await page(mgr, `/admin/orgs/${org.id}`)).status === 404);
 check("owner renames their franchise", (await owner.req("PATCH", `/api/orgs/${org.id}`, { name: `Test Pizza Co ${suffix}` })).data?.name === `Test Pizza Co ${suffix}`);
@@ -364,8 +376,8 @@ check("reject html upload", (await owner.req("POST", "/api/assets", badFd)).stat
       check("a deleted file is gone", (await fetch(`${BASE}/api/assets/${id}`)).status === 404);
       const forStore = await owner.req("POST", "/api/assets", { orgId: org.id, locationId: locB.id, filename: "store.png", type: "image/png", size: 10 });
       await fetch(`${BASE}/api/assets/${forStore.data.id}?n=0`, { method: "PUT", body: new Uint8Array(10), headers: { cookie: owner.cookie } });
-      const home = await (await fetch(`${BASE}/admin`, { headers: { cookie: admin.cookie } })).text();
-      check("home shows the database's storage and each franchise's files", home.includes("Everything Boardly keeps is in one database") && home.includes("Pictures and videos by franchise and store"));
+      const home = await (await fetch(`${BASE}/admin/analytics`, { headers: { cookie: admin.cookie } })).text();
+      check("analytics shows the database's storage and each franchise's files", home.includes("Everything Boardly keeps is in one database") && home.includes("Pictures and videos by franchise and store"));
     }
     check("a file over 150 MB is refused before it's sent", (await owner.req("POST", "/api/assets", { orgId: org.id, filename: "huge.mov", type: "video/quicktime", size: 151 * 1024 * 1024 })).status === 400);
   }
@@ -553,8 +565,8 @@ check("alerts: a person turns their emails off", (await mgr.req("PATCH", "/api/a
   && (await mgr.req("PATCH", "/api/account", { alertEmails: "no" })).status === 400);
 check("alerts: only the platform admin runs the check by hand", (await owner.req("POST", "/api/alerts/check")).status === 403
   && (await admin.req("POST", "/api/alerts/check")).status === 200);
-const storeHtml = await (await fetch(`${BASE}/admin/locations/${locB.id}`, { headers: { cookie: owner.cookie } })).text();
-check("alerts: the store page shows its opening hours", storeHtml.includes("Opening hours") && storeHtml.includes("Mon–Thu 7:00 AM – 9:00 PM"));
+const storeHtml = await (await fetch(`${BASE}/admin/locations/${locB.id}/settings`, { headers: { cookie: owner.cookie } })).text();
+check("alerts: the store's settings show its opening hours", storeHtml.includes("Opening hours") && storeHtml.includes("Mon–Thu 7:00 AM – 9:00 PM"));
 
 check("disconnect keeps the screen", (await owner.req("POST", `/api/screens/${tv1.id}/disconnect`)).status === 200);
 check("disconnected TV is signed out", (await devA.req("GET", "/api/device/config", null, authA)).status === 401);
@@ -684,8 +696,8 @@ check("TV app downloads without signing in", apk.status === 200 && apk.headers.g
     && (await owner.req("PUT", `/api/locations/${locB.id}/tv-pin`, { pin: "1111" })).status === 400);
   check("TV editor PIN: another franchise can't set it", (await other.req("PUT", `/api/locations/${locB.id}/tv-pin`, { pin: "4821" })).status !== 200);
   check("TV editor PIN: the store manager sets it", (await mgr.req("PUT", `/api/locations/${locB.id}/tv-pin`, { pin: "4821" })).status === 200);
-  const pinPage = await fetch(BASE + `/admin/locations/${locB.id}`, { headers: { cookie: mgr.cookie } }).then((r) => r.text());
-  check("store page shows the PIN is on, never the PIN or its hash", pinPage.includes("With a PIN") && !pinPage.includes("scrypt$"));
+  const pinPage = await fetch(BASE + `/admin/locations/${locB.id}/settings`, { headers: { cookie: mgr.cookie } }).then((r) => r.text());
+  check("the store's settings show the PIN is on, never the PIN or its hash", pinPage.includes("With a PIN") && !pinPage.includes("scrypt$"));
   check("TV editor: locked before the PIN", (await tvB.req("GET", "/api/device/editor", null, authTvB)).data.unlocked === false
     && (await tvB.req("POST", "/api/device/editor/save", { menuId: menu.id, design: {} }, authTvB)).status === 403);
   check("TV editor: a wrong PIN is refused", (await tvB.req("POST", "/api/device/editor/unlock", { pin: "1234" }, authTvB)).status === 400);
@@ -718,8 +730,8 @@ check("TV app downloads without signing in", apk.status === 200 && apk.headers.g
   const open1 = (await tvB.req("GET", "/api/device/editor", null, authTvB)).data;
   check("TV editor: with no PIN it's open straight away", open1.unlocked === true && open1.noPin === true && !!open1.menu?.id, JSON.stringify(open1).slice(0, 120));
   check("TV editor: with no PIN, saving works without unlocking", (await tvB.req("POST", "/api/device/editor/save", { menuId: open1.menu.id, version: open1.menu.version, design: open1.menu.design }, authTvB)).status === 200);
-  const openPage = await fetch(BASE + `/admin/locations/${locB.id}`, { headers: { cookie: mgr.cookie } }).then((r) => r.text());
-  check("store page says anyone with the remote can edit", openPage.includes("On, no PIN") && openPage.includes("Set a PIN"));
+  const openPage = await fetch(BASE + `/admin/locations/${locB.id}/settings`, { headers: { cookie: mgr.cookie } }).then((r) => r.text());
+  check("the store's settings say anyone with the remote can edit", openPage.includes("On, no PIN") && openPage.includes("Set a PIN"));
   check("History shows the PIN was removed", (await owner.req("GET", `/api/activity?store=${locB.id}`)).data.items.some((a) => a.summary.includes("removed the TV editor PIN")));
   check("TV editor: turned off, it's locked again", (await mgr.req("PUT", `/api/locations/${locB.id}/tv-pin`, { pin: "" })).status === 200
     && (await tvB.req("GET", "/api/device/editor", null, authTvB)).data.pinSet === false
@@ -833,7 +845,7 @@ check("TV app downloads without signing in", apk.status === 200 && apk.headers.g
   const tvsPage = await html("/admin/tvs");
   check("hw: the TVs page lists the TV with its serial", tvsPage.includes("SN-778") && tvsPage.includes("Helper TV"));
   const home = await html("/admin");
-  check("hw: home has a TVs offline tile that opens the list", home.includes("TVs offline") && home.includes('href="/admin/tvs"'));
+  check("hw: home says how many TVs are on or offline, and opens the list", /TVs? (is|are) (offline|on)|All \d+ TVs are on/.test(home) && home.includes('href="/admin/tvs"'));
   check("hw: another franchise can't set them", (await other.req("PATCH", `/api/screens/${hwId}`, { serial: "X123" })).status === 404);
   await owner.req("POST", `/api/screens/${hwId}/disconnect`);
   const gone = (await owner.req("GET", `/api/screens/${hwId}/diag`)).data;

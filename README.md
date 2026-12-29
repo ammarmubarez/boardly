@@ -39,15 +39,32 @@ and **text size** (Default / Large / Larger, which zooms the dashboard but not t
 once. The look is saved to the login (`users.theme`, `users.appearance`), so it follows the person to any browser, and is
 kept in the `boardly_theme` / `boardly_look` cookies so the first frame is already drawn in it.
 
+### Finding your way around
+
+The sidebar has one page per job, all about the franchise named at the top. Boardly's team switches franchise there
+(kept in the `boardly_org` cookie; `src/lib/current-org.ts` checks who may see it).
+
+| Page | What it's for |
+|---|---|
+| **Home** | every TV as a picture of what it shows, store by store. Press a TV to edit its menu, show another one, see it live, or fix it. *List* shows the same TVs with serial numbers and app versions |
+| **Menus** | every menu as a picture: press one to edit it; ··· → *Show on TVs…* puts it on several TVs at once |
+| **Prices** | every store's prices, or one store's (picked at the top right), laid out like the menu |
+| **Files** | uploaded pictures and videos |
+| **Stores** | the stores; each opens on tabs: TVs, Menus, Prices, History, Settings (details, opening hours, store code, editor PIN, point of sale, AI, managers) |
+| **Team**, **History**, **Settings** | logins; every change with Undo; the logo screen, owners, TV alerts & updates, AI assistant |
+
+Boardly's team also has **Franchises** (every franchise with its stores and TVs folded under it) and **Analytics**
+(including hosting usage and storage). A store manager's sidebar has only their store: TVs, Menus, Prices, History, Settings.
+
 A menu is either **franchise-wide** (owner designs once, any store can show it) or **store-only**.
-Menus are managed on each store's page and on the franchise page (there is no separate Menus page).
+Menus are managed on **Menus** (all of them) and on each store's **Menus** tab (the ones that store can show).
 A store has a *default menu*; any single screen can override it.
 
 ## How a store gets connected
 
-1. You create the franchise (and owner login) with **Home → Create franchise**. Then click **Add store** (on Home, Stores or the franchise page). One dialog takes the store's name, address, phone and time zone, and which menu its TVs show: a franchise-wide menu, a copy of another location's menu, a new menu from a template, or "later". **Save & add another** keeps the dialog open for brands with many locations. A new store page shows a setup checklist until it has details, a menu, a screen and a connected TV.
-2. Each store has an **8-digit code** (Store page → *Store code*). Give it to the store.
-3. Optionally define the store's **screens** ahead of time (Store page → *Add a screen*, e.g. "TV 1 – Drinks", "TV 2 – Food"), each with its own menu.
+1. You create the franchise (and owner login) with **Create franchise** (on Franchises, or the switcher at the top of the sidebar). Then click **Add store** on Stores. One dialog takes the store's name, address, phone and time zone, and which menu its TVs show: a franchise-wide menu, a copy of another location's menu, a new menu from a template, or "later". **Save & add another** keeps the dialog open for brands with many locations. A new store page shows a setup checklist until it has details, a menu, a screen and a connected TV.
+2. Each store has an **8-digit code** (on Stores, and in the store's Settings). Give it to the store.
+3. Optionally define the store's **screens** ahead of time (*Connect a TV* → *Add it now, connect it later*, e.g. "TV 1 – Drinks", "TV 2 – Food"), each with its own menu.
 4. Connect each TV. Either way works, and the TV's setup screen offers both:
    - **From a laptop (no remote needed):** open the Boardly app on the TV. It shows a 6-character code (e.g. `XUJ WMN`, valid 15 minutes, then a new one). On the store page click **Connect a TV**, type the code, and pick which screen it is (an existing one, which replaces any TV already on it, or a new screen with its name and menu). The TV switches over within ~3 seconds.
    - **On the TV with the remote:** type the store's 8-digit code. If the store has unpaired screens, the TV asks **"Which screen is this?"** (or *Add as a new screen*). With no screens defined, the TV just appears as "Screen N".
@@ -55,9 +72,9 @@ A store has a *default menu*; any single screen can override it.
    The TV's setup screens are drawn on a 1920×1080 canvas scaled to the TV, so they fit the 960×540 viewport many 1080p Android TV boxes report.
 5. Assign a menu per screen (screens without one show the store default). Edits go live on the TVs within ~30 seconds.
 
-Everything after pairing is done from the dashboard, on the store's page. Each row is a TV: click its name to rename it (or ⋯ → *Rename*), and the **Showing** dropdown sets its menu. **Swap with another TV…** (⋯ menu) trades names and menus between two TVs if they got mixed up. TVs check in every 30 s, so changes show within ~30 s; a check-in reads the full menu only when it changed. Rows also show the TV model (from its browser), e.g. *onn. 4K Streaming Box*. A store's **Menus** tab (or **All menus** next to the store's default on the Stores page) shows every menu that store can use, its own and the franchise-wide ones, as cards with a preview, the TVs showing each, and a **New menu** card that creates one and opens the editor.
+Everything after pairing is done from the dashboard, on Home or the store's page. Each card is a TV: press it for its window (rename it, edit or change its menu, see it live, serial number and MAC), or use its ⋯ menu. **Swap with another TV…** (⋯ menu) trades names and menus between two TVs if they got mixed up. TVs check in every 30 s, so changes show within ~30 s; a check-in reads the full menu only when it changed. The TV's window also shows its model (from its browser), e.g. *onn. 4K Streaming Box*. A store's **Menus** tab shows every menu that store can use, its own and the franchise-wide ones, as cards with a preview, the TVs showing each, and a **New menu** card that creates one and opens the editor.
 
-Each row has **Identify on TV** (a small banner with the TV's name in the top corner for 5 s, shown once per click), **Disconnect TV** (keeps the screen and its menu, so a replacement TV can claim it with the same code) and **Delete**. Deleting a screen disconnects its TV, which falls back to the code-entry screen.
+Each TV has **Identify on TV** (a small banner with the TV's name in the top corner for 5 s, shown once per click), **Disconnect TV** (keeps the screen and its menu, so a replacement TV can claim it with the same code) and **Delete**. Deleting a screen disconnects its TV, which falls back to the code-entry screen.
 *Generate new code* invalidates the old code for new screens; connected screens keep working.
 
 ## Run it locally
@@ -249,7 +266,7 @@ app itself (`android/`) do. After building a new app, copy the APK to `android/d
 `android/dist/version.json` (`versionCode`, `versionName`) so TVs see it. The app sends its version with each check-in
 (`x-boardly-app` header), and Analytics shows which TVs run which version.
 
-**Automatic updates overnight (app 0.6+).** Franchise page → **TV updates**: the owner turns automatic updates on and
+**Automatic updates overnight (app 0.6+).** Settings → **TV alerts & updates**: the owner turns automatic updates on and
 picks quiet hours (default 3:00–5:00 AM, in each store's own time zone; a store that closes at a different time can
 have its own). When `android/dist/version.json` is newer than a TV's app and the TV checks in during those hours,
 Boardly tells it to update quietly (`autoUpdate` in `/api/device/config`, `src/lib/tv-updates.ts`): the app
@@ -295,7 +312,7 @@ If all of those are quiet, the flicker is not drawn by the page: look at the box
 
 **Offline alerts during opening hours.** Each store has opening hours (store page → *Opening hours*; 7 AM – 9 PM
 every day until someone sets them; a closing time before the opening time runs past midnight, the same time for both is
-open 24 hours). The franchise's **TVs** tab turns alerts on or off and sets how long a TV must be offline first (5, 10
+open 24 hours). Settings → **TV alerts & updates** turns alerts on or off and sets how long a TV must be offline first (5, 10
 (default), 15, 30 or 60 minutes). Every minute the server (`src/instrumentation.ts` → `src/lib/alerts.ts`) looks for
 TVs that haven't checked in for that long, counting only time the store was open, so a TV switched on a few minutes
 after opening isn't news. Each outage is alerted once: the franchise's owners and that store's managers get one email
@@ -329,8 +346,8 @@ they all went quiet together it was the store's internet or power. Older apps (0
 Boardly's entries but can't tell a power cut from standby; app 0.8 reaches them in the quiet hours, or now with
 *Update the TV app*.
 
-**Which TVs are down, and each box's serial number and MAC.** The home page's **TVs offline** tile counts the TVs
-that aren't checking in (simulated ones left out) and opens **TVs** (`/admin/tvs`, `src/lib/tvs.ts`): every TV in the
+**Which TVs are down, and each box's serial number and MAC.** Home's title says how many TVs are offline, and
+its **List** view (`/admin/tvs`, `src/lib/tvs.ts`) has the details: every TV in the
 stores you can see, offline ones first, with its store and address, since when it's been offline (in the store's time,
 and whether that was during opening hours), its model and app, its serial number and MAC address, and its diagnostic
 log. Search finds a store, TV, serial or MAC. The red offline banner links there too.
@@ -477,8 +494,8 @@ background* → remove a black or a white background (`blend`); PNG, WebP and We
 stay so. Videos play on the editing canvas (looping), and picking a transition plays it there; *▶ Play from slide N*
 watches the menu as TVs show it.
 
-**Files.** A franchise's *Files* tab lists every picture and video it uploaded (from the editor, a new slideshow
-menu, or this tab: *Upload files*, or drop them on the page), with the store it belongs to, the menus that show it,
+**Files.** The *Files* page lists every picture and video it uploaded (from the editor, a new slideshow
+menu, or this page: *Upload files*, or drop them on the page), with the store it belongs to, the menus that show it,
 its size and when it came. Search, filter (Pictures, Videos, Not on a menu), click one to preview it, and per file or
 for the ticked ones: *New menu from these* (a full-screen slide each, then pick a look), *Add to a menu…* (slides at
 the end), *Download* or *Delete*. Deleting takes the file off every menu that shows it (a slide that was only that
@@ -487,10 +504,10 @@ Boardly's team delete any file. A store manager deletes the files uploaded for t
 file in the editor's Uploads panel, unless another store's or a franchise-wide menu shows it. A file uploaded from a
 store's own menu, or by its manager, is that store's (`assets.location_id`). An owner can let a store manager manage
 files (Team → *Edit name and access* → *Can manage files*, `users.manage_files`): they then get a *Files* item in the
-sidebar with this page (without the franchise's other tabs; new menus and *Add to a menu…* are for their store only),
+sidebar with this page (new menus and *Add to a menu…* are for their store only),
 and delete any of the franchise's files, as an owner does (`managesFiles()` in `src/lib/auth.ts`).
 
-**Storage (home page, Boardly's team).** How full the database is (`pg_database_size`, against the plan's 500 MB;
+**Storage (Analytics, Boardly's team).** How full the database is (`pg_database_size`, against the plan's 500 MB;
 `DB_LIMIT_MB` or `BOARDLY_DB_LIMIT_MB` changes it), what fills it (pictures and videos, TV screenshots, history, the rest), and each
 franchise's files with its stores' share: a file counts toward the store it was uploaded for, or the only store whose
 menus show it, else it's shared by the franchise (`storageReport()`).
@@ -506,7 +523,7 @@ the items with every word typed, with the closest names first. Filters for All /
 a category search and an item search narrow the list. Picking an item applies its price to the store's TVs at once
 (`applyNow()` in `src/lib/pos.ts`, from the items already read), and the Price column shows the store's own price.
 
-**Logo screen (the store default).** Franchise page → *Logo screen*. A TV on "Store default" shows the franchise's
+**Logo screen (the store default).** Settings → *Logo screen*. A TV on "Store default" shows the franchise's
 logo, with a picture beside it if it has one (Mokafé's sketched cup), on a dark board with a shine passing over both
 every 9 seconds. Boardly offers one made from the pictures already uploaded (the newest named like a logo, and a
 cup or sketch beside it); *Use at every store* makes it every store's default menu, and every new store starts on
@@ -518,8 +535,8 @@ and keeps the look it was given.
 
 **Live TV status.** The store page, the Stores tree, the TVs page and Home read the TVs' status again every 10
 seconds (20 on Home) while the tab is open, and when it comes back into view, so a TV that connects turns Online
-without reloading the page; it waits while someone is typing or has a dialog open. The store's Screens section and
-the TVs page also have a *Refresh* button (`src/components/LiveRefresh.tsx`).
+without reloading the page; it waits while someone is typing or has a dialog open. Home's *List* view
+also has a *Refresh* button (`src/components/LiveRefresh.tsx`).
 
 **Boardly Helper: set up TVs from the dashboard (best for several TVs).** A website can't reach the TVs on a
 store's Wi-Fi, so a small Windows program does it: *Boardly Helper* (`helper/boardly-helper.cjs`, built into
@@ -604,7 +621,7 @@ code on the TV with the remote).
 
 A store without its own AI key uses **Boardly's key** (`ANTHROPIC_API_KEY`, or `GEMINI_API_KEY` + `GEMINI_MODEL`, or
 `OPENAI_API_KEY` + `OPENAI_MODEL` in the server's environment) within a monthly allowance: `AI_CREDIT_PER_SCREEN`
-dollars (default 5) for each of its screens. Franchise-wide work (franchise menus, Franchise prices) has its own pool of
+dollars (default 5) for each of its screens. Franchise-wide work (franchise-wide menus and prices) has its own pool of
 the same amount per store. The platform admin can add **Extra AI** for a store or a franchise (every month and/or this
 month only) on the franchise's AI assistant tab.
 
@@ -684,15 +701,14 @@ Four steps:
 
 Prices live with the store they're charged at, so the page stays the same size however many stores a franchise has.
 
-- **Store → Prices** (a tab on every store) shows what that store's TVs charge, one row per item and size. Menus on
+- **Store → Prices** (a tab on every store) shows what that store's TVs charge, one row per item with a column per size. Menus on
   the store's TVs come first; other franchise menus sit folded underneath, so a price can be set before a TV starts
-  showing one. On a franchise-wide menu an empty cell means "the franchise price" (shown in grey beside it); typing a
+  showing one. On a franchise-wide menu an empty cell means "the franchise price" (shown in it in grey); typing a
   price gives this store its own, which only its TVs show (within a minute), and clearing it goes back to the
   franchise price. Menus made just for this store have one plain price column. Store managers see only this page,
   for their own store.
-- **Franchise prices** (owners and admins: *Franchise prices* on Home, on the franchise page, and linked from every
-  store's Prices tab) sets the price every store charges unless it has its own. In place of a column per store,
-  *Stores with their own price* names the stores that differ (a few by name, then "and N more"), each a link to that
+- **Prices** in the sidebar (owners and admins) sets the price every store charges unless it has its own. In place of a column per store,
+  a line under an item names the stores that differ (a few by name, then "and N more"), each a link to that
   store's Prices tab.
 
 On both, search narrows the list, *Change all prices by* adds an amount or a percentage to everything shown (at this
@@ -760,7 +776,7 @@ Canva). Tap an item on the slide to select it and drag it with a finger.
 
 Every change to a franchise's menus, prices, stores, screens, logins and AI keys is recorded with who made it, when,
 and exactly what changed (old → new, e.g. "Latte · 12 oz: 4.50 → 4.75"). See it under **History** in the sidebar,
-on each franchise's **History** tab and on each store's **History** tab; filter by store, person and type.
+and on each store's **History** tab; filter by store, person and type.
 
 - **Who sees what:** the Boardly team sees everything; a franchise owner sees all of their stores; a store manager sees
   every change made at their own store — including ones the owner or the Boardly team made there.
@@ -807,7 +823,7 @@ uses that menu's own store or franchise keys.
   never borrows another store's, the franchise's or the server's key. Create each store's key in the provider account
   (or project, e.g. one OpenAI project per store) you bill that store from, and the provider's bill for that key is
   the store's bill.
-- **Franchise → AI assistant** (the tab on each franchise's page) lists every store with its key and this month's
+- **Settings → AI assistant** lists every store with its key and this month's
   requests and tokens; *Add key* / *Manage* sets a store's key in place. It also holds the **franchise key** for
   franchise-wide work (franchise menus, Franchise prices). Without one, franchise-wide work uses the server's default
   key if set. A store's ··· menu in the Stores tree opens the same dialog.
@@ -919,7 +935,7 @@ best on a logo with a transparent background.
 
 ## What's tested
 
-- `npm run e2e`: 348 checks — login, one-step franchise creation (owner, first stores, shared menu), franchise page access, store creation, code pairing, tenant isolation between franchises,
+- `npm run e2e`: 360 checks — login, one-step franchise creation (owner, first stores, shared menu), franchise page access, store creation, code pairing, tenant isolation between franchises,
   store-manager limits, menu inheritance and per-screen override, optimistic-locking conflicts, uploads and HTTP Range,
   screen revocation, code rotation, per-store prices reaching only that store's TVs, price permissions, custom boards, history visibility per role and undo (including later changes and redo), the TV Home screen's menu choices and choosing a menu from the TV (with undo), app version reporting, asking a TV to update from the website, the TV Editor (PIN, lockout, no-PIN mode, saving a shared menu as the store's copy, versions, History), Analytics access and AI prices, importing a store's menu (who may, the read's guards, the no-AI notice), and the public privacy page. Passes on both the dev server and the production build.
 - Browser walkthrough (Playwright): admin flows, editor drag/resize/undo/save, TV pairing with a wrong then right code,

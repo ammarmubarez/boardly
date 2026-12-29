@@ -124,7 +124,7 @@ export function AiSettings({ orgId, storeId, name, heading = "Now", initial }: {
               ? <>Using <b>Boardly AI</b>, included with {storeId ? `${orgName}'s screens` : "the franchise's stores"} each month (it resets on the 1st). Add {orgName}&apos;s own key below to use your own account instead, with no monthly limit.</>
               : storeId
                 ? <>Off. {orgName} has no AI key, so the assistant is off for its own menus and its Prices tab. It never borrows another store&apos;s or the franchise&apos;s key.</>
-                : <>Off. Add a key below to switch on the assistant for franchise-wide menus and Franchise prices.</>}</p>
+                : <>Off. Add a key below to switch on the assistant for franchise-wide menus and prices.</>}</p>
         </div></div>
       </section>
 
@@ -154,7 +154,7 @@ export function AiSettings({ orgId, storeId, name, heading = "Now", initial }: {
           <h2>{own ? "Add a key or change the model" : "Connect an AI service"}</h2>
           <p>{storeId
             ? <>Only {orgName} uses this key: the menu editor for its own menus and its Prices tab. The provider bills that key&apos;s account, so create it in the account (or project) you bill {orgName} from.</>
-            : <>Used for franchise-wide menus and Franchise prices. Each store&apos;s own work uses that store&apos;s key. The provider bills this key&apos;s account.</>}</p>
+            : <>Used for franchise-wide menus and prices. Each store&apos;s own work uses that store&apos;s key. The provider bills this key&apos;s account.</>}</p>
         </div></div>
 
         <div className="choices-v ai-providers" role="radiogroup" aria-label="AI service">

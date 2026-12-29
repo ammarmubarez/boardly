@@ -1,9 +1,7 @@
-import Link from "next/link";
 import { notFound } from "next/navigation";
 import { requireUser, getLocationFor, HttpError } from "@/lib/auth";
 import { q, q1 } from "@/lib/db";
-import { PageHead } from "@/components/page";
-import { StoreTabs } from "@/components/StoreTabs";
+import { StoreHead } from "@/components/StoreHead";
 import { ImportWizard } from "@/components/ImportWizard";
 import { PROVIDER_NAME, type Provider } from "@/lib/pos";
 import { aiFor } from "@/lib/ai-config";
@@ -37,16 +35,7 @@ export default async function ImportPage({ params, searchParams }: { params: Pro
     : null;
   return (
     <>
-      <PageHead
-        crumb={<>
-          {u.role === "platform_admin" && <><Link href="/admin">Home</Link><i>/</i><Link href={`/admin/orgs/${loc.org_id}`}>{org.name}</Link><i>/</i></>}
-          {u.role === "org_owner" && <><Link href={`/admin/orgs/${loc.org_id}`}>{org.name}</Link><i>/</i></>}
-          <Link href={`/admin/locations/${loc.id}`}>{loc.name}</Link><i>/</i><Link href={`/admin/locations/${loc.id}/menus`}>Menus</Link><i>/</i><span>Import</span>
-        </>}
-        title="Import their current menu"
-        sub="Bring in the menu the store has now. Boardly rebuilds it as an editable board, with prices that can follow the point of sale."
-      />
-      <StoreTabs id={loc.id} on="menus" />
+      <StoreHead u={u} loc={loc} on="menus" inside="Import their current menu" sub="Boardly rebuilds the menu the store has now as one you can edit, with prices that can follow the point of sale." />
       <ImportWizard
         store={{ id: loc.id, name: loc.name, brand: org.name, orgId: loc.org_id, defaultMenuId: loc.default_menu_id ?? null }}
         pos={pos ? { id: pos.id, name: PROVIDER_NAME[pos.provider] ?? "Square", catalog } : null}

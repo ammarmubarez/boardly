@@ -94,7 +94,7 @@ export interface StorageReport {
   franchises: { id: string; name: string; files: number; bytes: number; stores: { id: string | null; name: string; files: number; bytes: number }[] }[];
 }
 
-/** The database's size and what takes it, with each franchise's and store's files (Boardly's home page). */
+/** The database's size and what takes it, with each franchise's and store's files (Analytics). */
 export async function storageReport(): Promise<StorageReport> {
   const db = Number((await q1<{ n: string }>("select pg_database_size(current_database())::bigint as n"))?.n ?? 0);
   const rel = async (t: string) => Number((await q1<{ n: string }>("select coalesce(pg_total_relation_size(to_regclass($1)), 0)::bigint as n", [t]))?.n ?? 0);

@@ -26,10 +26,9 @@ export default async function TeamPage() {
   return (
     <>
       <PageHead title="Team"
-        sub={admin ? "One login per person. Owners see every store of their franchise; managers see only their store."
-          : "One login per person. Owners see every store; managers see only their own store."}
-        actions={<AddTeamLogin orgs={orgs} stores={stores} showOrg={admin} />} />
-      <TeamTable rows={team} me={u.id} orgs={orgs} stores={stores} showOrg={admin} />
+        sub="Owners see every store. Managers see only their own."
+        actions={<AddTeamLogin orgs={orgs} stores={stores} showOrg={admin && orgs.length > 1} />} />
+      <TeamTable rows={team} me={u.id} orgs={orgs} stores={stores} showOrg={admin && orgs.length > 1} />
     </>
   );
 }

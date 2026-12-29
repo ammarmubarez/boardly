@@ -1,6 +1,8 @@
-import { q } from "./db";
+import { q, q1 } from "./db";
 import { locationScope, type User } from "./auth";
 import { ONLINE_SECONDS } from "./queries";
+import { latestTvApp } from "./tv-app";
+import { updateStatus, type ScreenUpdateState } from "./tv-updates";
 
 export interface TvRow {
   id: string; name: string; location_id: string; store: string; org_name: string; address: string; timezone: string;
@@ -11,9 +13,11 @@ export interface TvRow {
 /** "onn. 4K Streaming Box" from a TV's user agent. */
 const uaModel = (ua: string) => /;\s*([^;()]+?)\s+Build\//.exec(ua)?.[1]?.trim() ?? "";
 
-/** Every connected TV (not simulated) in the stores the user may see, offline ones first. */
-export async function listTvs(u: User): Promise<TvRow[]> {
+/** Every connected TV (not simulated) in the stores the user may see (optionally one franchise's), offline ones first. */
+export async function listTvs(u: User, orgId?: string): Promise<TvRow[]> {
   const scope = locationScope(u, "l", 1);
+  const params = [...scope.params];
+  if (orgId) params.push(orgId);
   const rows = await q<any>(
     `select s.id, s.name, s.location_id, l.name as store, o.name as org_name, l.timezone,
             concat_ws(', ', nullif(l.address, ''), nullif(l.city, ''), nullif(trim(concat_ws(' ', nullif(l.state, ''), nullif(l.zip, ''))), '')) as address,
@@ -24,9 +28,20 @@ export async function listTvs(u: User): Promise<TvRow[]> {
        from screens s
        join locations l on l.id = s.location_id
        join organizations o on o.id = l.org_id
-      where s.token_hash is not null and coalesce(s.device_info->>'ua', '') not like '%BoardlySim%' and ${scope.where}
+      where s.token_hash is not null and coalesce(s.device_info->>'ua', '') not like '%BoardlySim%' and ${scope.where}${orgId ? ` and l.org_id = $${params.length}` : ""}
       order by 8, s.last_seen_at nulls first, o.name, l.name, s.name`,
-    scope.params);
+    params);
   return rows.map(({ ua, ...r }) => ({ ...r, model: r.model || uaModel(ua),
     last_seen_at: r.last_seen_at ? new Date(r.last_seen_at).toISOString() : null }));
+}
+
+/** How many of a franchise's TVs can't take the newest Boardly app until someone presses OK on the remote. */
+export async function tvsNeedingOk(orgId: string): Promise<number> {
+  const latest = latestTvApp()?.versionCode ?? null;
+  const on = (await q1<{ auto: boolean }>("select tv_auto_update as auto from organizations where id = $1", [orgId]))?.auto ?? true;
+  const rows = await q<ScreenUpdateState>(
+    `select s.app_code, s.app_version, s.app_silent, s.auto_update_at, s.auto_update_code, s.auto_update_note, s.vitals->>'android' as android
+       from screens s join locations l on l.id = s.location_id
+      where l.org_id = $1 and s.token_hash is not null and coalesce(s.device_info->>'ua', '') not like '%BoardlySim%'`, [orgId]);
+  return rows.filter((r) => updateStatus(r, latest, on).kind === "needs-ok").length;
 }

@@ -1,4 +1,3 @@
-import Link from "next/link";
 import { notFound } from "next/navigation";
 import { managesFiles, requireUser } from "@/lib/auth";
 import { q, q1 } from "@/lib/db";
@@ -6,13 +5,12 @@ import { menusFor } from "@/lib/queries";
 import { listFiles } from "@/lib/files";
 import { fileSize } from "@/lib/media";
 import { PageHead, Tile, Tiles } from "@/components/page";
-import { FranchiseTabs } from "@/components/FranchiseTabs";
 import { FilesManager } from "@/components/Files";
 
 /**
- * A franchise's Files tab: the pictures and videos it uploaded (from the editor, a new slideshow menu or here),
+ * A franchise's Files page: the pictures and videos it uploaded (from the editor, a new slideshow menu or here),
  * which menus show each one, and the room they take. From here they're previewed, deleted or used in a menu.
- * A store manager the owners let manage files gets this page too (without the franchise's other tabs); the menus
+ * A store manager the owners let manage files gets this page too; the menus
  * they can add files to, or make, are their own store's.
  */
 export default async function FranchiseFilesPage({ params }: { params: Promise<{ id: string }> }) {
@@ -34,11 +32,7 @@ export default async function FranchiseFilesPage({ params }: { params: Promise<{
 
   return (
     <>
-      <PageHead
-        crumb={u.role === "platform_admin" ? <><Link href="/admin">Home</Link><i>/</i><Link href={`/admin/orgs/${org.id}`}>{org.name}</Link><i>/</i><span>Files</span></> : undefined}
-        title={org.name}
-        sub="Every picture and video uploaded for your menus. Drop files anywhere on this page to upload them." />
-      {!mgr && <FranchiseTabs id={org.id} on="files" />}
+      <PageHead title="Files" sub="Pictures and videos for your menus. Drop files anywhere on this page to upload them." />
       <Tiles>
         <Tile label="Files" value={files.length} />
         <Tile label="Videos" value={videos.length} note={videos.length ? fileSize(videos.reduce((t, f) => t + Number(f.size), 0)) : undefined} />

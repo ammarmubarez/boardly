@@ -411,7 +411,7 @@ export function aiErrorMessage(e: unknown, cfg?: Pick<AiConfig, "provider" | "so
   // the provider's own words, in the window where Boardly runs, for when the short message isn't enough
   if (e instanceof AiHttpError || e instanceof Anthropic.APIError) console.warn(`[boardly] AI request refused (${e.status}):`, e.message);
   const name = cfg ? PROVIDER_NAME[cfg.provider] : "AI";
-  const where = cfg?.source === "store" ? "Check this store's key on its AI tab." : cfg?.source === "franchise" ? "Check it under AI assistant in the sidebar." : "";
+  const where = cfg?.source === "store" ? "Check this store's key under its Settings › AI assistant." : cfg?.source === "franchise" ? "Check it under Settings › AI assistant." : "";
   let status: number | undefined, detail = "", quota: Quota | undefined;
   if (e instanceof Anthropic.APIError) { status = e.status; detail = (e.error as any)?.error?.message ?? ""; }
   else if (e instanceof AiHttpError) { status = e.status; detail = e.message; quota = e.quota; }

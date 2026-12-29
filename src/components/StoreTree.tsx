@@ -130,7 +130,7 @@ export function StoreTree({ orgs, stores, screens, showOrg, emptyAction, menus =
                       { label: "Edit store details", onClick: () => setDialog({ k: "editStore", store: l }) },
                       { label: "Add screen", onClick: () => setDialog({ k: "addScreen", store: l }) },
                       { label: "AI assistant", onClick: () => setDialog({ k: "ai", orgId: l.org_id, storeId: l.id, name: l.name }) },
-                      { label: "Open store page", onClick: () => router.push(href) },
+                      { label: "Open store", onClick: () => router.push(href) },
                     ]} />
                   </td>
                 </tr>,
@@ -155,7 +155,7 @@ export function StoreTree({ orgs, stores, screens, showOrg, emptyAction, menus =
                       <ScreenActions label={`${s.name} actions`} screen={s}
                         others={screens.filter((x) => x.location_id === l.id && x.id !== s.id)}
                         lead={[{ label: "Edit screen", onClick: () => setDialog({ k: "editScreen", screen: s, store: l }) }]}
-                        extra={[{ label: "Open store page", onClick: () => router.push(href) }]} />
+                        extra={[{ label: "Open store", onClick: () => router.push(href) }]} />
                     </td>
                   </tr>,
                 );
@@ -183,7 +183,7 @@ export function StoreTree({ orgs, stores, screens, showOrg, emptyAction, menus =
                     ...(formOrgs.some((o) => o.id === org.id) ? [{ label: "Add store", onClick: () => setDialog({ k: "addStore", orgId: org.id }) }] : []),
                     { label: "Rename franchise", onClick: () => setDialog({ k: "editOrg", org }) },
                     { label: "AI assistant", onClick: () => router.push(`/admin/orgs/${org.id}/ai`) },
-                    { label: "Open franchise page", onClick: () => router.push(`/admin/orgs/${org.id}`) },
+                    { label: "Franchise settings", onClick: () => router.push(`/admin/orgs/${org.id}`) },
                   ]} />
                 </td>
               </tr>,

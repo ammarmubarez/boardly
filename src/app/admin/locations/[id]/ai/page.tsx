@@ -1,13 +1,12 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { requireUser, getLocationFor, HttpError } from "@/lib/auth";
-import { q1 } from "@/lib/db";
 import { aiStatus, usageByMonth } from "@/lib/ai-config";
 import { creditFor, dayName } from "@/lib/ai-credits";
 import { canManageAi } from "@/lib/ai-access";
 import { PROVIDER_NAME } from "@/lib/ai-providers";
-import { PageHead, Section } from "@/components/page";
-import { StoreTabs } from "@/components/StoreTabs";
+import { Section } from "@/components/page";
+import { StoreHead } from "@/components/StoreHead";
 import { AiSettings } from "@/components/AiSettings";
 import { UsageByMonth } from "@/components/AiUsage";
 
@@ -20,7 +19,6 @@ export default async function StoreAiPage({ params }: { params: Promise<{ id: st
   const { id } = await params;
   let loc: any;
   try { loc = await getLocationFor(u, id); } catch (e) { if (e instanceof HttpError) notFound(); throw e; }
-  const org = (await q1<{ name: string }>("select name from organizations where id = $1", [loc.org_id]))!;
   const target = { orgId: loc.org_id as string, storeId: loc.id as string };
   const status = await aiStatus(target);
   const usage = await usageByMonth(loc.org_id, loc.id);
@@ -30,16 +28,7 @@ export default async function StoreAiPage({ params }: { params: Promise<{ id: st
 
   return (
     <>
-      <PageHead
-        crumb={<>
-          {u.role === "platform_admin" && <><Link href="/admin">Home</Link><i>/</i><Link href={`/admin/orgs/${loc.org_id}`}>{org.name}</Link><i>/</i></>}
-          {u.role === "org_owner" && <><Link href={`/admin/orgs/${loc.org_id}`}>{org.name}</Link><i>/</i></>}
-          <Link href={`/admin/locations/${loc.id}`}>{loc.name}</Link><i>/</i><span>AI</span>
-        </>}
-        title={loc.name}
-        sub={[org.name, [loc.address, loc.city, loc.state].filter(Boolean).join(", ")].filter(Boolean).join(" · ")}
-      />
-      <StoreTabs id={loc.id} on="ai" />
+      <StoreHead u={u} loc={loc} on="settings" inside="AI assistant" sub={loc.name} />
 
       {manage ? (
         <AiSettings key={loc.id} orgId={loc.org_id} storeId={loc.id} name={loc.name} heading={`${loc.name}'s AI key`} initial={status} />

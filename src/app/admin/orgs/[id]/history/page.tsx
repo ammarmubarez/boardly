@@ -1,10 +1,8 @@
-import Link from "next/link";
 import { notFound } from "next/navigation";
 import { requireUser } from "@/lib/auth";
 import { q1 } from "@/lib/db";
 import { historyFilters, listActivity } from "@/lib/activity";
 import { PageHead } from "@/components/page";
-import { FranchiseTabs } from "@/components/FranchiseTabs";
 import { History } from "@/components/History";
 
 /** Everything changed across a franchise's stores, by whom, with Undo. */
@@ -17,11 +15,7 @@ export default async function FranchiseHistoryPage({ params }: { params: Promise
   const [initial, filters] = await Promise.all([listActivity(u, { orgId: org.id }), historyFilters(u, { orgId: org.id })]);
   return (
     <>
-      <PageHead
-        crumb={u.role === "platform_admin" ? <><Link href="/admin">Home</Link><i>/</i><Link href={`/admin/orgs/${org.id}`}>{org.name}</Link><i>/</i><span>History</span></> : undefined}
-        title={org.name}
-        sub={`Every change at ${org.name}'s stores and who made it. Undo puts a change back.`} />
-      <FranchiseTabs id={org.id} on="history" />
+      <PageHead title="History" sub={`Every change at ${org.name} and who made it. Undo puts a change back.`} />
       <History initial={initial} fixed={{ org: org.id }} filters={filters} showStore />
     </>
   );

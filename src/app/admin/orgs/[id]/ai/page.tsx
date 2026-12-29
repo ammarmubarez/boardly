@@ -7,8 +7,8 @@ import { creditFor, creditPerScreen, type Credit } from "@/lib/ai-credits";
 import { AiExtraButton } from "@/components/AiExtra";
 import { canManageAi } from "@/lib/ai-access";
 import { PROVIDER_NAME, type Provider } from "@/lib/ai-providers";
-import { PageHead, Section, StatusPill } from "@/components/page";
-import { FranchiseTabs } from "@/components/FranchiseTabs";
+import { Section, StatusPill } from "@/components/page";
+import { FranchiseHead } from "@/components/FranchiseHead";
 import { AiSettings } from "@/components/AiSettings";
 import { AiKeyButton } from "@/components/AiKeyButton";
 import { UsageByMonth, fmtTokens } from "@/components/AiUsage";
@@ -46,13 +46,7 @@ export default async function FranchiseAiPage({ params }: { params: Promise<{ id
 
   return (
     <>
-      <PageHead
-        crumb={u.role === "platform_admin" ? <><Link href="/admin">Home</Link><i>/</i><Link href={`/admin/orgs/${org.id}`}>{org.name}</Link><i>/</i><span>AI assistant</span></> : undefined}
-        title={org.name}
-        sub={boardly
-          ? `Each ${org.name} store uses Boardly AI, included with its screens each month, or its own AI key with no limit`
-          : `Each ${org.name} store uses its own AI key, so each store's usage is billed to that store`} />
-      <FranchiseTabs id={org.id} on="ai" />
+      <FranchiseHead org={org} on="ai" />
 
       <Section title="Stores" sub={boardly
         ? `${withKey} of ${stores.length} stores have their own key. A store without one uses Boardly AI, included with its screens each month${admin ? ` (${dollars(creditPerScreen())} a screen)` : ""}; it resets on the 1st.`
@@ -88,12 +82,12 @@ export default async function FranchiseAiPage({ params }: { params: Promise<{ id
 
       <AiSettings key={org.id} orgId={org.id} name={org.name} heading="Franchise key" initial={await aiStatus({ orgId: org.id })} />
       {pool && (
-        <Section title="Franchise-wide Boardly AI" sub="Franchise menus and Franchise prices have their own allowance, included for each store. It resets on the 1st."
+        <Section title="Franchise-wide Boardly AI" sub="Franchise-wide menus and prices have their own allowance, included for each store. It resets on the 1st."
           aside={admin ? <AiExtraButton orgId={org.id} storeId={null} name={`${org.name} (franchise-wide)`} monthly={pool.extraMonthly} thisMonth={pool.extraThisMonth} /> : undefined}>
           <div style={{ maxWidth: 360 }}>{creditCell(pool, false)}</div>
         </Section>
       )}
-      <Section title="Franchise key usage" sub="Requests for franchise-wide menus and Franchise prices.">
+      <Section title="Franchise key usage" sub="Requests for franchise-wide menus and prices.">
         <UsageByMonth rows={await usageByMonth(org.id, null)} />
       </Section>
     </>

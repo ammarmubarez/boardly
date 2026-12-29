@@ -17,11 +17,13 @@ export default async function EditorPage({ params, searchParams }: { params: Pro
   const org = await q1<{ name: string }>("select name from organizations where id = $1", [menu.org_id]);
   const loc = menu.location_id ? await q1<{ name: string }>("select name from locations where id = $1", [menu.location_id]) : null;
 
-  // Back goes to the store / franchise page the editor was opened from; otherwise the menu's own store or franchise.
-  let back = { href: `/admin/orgs/${menu.org_id}`, label: "Franchise" };
+  // Back goes to the store / franchise page the editor was opened from; otherwise the menu's own store or the franchise's Menus page.
+  let back = { href: "/admin/menus", label: "Menus" };
   const fromStore = from?.match(/^\/admin\/locations\/([0-9a-f-]{36})(?:\/[a-z]+)?$/)?.[1];
   const fromOrg = from?.match(/^\/admin\/orgs\/([0-9a-f-]{36})(?:\/[a-z]+)?$/)?.[1];
-  if (fromStore) {
+  if (u.role !== "location_manager" && (from === "/admin" || from === "/admin/menus")) {
+    back = { href: from, label: from === "/admin" ? "Home" : "Menus" };
+  } else if (fromStore) {
     const l = await q1<{ name: string }>("select name from locations where id = $1 and org_id = $2", [fromStore, menu.org_id]);
     if (l) back = { href: from!, label: l.name };
   } else if (fromOrg && u.role !== "location_manager" && fromOrg === menu.org_id) {
@@ -30,8 +32,6 @@ export default async function EditorPage({ params, searchParams }: { params: Pro
     back = { href: `/admin/locations/${u.location_id}`, label: "My store" };
   } else if (menu.location_id && loc) {
     back = { href: `/admin/locations/${menu.location_id}`, label: loc.name };
-  } else {
-    back = { href: `/admin/orgs/${menu.org_id}`, label: org?.name ?? "Franchise" };
   }
 
   // a store's own menu uses that store's AI key; a franchise-wide menu the franchise's

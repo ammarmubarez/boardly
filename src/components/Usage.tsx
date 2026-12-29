@@ -26,7 +26,7 @@ export function UsageBanner({ meters }: { meters: Meter[] }) {
             </li>
           ))}
         </ul>
-        <a className="link small" href="#usage">See usage</a>
+        <a className="link small" href="/admin/analytics#usage">See usage</a>
       </div>
     </div>
   );
@@ -44,7 +44,7 @@ function advice(m: Meter) {
     : "Delete unused files under each franchise's Files, or upgrade the Supabase plan.";
 }
 
-/** The home page's three meters: Render data out, Supabase data out and database space. */
+/** Analytics' three meters: Render data out, Supabase data out and database space. */
 export function UsageSection({ meters }: { meters: Meter[] }) {
   return (
     <section className="sec" id="usage">
@@ -79,11 +79,11 @@ export function UsageSection({ meters }: { meters: Meter[] }) {
           </div>
         ))}
       </div>
-      <p className="hint small">
+      <details className="about-nums"><summary>About these numbers</summary><p className="hint small">
         Counted by Boardly{meters[0].since ? `; what the server sends since ${meters[0].since}` : ""}. Render&apos;s and Supabase&apos;s own counts add a little for connections.
         The limits are Render&apos;s Hobby workspace (5 GB a month) and Supabase&apos;s free plan (5 GB a month, 500 MB of database).
         After upgrading, set <code>RENDER_DATA_OUT_GB</code> (Render Pro: 25), <code>DB_EGRESS_LIMIT_GB</code> (Supabase Pro: 250) and <code>DB_LIMIT_MB</code> (Supabase Pro: 8192) on Render.
-      </p>
+      </p></details>
     </section>
   );
 }

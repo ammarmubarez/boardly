@@ -1,4 +1,3 @@
-import Link from "next/link";
 import { notFound } from "next/navigation";
 import { requireUser, getLocationFor, HttpError } from "@/lib/auth";
 import { q, q1 } from "@/lib/db";
@@ -7,8 +6,8 @@ import { priceAt } from "@/lib/square";
 import { extractPrices, syncEvery, type PriceEntry } from "@/lib/prices";
 import type { Design } from "@/lib/design";
 import { oauthReady } from "@/lib/square";
-import { PageHead, Section, StatusPill } from "@/components/page";
-import { StoreTabs } from "@/components/StoreTabs";
+import { Section, StatusPill } from "@/components/page";
+import { StoreHead } from "@/components/StoreHead";
 import { CashPrices, ConnectClover, SyncEvery, ConnectSquare, PosAccountActions, PosItems, StoreLocationSelect, type ItemRow, type LocOption } from "@/components/Pos";
 
 const money = (c: number | null) => (c == null ? "price set at the register" : `$${(c / 100).toFixed(2)}`);
@@ -82,15 +81,7 @@ export default async function StorePosPage({ params, searchParams }: { params: P
 
   return (
     <>
-      <PageHead
-        crumb={<>
-          {u.role === "platform_admin" && <><Link href="/admin">Home</Link><i>/</i><Link href={`/admin/orgs/${loc.org_id}`}>{org.name}</Link><i>/</i></>}
-          {u.role === "org_owner" && <><Link href={`/admin/orgs/${loc.org_id}`}>{org.name}</Link><i>/</i></>}
-          <Link href={`/admin/locations/${loc.id}`}>{loc.name}</Link><i>/</i><span>Point of sale</span>
-        </>}
-        title={loc.name}
-        sub={`Prices on ${loc.name}'s TVs follow its point of sale: change a price there and the TVs show it within minutes`} />
-      <StoreTabs id={loc.id} on="pos" />
+      <StoreHead u={u} loc={loc} on="settings" inside="Point of sale" sub={`Change a price in ${loc.name}'s point of sale and its TVs show it within minutes`} />
       {result && <div className={`notice${result.ok ? " ok" : ""}`}>{result.text}</div>}
 
       {mine ? (

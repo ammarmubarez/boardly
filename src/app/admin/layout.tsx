@@ -1,7 +1,10 @@
 import { managesFiles, requireUser } from "@/lib/auth";
+import { q1 } from "@/lib/db";
+import { currentOrg } from "@/lib/current-org";
 import { AccountMenu } from "@/components/AccountMenu";
 import { Avatar } from "@/components/Avatar";
 import { Nav, type NavItem } from "@/components/Nav";
+import { OrgSwitch } from "@/components/OrgSwitch";
 import { AppSetup } from "@/components/AppSetup";
 import { TableCards } from "@/components/TableCards";
 import { cloudUrl } from "@/lib/cloud";
@@ -11,26 +14,40 @@ export const dynamic = "force-dynamic";
 export default async function AdminLayout({ children }: { children: React.ReactNode }) {
   const u = await requireUser();
   const roleLabel = { platform_admin: "Platform admin", org_owner: "Franchise owner", location_manager: "Store manager" }[u.role];
-  const items: NavItem[] = [{ href: "/admin", label: "Home", icon: "home" }];
-  // AI keys live with the franchise (its AI assistant tab) and each store (its AI tab), not in the sidebar
-  if (u.role === "location_manager") items.push({ href: `/admin/locations/${u.location_id}`, label: "My store", icon: "store" });
-  // a store manager the owners let manage files: the franchise's Files page (owners reach it from their franchise's tabs)
-  if (u.role === "location_manager" && managesFiles(u)) items.push({ href: `/admin/orgs/${u.org_id}/files`, label: "Files", icon: "file" });
-  else if (u.role === "org_owner") items.push({ href: `/admin/orgs/${u.org_id}`, label: "My franchise", icon: "franchise", also: ["/admin/locations"] });
-  else items.push({ href: "/admin/locations", label: "Stores", icon: "store", also: ["/admin/orgs"] });
-  if (u.role !== "location_manager") items.push({ href: "/admin/team", label: "Team", icon: "team" });
-  items.push({ href: "/admin/history", label: "History", icon: "history" });
-  items.push({ href: "/admin/simulator", label: "TV simulator", icon: "tv" });
-  if (u.role === "platform_admin") items.push({ href: "/admin/analytics", label: "Analytics", icon: "chart" });
+  const admin = u.role === "platform_admin", manager = u.role === "location_manager";
+  const { org, orgs } = await currentOrg();
+  const store = manager ? await q1<{ name: string }>("select name from locations where id = $1", [u.location_id]) : null;
+  const base = `/admin/locations/${u.location_id}`;
+  // one page per job, all about the franchise named at the top (a store manager's: about their store)
+  const items: NavItem[] = manager ? [
+    { href: base, label: "TVs", icon: "tv" },
+    { href: `${base}/menus`, label: "Menus", icon: "menu", also: [`${base}/import`] },
+    { href: `${base}/prices`, label: "Prices", icon: "tag" },
+    ...(managesFiles(u) ? [{ href: `/admin/orgs/${u.org_id}/files`, label: "Files", icon: "file" } as NavItem] : []),
+    { href: "/admin/history", label: "History", icon: "history" },
+    { href: `${base}/settings`, label: "Settings", icon: "gear", match: `${base}/settings`, also: [`${base}/pos`, `${base}/ai`] },
+  ] : [
+    { href: "/admin", label: "Home", icon: "home", also: ["/admin/tvs"] },
+    { href: "/admin/menus", label: "Menus", icon: "menu" },
+    { href: "/admin/prices", label: "Prices", icon: "tag" },
+    ...(org ? [{ href: `/admin/orgs/${org.id}/files`, label: "Files", icon: "file" } as NavItem] : []),
+    { href: "/admin/locations", label: "Stores", icon: "store" },
+    { href: "/admin/team", label: "Team", icon: "team" },
+    { href: "/admin/history", label: "History", icon: "history", also: org ? [`/admin/orgs/${org.id}/history`] : undefined },
+    ...(org ? [{ href: `/admin/orgs/${org.id}`, label: "Settings", icon: "gear" } as NavItem] : []),
+  ];
+  const team: NavItem[] = [
+    ...(admin ? [{ href: "/admin/franchises", label: "Franchises", icon: "franchise" }, { href: "/admin/analytics", label: "Analytics", icon: "chart" }] as NavItem[] : []),
+    { href: "/admin/simulator", label: "TV simulator", icon: "remote" },
+  ];
   const online = cloudUrl();
 
   return (
     <div className="shell">
       <AppSetup />
       <aside className="side">
-        <div className="brand"><span className="mark" aria-hidden>B</span>Boardly</div>
-        <div className="nav-label">Pages</div>
-        <Nav items={items} />
+        <OrgSwitch name={store?.name ?? org?.name ?? "Boardly"} sub={manager ? org?.name ?? "Boardly" : "Boardly"} orgs={admin ? orgs : undefined} current={org?.id} />
+        <Nav groups={[{ items }, { label: admin ? "Boardly team" : "Tools", items: team }]} />
         <div className="side-foot">
           <AccountMenu avatar={<Avatar id={u.id} name={u.name} email={u.email} color={u.avatar_color} size={32} />}
             name={u.name || u.email} sub={roleLabel} email={u.email} theme={u.theme} />

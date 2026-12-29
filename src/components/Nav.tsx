@@ -14,6 +14,8 @@ const icons = {
   chart: <path d="M4 20V10M10 20V4M16 20v-7M22 20H2" />,
   tv: <path d="M3 5h18v12H3zM8 21h8M12 17v4" />,
   history: <path d="M3 12a9 9 0 1 0 2.6-6.4L3 8M3 3v5h5M12 7v5l3 2" />,
+  gear: <path d="M4 7h9M19 7h1M4 17h1M11 17h9M16 4.500a2.500 2.500 0 1 0 0 5 2.500 2.500 0 0 0 0-5M8 14.500a2.500 2.500 0 1 0 0 5 2.500 2.500 0 0 0 0-5" />,
+  remote: <path d="M8 2.500h8v19H8zM12 6.500h.01M10.500 11h3M10.500 14h3M10.500 17h3" />,
   file: <path d="M4 5h16v14H4zM4 15l4.5-4.5 4 4L15 12l5 5M15.5 9h.01" />,
 };
 
@@ -23,13 +25,15 @@ export interface NavItem {
   also?: string[];
 }
 
-export function Nav({ items }: { items: NavItem[] }) {
+/** The sidebar's pages, in groups. */
+export function Nav({ groups }: { groups: { label?: string; items: NavItem[] }[] }) {
+  const items = groups.flatMap((g) => g.items);
   const path = usePathname();
   const under = (base: string) => (base === "/admin" ? path === "/admin" : path === base || path.startsWith(base + "/"));
   const hits = (i: NavItem) => under(i.match ?? i.href);
-  // the most specific item wins; failing that, one that claims the section ("My franchise" for its stores' pages)
-  const current = items.filter(hits).sort((a, b) => (b.match ?? b.href).length - (a.match ?? a.href).length)[0]
-    ?? items.find((i) => i.also?.some(under));
+  // the most specific address wins, an item's own or one it claims (Settings, for the pages reached from it)
+  const best = (i: NavItem) => Math.max(hits(i) ? (i.match ?? i.href).length : 0, ...(i.also ?? []).filter(under).map((a) => a.length));
+  const current = items.filter((i) => best(i) > 0).sort((a, b) => best(b) - best(a))[0];
   // phones: the pages sit behind a menu button at the top, which shows the page you're on
   const [open, setOpen] = useState(false);
   useEffect(() => setOpen(false), [path]);
@@ -47,15 +51,20 @@ export function Nav({ items }: { items: NavItem[] }) {
       <span>{current?.label ?? "Menu"}</span>
     </button>
     <nav id="nav-list" className={`nav-list${open ? " open" : ""}`}>
-      {items.map((i) => {
-        const active = i === current;
-        return (
-          <Link key={i.href + i.label} href={i.href} onClick={() => setOpen(false)} className={`nav${active ? " active" : ""}`} aria-current={active ? "page" : undefined}>
-            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden>{icons[i.icon]}</svg>
-            {i.label}
-          </Link>
-        );
-      })}
+      {groups.map((g, k) => (
+        <div key={g.label ?? k} className="nav-group">
+          {g.label && <div className="nav-label">{g.label}</div>}
+          {g.items.map((i) => {
+            const active = i === current;
+            return (
+              <Link key={i.href + i.label} href={i.href} onClick={() => setOpen(false)} className={`nav${active ? " active" : ""}`} aria-current={active ? "page" : undefined}>
+                <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden>{icons[i.icon]}</svg>
+                {i.label}
+              </Link>
+            );
+          })}
+        </div>
+      ))}
     </nav>
   </>);
 }

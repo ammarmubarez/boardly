@@ -9,9 +9,9 @@ import { HardwareField } from "./forms";
 
 /**
  * Every TV in the user's stores: which are down (store, its address, which TV, since when), and each box's serial
- * number and MAC address. Opened from the home page's *TVs offline* tile.
+ * number and MAC address. Home's List view.
  */
-export function TvList({ rows, showOrg, initial }: { rows: TvRow[]; showOrg: boolean; initial: "offline" | "all" }) {
+export function TvList({ rows, initial }: { rows: TvRow[]; initial: "offline" | "all" }) {
   const [only, setOnly] = useState(initial);
   const [term, setTerm] = useState("");
   const [diag, setDiag] = useState<TvRow | null>(null);
@@ -32,8 +32,8 @@ export function TvList({ rows, showOrg, initial }: { rows: TvRow[]; showOrg: boo
     <>
       <div className="toolbar">
         <div className="seg" role="group" aria-label="Show">
+          <button type="button" className={only === "all" ? "on" : ""} onClick={() => setOnly("all")}>All {rows.length}</button>
           <button type="button" className={only === "offline" ? "on" : ""} onClick={() => setOnly("offline")}>Offline {offline.length}</button>
-          <button type="button" className={only === "all" ? "on" : ""} onClick={() => setOnly("all")}>All TVs {rows.length}</button>
         </div>
         <label className="search">
           <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden><circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" /></svg>
@@ -45,19 +45,18 @@ export function TvList({ rows, showOrg, initial }: { rows: TvRow[]; showOrg: boo
       ) : (
         <div className="tbl-wrap"><table className="tbl tvs">
           <thead>
-            <tr><th>Store</th><th>TV</th><th>Status</th><th>Serial number</th><th>MAC address</th><th /></tr>
+            <tr><th>TV</th><th>Store</th><th>Status</th><th>Serial number</th><th>MAC address</th><th /></tr>
           </thead>
           <tbody>
             {shown.map((r) => (
               <tr key={r.id}>
                 <td>
-                  <Link className="rowlink" href={`/admin/locations/${r.location_id}`}>{r.store}</Link>
-                  {showOrg && <span className="muted"> · {r.org_name}</span>}
-                  <div className="muted small">{r.address || "No address yet"}</div>
+                  <b>{r.name}</b>
+                  <div className="muted small">{[r.model, r.app ? `Boardly ${r.app}` : ""].filter(Boolean).join(" · ")}</div>
                 </td>
                 <td>
-                  <b>{r.name}</b>
-                  <div className="muted small">{[r.model, r.app ? `app ${r.app}` : ""].filter(Boolean).join(" · ")}</div>
+                  <Link className="rowlink" href={`/admin/locations/${r.location_id}`}>{r.store}</Link>
+                  <div className="muted small">{r.address || "No address yet"}</div>
                 </td>
                 <td>
                   {r.online ? <span className="pill on">Online</span> : <span className="pill off">Offline</span>}

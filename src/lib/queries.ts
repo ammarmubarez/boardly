@@ -90,11 +90,28 @@ export function assignableMenus(loc: { id: string; org_id: string }) {
 export interface TreeMenu { id: string; name: string; org_id: string; location_id: string | null; slide?: Slide | null; screen?: ScreenFormat | null }
 
 /** Every menu of the franchises the user may see (optionally one), so the Stores tree can offer the right ones per store. */
-export function treeMenus(u: User, orgId?: string): Promise<TreeMenu[]> {
-  if (u.role === "location_manager") return q<TreeMenu>(
-    "select id, name, org_id, location_id, design->'slides'->0 as slide, design->'screen' as screen from menus where org_id = $1 and (location_id is null or location_id = $2) order by name", [u.org_id, u.location_id]);
-  const id = u.role === "org_owner" ? u.org_id : orgId;
-  return q<TreeMenu>(`select id, name, org_id, location_id, design->'slides'->0 as slide, design->'screen' as screen from menus ${id ? "where org_id = $1" : ""} order by name`, id ? [id] : []);
+export async function treeMenus(u: User, orgId?: string): Promise<TreeMenu[]> {
+  const id = u.role === "platform_admin" ? orgId : u.org_id;
+  const rows = await q<TreeMenu & { rev: string }>(
+    `select id, name, org_id, location_id, ${REV} as rev from menus ${u.role === "location_manager" ? "where org_id = $1 and (location_id is null or location_id = $2)" : id ? "where org_id = $1" : ""} order by name`,
+    u.role === "location_manager" ? [u.org_id, u.location_id] : id ? [id] : []);
+  return withPictures(rows);
+}
+
+/**
+ * Menu pictures (each menu's first slide) are kept in memory by version: Home and the store pages re-read themselves
+ * every few seconds, and the slides are nearly all of what they'd read from the database.
+ */
+const REV = "version || '/' || extract(epoch from updated_at)";
+const pictures = new Map<string, { rev: string; slide: Slide | null; screen: ScreenFormat | null }>();
+async function withPictures<T extends { id: string; rev: string }>(rows: T[]) {
+  const missing = rows.filter((r) => pictures.get(r.id)?.rev !== r.rev).map((r) => r.id);
+  if (missing.length) {
+    if (pictures.size > 2000) pictures.clear();
+    for (const m of await q<{ id: string; rev: string; slide: Slide | null; screen: ScreenFormat | null }>(
+      `select id, ${REV} as rev, design->'slides'->0 as slide, design->'screen' as screen from menus where id = any($1::uuid[])`, [pictures.size ? missing : rows.map((r) => r.id)])) pictures.set(m.id, m);
+  }
+  return rows.map(({ rev: _r, ...r }) => ({ ...r, slide: pictures.get(r.id)?.slide ?? null, screen: pictures.get(r.id)?.screen ?? null }));
 }
 
 export const when = (d: string | Date | null) =>
@@ -214,4 +231,30 @@ export async function priceBook(u: User, orgId: string, storeId?: string | null)
   // one store: what's on its TVs first
   if (store) list.sort((a, b) => Number(b.onTv) - Number(a.onTv));
   return { org, store: store && { id: store.id, name: store.name }, stores, menus: list };
+}
+
+export interface MenuCard {
+  id: string; name: string; org_id: string; location_id: string | null; location_name: string | null; updated_at: string;
+  slide: Slide | null; screen: ScreenFormat | null; slides: number; is_default: boolean;
+  /** the TVs showing it: their own pick, or their store's default */
+  on: { id: string; name: string; store: string }[];
+}
+/** A franchise's menus as cards, or what one store can show (its own menus and the franchise's), with the TVs each is on. */
+export async function menuCards(orgId: string, storeId?: string): Promise<MenuCard[]> {
+  const params = storeId ? [orgId, storeId] : [orgId];
+  const [menus, on] = await Promise.all([
+    q<Omit<MenuCard, "on" | "slide" | "screen"> & { rev: string }>(
+      `select m.id, m.name, m.org_id, m.location_id, l.name as location_name, m.updated_at, m.version || '/' || extract(epoch from m.updated_at) as rev,
+              coalesce(jsonb_array_length(m.design->'slides'), 0)::int as slides,
+              exists (select 1 from locations d where d.default_menu_id = m.id ${storeId ? "and d.id = $2" : ""}) as is_default
+         from menus m left join locations l on l.id = m.location_id
+        where m.org_id = $1 ${storeId ? "and (m.location_id is null or m.location_id = $2)" : ""}
+        order by lower(m.name)`, params).then(withPictures),
+    q<{ menu: string; id: string; name: string; store: string }>(
+      `select coalesce(s.menu_id, l.default_menu_id) as menu, s.id, s.name, l.name as store
+         from screens s join locations l on l.id = s.location_id
+        where l.org_id = $1 ${storeId ? "and l.id = $2" : ""} and coalesce(s.menu_id, l.default_menu_id) is not null
+        order by l.name, s.name`, params),
+  ]);
+  return menus.map((m) => ({ ...m, updated_at: new Date(m.updated_at).toISOString(), on: on.filter((o) => o.menu === m.id).map(({ id, name, store }) => ({ id, name, store })) }));
 }

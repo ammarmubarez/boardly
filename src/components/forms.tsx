@@ -16,6 +16,7 @@ import { TvHardware, randomMac } from "./TvHardware";
 import { TvLog } from "./TvLog";
 import type { StoreFormOrg } from "@/lib/queries";
 import { TIMEZONES } from "@/lib/stores";
+import { pickOrg } from "@/lib/pick-org";
 import { MIN_PASSWORD, temporaryPassword } from "@/lib/passwords";
 
 /** Runs an async action, surfaces errors, refreshes server data on success. */
@@ -71,7 +72,7 @@ interface CreatedOrg { id: string; name: string; stores: { id: string; name: str
  * One dialog for a new franchise: the brand, its owner's login (with a temporary password made up for you), its
  * first stores and a starting menu. Ends on a page with what to send the owner and each store's TV code.
  */
-function CreateOrgDialog({ onClose }: { onClose: () => void }) {
+export function CreateOrgDialog({ onClose }: { onClose: () => void }) {
   const { busy, error, run, router, setError } = useAction();
   const [f, setF] = useState(() => ({ name: "", ownerName: "", ownerEmail: "", ownerPassword: temporaryPassword(), template: "" }));
   const [stores, setStores] = useState([{ name: "", city: "" }]);
@@ -99,7 +100,7 @@ function CreateOrgDialog({ onClose }: { onClose: () => void }) {
         {done.org.stores.length > 0 && (
           <>
             <div className="fld-group-title">Store codes</div>
-            <p className="muted small">Each store's TVs connect with its code. You'll find them again on each store's page.</p>
+            <p className="muted small">Each store's TVs connect with its code. You'll find them again on the Stores page.</p>
             <ul className="list code-list">
               {done.org.stores.map((st) => <li key={st.id}><b>{st.name}</b><code className="mono">{st.enroll_code.slice(0, 4)} {st.enroll_code.slice(4)}</code></li>)}
             </ul>
@@ -111,7 +112,7 @@ function CreateOrgDialog({ onClose }: { onClose: () => void }) {
           }}>{copied ? "Copied" : "Copy sign-in details"}</button>}
           <span className="sp" />
           <button type="button" className="secondary" onClick={close}>Close</button>
-          <button type="button" className="primary" onClick={() => { router.push(`/admin/orgs/${done.org.id}`); onClose(); }}>Open {done.org.name}</button>
+          <button type="button" className="primary" onClick={() => { pickOrg(done.org.id); router.push("/admin"); router.refresh(); onClose(); }}>Open {done.org.name}</button>
         </div>
       </Modal>
     );
@@ -456,7 +457,7 @@ export function RotateCode({ locationId, code }: { locationId: string; code: str
 // ---------------------------------------------------------------- screens
 
 /** "onn. 4K Streaming Box" / "AFTKM" from the TV's user agent, so you can tell boxes apart. */
-function deviceName(info: any): string {
+export function deviceName(info: any): string {
   const ua: string = info?.ua ?? "";
   return /;\s*([^;()]+?)\s+Build\//.exec(ua)?.[1]?.trim() ?? "";
 }
@@ -471,13 +472,15 @@ export type ScreenForActions = {
  * A TV's ··· menu with everything that can be done to it (see the screen, diagnostic log, restart, update the app,
  * swap, disconnect, delete, …) and the dialogs those open. The store page and the Stores tree both use it.
  */
-export function ScreenActions({ screen, others, lead = [], extra = [], label }: {
+export function ScreenActions({ screen, others, lead = [], extra = [], label, buttons, onDeleted }: {
   screen: ScreenForActions;
   /** the store's other screens, for "Swap with another TV" */
   others: { id: string; name: string; claimed: boolean }[];
   /** items before / after the TV's own (e.g. Rename, Edit screen, Open store page) */
   lead?: MenuItem[]; extra?: MenuItem[];
   label?: string;
+  /** every action out in the open as a button, instead of the ··· menu (the TV's own window) */
+  buttons?: boolean; onDeleted?: () => void;
 }) {
   const { busy, error, run } = useAction();
   const [identified, setIdentified] = useState(false);
@@ -509,11 +512,12 @@ export function ScreenActions({ screen, others, lead = [], extra = [], label }: 
       { label: "Disconnect TV", onClick: () => { if (confirm(`Disconnect the TV from "${screen.name}"? The screen and its menu are kept; a new TV can take its place.`)) run(() => api("POST", `/api/screens/${screen.id}/disconnect`)); } },
     ] : []),
     ...extra,
-    { label: "Delete screen", danger: true, onClick: () => { if (confirm(`Delete "${screen.name}"?${screen.claimed ? " Its TV will return to the code-entry screen." : ""}`)) run(() => api("DELETE", `/api/screens/${screen.id}`)); } },
+    { label: "Delete this TV", danger: true, onClick: () => { if (confirm(`Delete "${screen.name}"?${screen.claimed ? " Its TV will return to the code-entry screen." : ""}`)) run(() => api("DELETE", `/api/screens/${screen.id}`), onDeleted); } },
   ];
   return (
     <>
-      <Kebab items={items} label={label} />
+      {buttons ? <div className="tv-acts">{items.filter((it) => !["See the screen", "Serial number and MAC…"].includes(it.label)).map((it, i) => <button key={i} type="button" className={`secondary sm${it.danger ? " danger" : ""}`} disabled={busy} onClick={it.onClick}>{it.label}</button>)}</div>
+        : <Kebab items={items} label={label} />}
       {error && <div className="err small">{error}</div>}
       {setup && <ScreenSetup screen={screen} onClose={() => setSetup(false)} />}
       {diag && <TvLog screenId={screen.id} name={screen.name} onClose={() => setDiag(false)} />}
@@ -540,59 +544,27 @@ export function ScreenActions({ screen, others, lead = [], extra = [], label }: 
   );
 }
 
-export function ScreenRow({ screen, menus, online, others }: {
-  screen: ScreenForActions & { menu_id: string | null; last_seen_at: string | null; menu_name: string | null };
-  menus: { id: string; name: string }[];
-  online: boolean;
-  /** the store's other screens, for "Make this TV a different screen" */
-  others: { id: string; name: string; claimed: boolean }[];
-}) {
-  const { busy, error, run } = useAction();
+/** A TV's name, edited where it stands: saved on Enter or when you leave it. */
+export function NameEdit({ screen }: { screen: { id: string; name: string } }) {
+  const { error, run } = useAction();
   const [name, setName] = useState(screen.name);
-  const nameRef = useRef<HTMLInputElement>(null);
   useEffect(() => setName(screen.name), [screen.name]);
-  const device = screen.claimed ? deviceName(screen.device_info) : "";
-  const status = !screen.claimed ? { cls: "wait", text: "Waiting for a TV" } : online ? { cls: "on", text: "Online" } : { cls: "off", text: "Offline" };
-  const lastSeen = screen.last_seen_at ? new Date(screen.last_seen_at).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) : null;
   return (
-    <tr>
-      <td>
-        <label className="name-edit" title="Click to rename">
-          <input ref={nameRef} className="ghost" value={name} aria-label="TV name" maxLength={100} onChange={(e) => setName(e.target.value)}
-            onKeyDown={(e) => { if (e.key === "Enter") (e.target as HTMLInputElement).blur(); if (e.key === "Escape") { setName(screen.name); setTimeout(() => (e.target as HTMLInputElement).blur()); } }}
-            onBlur={() => { if (!name.trim()) setName(screen.name); else if (name !== screen.name) run(() => api("PATCH", `/api/screens/${screen.id}`, { name: name.trim() })); }} />
-          <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="M12 20h9" /><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z" /></svg>
-        </label>
-        {error && <div className="err">{error}</div>}
-      </td>
-      <td>
-        <span className={`pill ${status.cls}`}>{status.text}</span>
-        {screen.claimed && /BoardlySim/.test(screen.device_info?.ua ?? "") && <span className="pill none" style={{ marginLeft: 6 }} title="A TV in the TV simulator, not a real one. Left out of Analytics.">Simulated</span>}
-        {(device || (screen.claimed && screen.app_code !== undefined)) && <div className="muted small device">{[device, screen.claimed ? `app ${screen.app_version || "0.3"}` : ""].filter(Boolean).join(" · ")}</div>}
-        {mountText(screen) && <div className="muted small">{mountText(screen)}</div>}
-        {lastSeen && <div className="muted small seen-under">{lastSeen}</div>}
-      </td>
-      <td>
-        <select className="ghost" value={screen.menu_id ?? ""} disabled={busy} aria-label="Menu shown on this screen"
-          onChange={(e) => run(() => api("PATCH", `/api/screens/${screen.id}`, { menuId: e.target.value || null }))}>
-          <option value="">Store default</option>
-          {menus.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
-        </select>
-      </td>
-      <td>{screen.claimed ? <HardwareField screenId={screen.id} field="serial" value={screen.serial ?? null} name={screen.name} /> : <span className="muted">—</span>}</td>
-      <td>{screen.claimed ? <HardwareField screenId={screen.id} field="mac" value={screen.mac ?? null} name={screen.name} /> : <span className="muted">—</span>}</td>
-      <td className="muted small seen-col">{lastSeen ?? "—"}</td>
-      <td className="right">
-        <ScreenActions screen={screen} others={others}
-          lead={[{ label: "Rename", onClick: () => { nameRef.current?.focus(); nameRef.current?.select(); } }]} />
-      </td>
-    </tr>
+    <>
+      <label className="name-edit" title="Click to rename">
+        <input className="ghost" value={name} aria-label="TV name" maxLength={100} onChange={(e) => setName(e.target.value)}
+          onKeyDown={(e) => { if (e.key === "Enter") (e.target as HTMLInputElement).blur(); if (e.key === "Escape") { e.stopPropagation(); setName(screen.name); setTimeout(() => (e.target as HTMLInputElement).blur()); } }}
+          onBlur={() => { if (!name.trim()) setName(screen.name); else if (name !== screen.name) run(() => api("PATCH", `/api/screens/${screen.id}`, { name: name.trim() })); }} />
+        <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="M12 20h9" /><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z" /></svg>
+      </label>
+      {error && <div className="err">{error}</div>}
+    </>
   );
 }
 
 /**
- * A TV box's serial number or MAC address, typed straight into the store page's table (saved when you leave the
- * field). Boardly Helper fills them in by itself; see TvHardware for where to find them.
+ * A TV box's serial number or MAC address, typed straight into the TV list or the TV's own window (saved when you
+ * leave the field). Boardly Helper fills them in by itself; see TvHardware for where to find them.
  */
 export function HardwareField({ screenId, field, value, name }: { screenId: string; field: "serial" | "mac"; value: string | null; name: string }) {
   const { busy, error, run } = useAction();
@@ -614,7 +586,7 @@ export function HardwareField({ screenId, field, value, name }: { screenId: stri
 }
 
 /** "Portrait · part 2 of 3": how a TV is set up, when it isn't one landscape TV showing its whole menu. */
-function mountText(s: { rotation?: number; span_part?: number | null; menu_screen?: ScreenFormat | null }) {
+export function mountText(s: { rotation?: number; span_part?: number | null; menu_screen?: ScreenFormat | null }) {
   const c = canvasOf({ screen: s.menu_screen ?? undefined });
   const bits = [s.rotation ? "Portrait (on its side)" : "", s.span_part != null ? `Part ${s.span_part + 1}${c.across > 1 ? ` of ${c.across}` : ""}` : ""].filter(Boolean);
   return bits.join(" · ");
@@ -663,16 +635,19 @@ function ScreenSetup({ screen, onClose }: {
  * Connect a TV from the laptop: the TV shows a 6-character code (when it has no store code typed in);
  * type it here and choose which screen the TV is.
  */
-export function ConnectTvButton({ locationId, screens, menus, secondary, canInstall }: {
+export function ConnectTvButton({ locationId, screens, menus, defaultMenuId, secondary, card, canInstall }: {
   locationId: string;
   /** Boardly runs on this computer: offer to install the TV app over the network with adb */
   canInstall?: boolean;
   screens: { id: string; name: string; claimed: boolean }[];
-  menus: { id: string; name: string }[];
+  menus: PickerMenu[]; defaultMenuId?: string | null;
   secondary?: boolean;
+  /** drawn as the last card of the store's TVs */
+  card?: boolean;
 }) {
   const { busy, error, run, setError, router } = useAction();
   const [open, setOpen] = useState(false);
+  const [later, setLater] = useState(false);
   const [code, setCode] = useState("");
   const firstFree = screens.find((x) => !x.claimed)?.id ?? "new";
   const [screenId, setScreenId] = useState(firstFree);
@@ -691,7 +666,10 @@ export function ConnectTvButton({ locationId, screens, menus, secondary, canInst
   const clean = code.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 6);
   return (
     <>
-      <button type="button" className={secondary ? "secondary" : "primary"} onClick={show}>Connect a TV</button>
+      {card
+        ? <button type="button" className="mcard-new tvc-new" onClick={show}><span className="mcard-plus" aria-hidden>+</span><b>Connect a TV</b></button>
+        : <button type="button" className={secondary ? "secondary" : "primary"} onClick={show}>Connect a TV</button>}
+      {later && <AddScreenDialog locationId={locationId} menus={menus} defaultMenuId={defaultMenuId} onClose={() => setLater(false)} />}
       <Modal open={open} onClose={close} title="Connect a TV" width={mode === "helper" ? 580 : 520}>
         {mode === "choose" && !done ? (
           <div>
@@ -711,7 +689,9 @@ export function ConnectTvButton({ locationId, screens, menus, secondary, canInst
                   <small>The Boardly app is open on the TV.</small></span>
               </button>
             </div>
-            <div className="dialog-foot inner"><span className="sp" /><button type="button" className="secondary" onClick={close}>Cancel</button></div>
+            <div className="dialog-foot inner">
+              <button type="button" className="link small" onClick={() => { close(); setLater(true); }}>Add it now, connect it later</button>
+              <span className="sp" /><button type="button" className="secondary" onClick={close}>Cancel</button></div>
           </div>
         ) : mode === "helper" && !done ? (
           <HelperConnect locationId={locationId} screens={screens} menus={menus}
@@ -806,16 +786,6 @@ export function ConnectTvButton({ locationId, screens, menus, secondary, canInst
   );
 }
 
-export function AddScreenButton({ locationId, menus, defaultMenuId, secondary }: { locationId: string; menus: PickerMenu[]; defaultMenuId?: string | null; secondary?: boolean }) {
-  const [open, setOpen] = useState(false);
-  return (
-    <>
-      <button type="button" className={secondary ? "secondary" : "primary"} onClick={() => setOpen(true)}>Add screen</button>
-      {open && <AddScreenDialog locationId={locationId} menus={menus} defaultMenuId={defaultMenuId} onClose={() => setOpen(false)} />}
-    </>
-  );
-}
-
 export function AddScreenDialog({ locationId, storeName, menus, defaultMenuId, onClose }: {
   locationId: string; storeName?: string; menus: PickerMenu[]; defaultMenuId?: string | null; onClose: () => void;
 }) {
@@ -824,15 +794,15 @@ export function AddScreenDialog({ locationId, storeName, menus, defaultMenuId, o
   const [menuId, setMenuId] = useState("");
   const close = () => { setError(""); onClose(); };
   return (
-    <Modal open onClose={close} title={storeName ? `Add screen to ${storeName}` : "Add screen"} width={776}>
+    <Modal open onClose={close} title={storeName ? `Add a TV to ${storeName}` : "Add a TV"} width={776}>
       <form onSubmit={(e) => { e.preventDefault(); run(() => api("POST", `/api/locations/${locationId}/screens`, { name, menuId: menuId || undefined }), close); }}>
-        <p className="dialog-lead">A screen is one TV. When the TV enters the store code it picks its screen from this list.</p>
-        <Field label="Screen name"><input value={name} onChange={(e) => setName(e.target.value)} required autoFocus placeholder="TV 2 – Food" /></Field>
+        <p className="dialog-lead">Name it now and connect the TV itself later: it picks its name from the store's list.</p>
+        <Field label="TV name"><input value={name} onChange={(e) => setName(e.target.value)} required autoFocus placeholder="TV 2 – Food" /></Field>
         <div className="fld-wrap"><div className="mpick-label">Shows</div>
           <MenuPicker menus={menus} value={menuId} onChange={setMenuId} defaultMenuId={defaultMenuId} />
         </div>
         {error && <div className="err">{error}</div>}
-        <div className="dialog-foot inner"><Footer busy={busy} onCancel={close} submit="Add screen" /></div>
+        <div className="dialog-foot inner"><Footer busy={busy} onCancel={close} submit="Add TV" /></div>
       </form>
     </Modal>
   );
@@ -991,21 +961,6 @@ export function CreateMenuButton({ orgId, orgName, locations, defaultLocationId 
           <div className="dialog-foot inner"><Footer busy={busy} onCancel={close} submit={rebuild ? "Continue to Import" : "Create and open editor"} /></div>
         </form>
       </Modal>
-    </>
-  );
-}
-
-export function MenuRowActions({ menu, href, canDelete }: { menu: { id: string; name: string }; href: string; canDelete: boolean }) {
-  const { run, router, error } = useAction();
-  return (
-    <>
-      <Kebab items={[
-        { label: "Open editor", onClick: () => router.push(href) },
-        ...(canDelete ? [{ label: "Delete menu", danger: true, onClick: () => {
-          if (confirm(`Delete "${menu.name}"? Screens showing it fall back to their store's default menu.`)) run(() => api("DELETE", `/api/menus/${menu.id}`));
-        } }] : []),
-      ]} />
-      {error && <div className="err">{error}</div>}
     </>
   );
 }

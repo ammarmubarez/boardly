@@ -1,26 +1,25 @@
 import { redirect } from "next/navigation";
 import { LiveRefresh } from "@/components/LiveRefresh";
 import { requireUser } from "@/lib/auth";
-import { listLocations, listScreensTree, storeFormOrgs, treeMenus } from "@/lib/queries";
-import { StoreTree } from "@/components/StoreTree";
+import { currentOrg } from "@/lib/current-org";
+import { listLocations, storeFormOrgs, treeMenus } from "@/lib/queries";
 import { CreateLocationButton } from "@/components/forms";
+import { StoresTable } from "@/components/StoresTable";
 import { PageHead } from "@/components/page";
 
-export default async function LocationsPage() {
+/** The franchise's stores. */
+export default async function StoresPage() {
   const u = await requireUser();
   if (u.role === "location_manager") redirect(`/admin/locations/${u.location_id}`);
-  if (u.role === "org_owner") redirect(`/admin/orgs/${u.org_id}`);
-  const [rows, screens, orgs, menus] = await Promise.all([listLocations(u), listScreensTree(u), storeFormOrgs(u), treeMenus(u)]);
-  const admin = u.role === "platform_admin";
-  const action = <CreateLocationButton orgs={orgs} />;
-  const tvs = rows.reduce((n, l) => n + l.screens, 0);
+  const { org } = await currentOrg();
+  if (!org) redirect("/admin");
+  const [rows, orgs, menus] = await Promise.all([listLocations(u, org.id), storeFormOrgs(u, org.id), treeMenus(u, org.id)]);
+  const add = <CreateLocationButton orgs={orgs} orgId={org.id} />;
   return (
     <>
-      <PageHead title="Stores"
-        sub={`${admin ? `${orgs.length} franchise${orgs.length === 1 ? "" : "s"} · ` : ""}${rows.length} store${rows.length === 1 ? "" : "s"} · ${tvs} TV${tvs === 1 ? "" : "s"}`}
-        actions={action} />
-      <LiveRefresh />
-      <StoreTree orgs={orgs.map(({ id, name }) => ({ id, name }))} stores={rows} screens={screens} showOrg={admin} emptyAction={action} menus={menus} formOrgs={orgs} />
+      <PageHead title="Stores" sub={org.name} actions={add} />
+      <LiveRefresh every={20} />
+      <StoresTable rows={rows} menus={menus} emptyAction={add} />
     </>
   );
 }

@@ -13,13 +13,12 @@ const cellId = (menuId: string, storeId: string | null, key: string) => `${menuI
 
 /**
  * A price grid in one of two places:
- *  - a store's Prices tab (book.store set): one column, the price at that store. On franchise menus an empty cell
+ *  - a store's Prices tab (book.store set): the price at that store. On franchise menus an empty cell
  *    means "the franchise price" and typing gives the store its own price; on the store's own menus it is the price.
  *  - Franchise prices (book.store null): the price every store shows unless it has its own, and which stores do.
- * Either way the width doesn't grow with the number of stores.
  */
-export function PriceBoard({ book, ai, franchiseHref, square }: {
-  book: PriceBook; ai: boolean; franchiseHref?: string;
+export function PriceBoard({ book, ai, square }: {
+  book: PriceBook; ai: boolean;
   /** at a store linked to Square: the prices that follow Square (changed there, not here) */
   square?: { merchant: string; provider?: string; keys: string[] };
 }) {
@@ -129,52 +128,60 @@ export function PriceBoard({ book, ai, franchiseHref, square }: {
   const offTv = store ? book.menus.filter((m) => !m.onTv) : [];
   const priced = (list: PriceBookMenu[]) => list.filter((m) => m.entries.some(shown));
 
+  /** a menu's prices laid out as on the menu, category by category: a row per item, a column per size */
   const table = (m: PriceBookMenu) => {
     const rows = m.entries.filter(shown);
     const franchiseMenu = !m.storeId;
-    let lastCat = "", lastItem = "";
+    const cats: { name: string; cols: string[]; items: { name: string; cells: Record<string, PriceEntry> }[] }[] = [];
+    for (const e of rows) {
+      let c = cats[cats.length - 1];
+      if (!c || c.name !== e.category) cats.push(c = { name: e.category, cols: [], items: [] });
+      let it = c.items[c.items.length - 1];
+      if (!it || it.name !== e.name) c.items.push(it = { name: e.name, cells: {} });
+      // the same size twice in one item (hot and iced 16 oz) gets its own column
+      let col = e.size;
+      while (it.cells[col]) col += "\u200b";
+      it.cells[col] = e;
+      if (!c.cols.includes(col)) c.cols.push(col);
+    }
+    const wide = Math.max(1, ...cats.map((c) => c.cols.length));
     return (
       <div className="price-scroll">
         <table className="tbl prices">
-          <thead>
-            <tr>
-              <th>Item</th><th>Size</th>
-              {store
-                ? <><th className="num">{franchiseMenu ? "This store" : "Price"}</th>{franchiseMenu && <th className="num ref">Franchise price</th>}</>
-                : <><th className="num">Franchise price</th><th className="stores-col">Stores with their own price</th></>}
-            </tr>
-          </thead>
           <tbody>
-            {rows.map((e) => {
-              const head = e.category !== lastCat ? (lastCat = e.category) : null;
-              const firstSize = head !== null || e.name !== lastItem; // name once per item, sizes under it
-              lastItem = e.name;
-              const label = `${e.name} ${e.size}`.trim();
-              return (
-                <Fragment key={e.key}>
-                  {head !== null && <tr className="cat"><td colSpan={4}>{head || "Other"}</td></tr>}
-                  <tr className={firstSize ? "first" : "more"}>
-                    <td>{firstSize ? e.name : ""}{fromSquare.has(e.key) && <span className="price-src" title={`This price follows ${square!.merchant} in ${square!.provider ?? "Square"}: change it there`}>{square!.provider ?? "Square"}</span>}</td>
-                    <td className="muted">{e.size || "—"}</td>
-                    {store && franchiseMenu ? (
-                      <>
-                        <td className="num">
-                          <PriceInput value={own(m, store.id, e.key)} saved={m.overrides[store.id]?.[e.key] ?? ""} placeholder={base(m, e)}
-                            ai={proposed.has(cellId(m.id, store.id, e.key))} label={`${label} at ${store.name}`} onChange={(v) => set(m.id, store.id, e.key, v)} />
-                        </td>
-                        <td className="num ref muted">{base(m, e)}</td>
-                      </>
-                    ) : (
-                      <td className="num">
-                        <PriceInput value={base(m, e)} saved={e.price} disabled={!m.canEditBase} ai={proposed.has(cellId(m.id, null, e.key))}
-                          label={`${label} price`} onChange={(v) => set(m.id, null, e.key, v)} />
-                      </td>
-                    )}
-                    {!store && <td className="stores-col"><StorePrices m={m} entry={e} stores={book.stores} /></td>}
-                  </tr>
-                </Fragment>
-              );
-            })}
+            {cats.map((c, k) => (
+              <Fragment key={k}>
+                <tr className="cat"><th>{c.name || "Other"}</th>
+                  {Array.from({ length: wide }, (_, i) => <th key={i} className="num">{c.cols[i] !== undefined ? c.cols[i].replace(/\u200b/g, "") || "Price" : ""}</th>)}</tr>
+                {c.items.map((it, j) => {
+                  const entries = Object.values(it.cells);
+                  return (
+                    <tr key={j} className="item">
+                      <td>{it.name}
+                        {entries.some((e) => fromSquare.has(e.key)) && <span className="price-src" title={`Prices that follow ${square!.merchant} in ${square!.provider ?? "Square"}: change them there`}>{square!.provider ?? "Square"}</span>}
+                        {!store && <StoresOwn m={m} entries={entries} stores={book.stores} />}</td>
+                      {Array.from({ length: wide }, (_, i) => {
+                        const e = c.cols[i] === undefined ? undefined : it.cells[c.cols[i]];
+                        if (!e) return <td key={i} className="num none" />;
+                        const label = `${e.name} ${e.size}`.trim();
+                        return (
+                          <td key={i} className="num" data-size={e.size}>
+                            {store && franchiseMenu
+                              ? <>
+                                  <PriceInput value={own(m, store.id, e.key)} saved={m.overrides[store.id]?.[e.key] ?? ""} placeholder={base(m, e)}
+                                    ai={proposed.has(cellId(m.id, store.id, e.key))} label={`${label} at ${store.name}`} onChange={(v) => set(m.id, store.id, e.key, v)} />
+                                  {own(m, store.id, e.key) && <small>franchise {base(m, e)}</small>}
+                                </>
+                              : <PriceInput value={base(m, e)} saved={e.price} disabled={!m.canEditBase} ai={proposed.has(cellId(m.id, null, e.key))}
+                                  label={`${label} price`} onChange={(v) => set(m.id, null, e.key, v)} />}
+                          </td>
+                        );
+                      })}
+                    </tr>
+                  );
+                })}
+              </Fragment>
+            ))}
           </tbody>
         </table>
       </div>
@@ -188,8 +195,8 @@ export function PriceBoard({ book, ai, franchiseHref, square }: {
         <p>{m.storeId
           ? `Only at ${m.storeName}.`
           : store
-            ? `Franchise menu. Leave a price empty to use the franchise price; type one to charge something different at ${store.name}.`
-            : `Every store shows these prices unless it has its own.`}</p>
+            ? `Grey prices are the franchise's. Type one to charge something different at ${store.name}.`
+            : `On every store's menus, unless a store has its own price.`}</p>
       </div></div>
       {table(m)}
     </section>
@@ -197,13 +204,6 @@ export function PriceBoard({ book, ai, franchiseHref, square }: {
 
   return (
     <>
-      {(!store || (franchiseHref && book.menus.some((m) => !m.storeId))) && (
-        <p className="muted small price-intro">
-          {store
-            ? <>Changing a price at every store? Use <Link className="link" href={franchiseHref!}>franchise prices</Link>.</>
-            : <>To change one store&apos;s prices, open the store and choose <b>Prices</b>.</>}
-        </p>
-      )}
       {ai && (
         <div className="ai-ask">
           <span className="ai-badge" aria-hidden>✦</span>
@@ -255,14 +255,14 @@ export function PriceBoard({ book, ai, franchiseHref, square }: {
   );
 }
 
-/** Franchise prices: which stores charge something else for this item (a few by name, then a count). */
-function StorePrices({ m, entry, stores }: { m: PriceBookMenu; entry: PriceEntry; stores: { id: string; name: string }[] }) {
-  const own = stores.flatMap((s) => (m.overrides[s.id]?.[entry.key] ? [{ ...s, price: m.overrides[s.id][entry.key] }] : []));
-  if (!own.length) return <span className="muted small">{stores.length ? "None" : "No stores yet"}</span>;
+/** Franchise prices: the stores that charge something else for this item (a few by name, then a count). */
+function StoresOwn({ m, entries, stores }: { m: PriceBookMenu; entries: PriceEntry[]; stores: { id: string; name: string }[] }) {
+  const own = entries.flatMap((e) => stores.flatMap((s) => (m.overrides[s.id]?.[e.key] ? [{ ...s, key: e.key, price: `${e.size ? `${e.size} ` : ""}${m.overrides[s.id][e.key]}` }] : [])));
+  if (!own.length) return null;
   return (
     <span className="store-prices small" title={own.map((s) => `${s.name}: ${s.price}`).join("\n")}>
       {own.slice(0, 3).map((s, i) => (
-        <Fragment key={s.id}>{i > 0 && ", "}<Link className="link" href={`/admin/locations/${s.id}/prices`}>{s.name}</Link> {s.price}</Fragment>
+        <Fragment key={s.id + s.key}>{i > 0 && ", "}<Link className="link" href={`/admin/locations/${s.id}/prices`}>{s.name}</Link> {s.price}</Fragment>
       ))}
       {own.length > 3 && <span className="muted"> and {own.length - 3} more</span>}
     </span>
@@ -277,14 +277,4 @@ function PriceInput({ value, saved, placeholder, disabled, ai, label, onChange }
   return <input className={cls} value={value} placeholder={placeholder} disabled={disabled} aria-label={label}
     title={placeholder !== undefined ? (value ? "This store's own price — clear it to use the franchise price" : "Same as the franchise price") : undefined}
     onChange={(e) => onChange(e.target.value)} />;
-}
-
-/** Franchise picker for platform admins with many franchises. */
-export function OrgPicker({ orgs, current, path = "/admin/prices" }: { orgs: { id: string; name: string }[]; current: string; path?: string }) {
-  const router = useRouter();
-  return (
-    <select className="org-pick" value={current} onChange={(e) => router.push(`${path}?org=${e.target.value}`)} aria-label="Franchise">
-      {orgs.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
-    </select>
-  );
 }

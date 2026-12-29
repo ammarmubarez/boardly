@@ -275,7 +275,7 @@ function BringStep({ store, aiReady, bring, setBring, pos, error, setError, onFi
           {!aiReady && (
             <div className="notice imp-noai">
               <b>Reading pictures needs AI, and {store.name} doesn&apos;t have it set up yet.</b>{" "}
-              Add a key on the store&apos;s <a href={`/admin/locations/${store.id}/ai`}>AI tab</a>, or bring the menu in another way:
+              Add a key under the store&apos;s <a href={`/admin/locations/${store.id}/ai`}>Settings › AI assistant</a>, or bring the menu in another way:
               paste a menu list, paste a design{pos ? `, or build it from ${pos.name}` : ""}. Those don&apos;t need AI.
             </div>
           )}

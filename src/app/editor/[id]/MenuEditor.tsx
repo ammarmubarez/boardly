@@ -833,68 +833,7 @@ export default function MenuEditor({ menu, scopeLabel, back, ai, aiSetup, startT
             onReplace={() => fileRef.current?.click()} onVideo={() => setVideoEditId(selected.id)} />
         ) : (
           <>
-            <h3>Made for</h3>
-            <div className="stack">
-              <select value={formatKey(design)} aria-label="Made for"
-                onChange={(e) => { const f = FORMATS.find((x) => x.key === e.target.value); if (f) change((d) => ({ ...d, screen: f.screen })); }}>
-                {FORMATS.map((f) => <option key={f.key} value={f.key}>{f.label} — {f.hint}</option>)}
-              </select>
-              <p className="hint">{cv.across > 1
-                ? `${cv.w} × ${cv.h}: each TV shows one part (the dashed lines). On the store page, set which part each TV shows.`
-                : cv.orientation === "portrait" ? "1080 × 1920. On the store page, set the TV as turned on its side." : "1920 × 1080, the usual TV."}</p>
-            </div>
-            {canvasOf(design).across === 1 && (
-              <>
-                <h3>TVs showing this menu</h3>
-                <div className="seg" role="group" aria-label="TVs showing this menu">
-                  <button type="button" className={design.playback !== "staggered" ? "on" : ""} aria-pressed={design.playback !== "staggered"}
-                    onClick={() => change((d) => { const { playback: _p, ...rest } = d; return rest; })}>In sync</button>
-                  <button type="button" className={design.playback === "staggered" ? "on" : ""} aria-pressed={design.playback === "staggered"}
-                    onClick={() => change((d) => ({ ...d, playback: "staggered" }))}>Out of sync</button>
-                </div>
-                <p className="hint">{design.playback === "staggered"
-                  ? "Each TV starts with its own scene, so TVs next to each other never show the same thing at the same time. Choose which scene each TV starts with."
-                  : "Every TV in a store shows the same moment of the menu at the same time."}</p>
-                {design.playback === "staggered" && (
-                  <StartScenes design={design} tvs={tvs}
-                    onPick={(tvId, slideId) => change((d) => {
-                      const starts = { ...(d.starts ?? {}) };
-                      if (slideId) starts[tvId] = slideId; else delete starts[tvId];
-                      const { starts: _s, ...rest } = d;
-                      return Object.keys(starts).length ? { ...rest, starts } : rest;
-                    })}
-                    onShow={(i) => { setSlideIdx(i); setSelectedId(null); }} />
-                )}
-              </>
-            )}
-            {movieKey(design) && (
-              <>
-                <h3>One video</h3>
-                <p className="hint">{movieOf(design)
-                  ? `TVs play this menu as one ${Math.round(movieOf(design)!.seconds)}-second video, made from its ${design.slides.length} scenes when you saved. Text and prices stay live on top.`
-                  : `When you save, the ${design.slides.length} scenes are joined into one video, and that's all TVs play.`}</p>
-              </>
-            )}
-            <h3>Between slides</h3>
-            <div className="two">
-              <div><label>Transition</label>
-                <select value={(design.transition ?? DEFAULT_TRANSITION).style} aria-label="Transition"
-                  title={TRANSITIONS.find((t) => t.key === (design.transition ?? DEFAULT_TRANSITION).style)?.hint}
-                  onChange={(e) => { const style = e.target.value as TransitionStyle; change((d) => ({ ...d, transition: { ...(d.transition ?? DEFAULT_TRANSITION), style } })); showTransition(style, (design.transition ?? DEFAULT_TRANSITION).seconds ?? 0.8); }}>
-                  {TRANSITIONS.map((t) => <option key={t.key} value={t.key}>{t.label}</option>)}
-                </select></div>
-              <div><label>Speed</label>
-                <select value={String((design.transition ?? DEFAULT_TRANSITION).seconds ?? 0.8)} aria-label="Transition speed"
-                  disabled={(design.transition ?? DEFAULT_TRANSITION).style === "cut"}
-                  onChange={(e) => { const seconds = +e.target.value; change((d) => ({ ...d, transition: { ...(d.transition ?? DEFAULT_TRANSITION), seconds } })); showTransition((design.transition ?? DEFAULT_TRANSITION).style, seconds); }}>
-                  {[["0.5", "Quick"], ["0.8", "Smooth"], ["1.5", "Slow"], ["2.5", "Very slow"]].map(([v, l]) => <option key={v} value={v}>{l}</option>)}
-                </select></div>
-            </div>
-            <label className="check"><input type="checkbox" checked={design.motion === "slow-zoom"}
-              onChange={(e) => change((d) => { const { motion: _m, ...rest } = d; return e.target.checked ? { ...rest, motion: "slow-zoom" } : rest; })} /> Slow zoom on pictures (videos play as they are)</label>
-            <p className="hint">Picking a transition plays it on the slide. To watch the menu change slides as TVs do (with the slow zoom):</p>
-            <div className="btnrow"><button type="button" onClick={() => setPreview(slideIdx)}>▶ Play from slide {slideIdx + 1}</button></div>
-            <h3>Slide {slideIdx + 1}</h3>
+            <Group title={`Slide ${slideIdx + 1}`} open>
             <div className="two">
               <div><label>Background</label><input type="color" value={/#[0-9a-f]{6}/i.exec(slide.background)?.[0] ?? "#000000"} onChange={(e) => patchSlide({ background: e.target.value }, "bg")} /></div>
               <div><label>Seconds on screen</label><input type="number" min={1} max={3600} value={slide.duration} onChange={(e) => patchSlide({ duration: Math.max(1, Math.min(3600, +e.target.value || 1)) }, "dur")} /></div>
@@ -914,7 +853,6 @@ export default function MenuEditor({ menu, scopeLabel, back, ai, aiSetup, startT
                 </div>
                 <div className="stack"><label>Strength</label>
                   <input type="range" min={0.1} max={1} step={0.05} value={slide.effect.strength ?? 0.7} onChange={(e) => patchSlide({ effect: { ...slide.effect!, strength: +e.target.value } }, "fx-s")} /></div>
-                <p className="hint">Keep it gentle behind prices — a strong backdrop makes small text harder to read.</p>
               </>
             )}
             <div className="stack"><label>Slide {slideIdx + 1} comes in with</label>
@@ -934,9 +872,71 @@ export default function MenuEditor({ menu, scopeLabel, back, ai, aiSetup, startT
               <button onClick={() => moveSlide(1)} disabled={slideIdx === design.slides.length - 1}>Move later →</button>
               <button onClick={deleteSlide}>Delete slide</button>
             </div>
-            <h3>Tips</h3>
+            </Group>
+            <Group title="Between slides" now={TRANSITIONS.find((t) => t.key === (design.transition ?? DEFAULT_TRANSITION).style)?.label}>
+            <div className="two">
+              <div><label>Transition</label>
+                <select value={(design.transition ?? DEFAULT_TRANSITION).style} aria-label="Transition"
+                  title={TRANSITIONS.find((t) => t.key === (design.transition ?? DEFAULT_TRANSITION).style)?.hint}
+                  onChange={(e) => { const style = e.target.value as TransitionStyle; change((d) => ({ ...d, transition: { ...(d.transition ?? DEFAULT_TRANSITION), style } })); showTransition(style, (design.transition ?? DEFAULT_TRANSITION).seconds ?? 0.8); }}>
+                  {TRANSITIONS.map((t) => <option key={t.key} value={t.key}>{t.label}</option>)}
+                </select></div>
+              <div><label>Speed</label>
+                <select value={String((design.transition ?? DEFAULT_TRANSITION).seconds ?? 0.8)} aria-label="Transition speed"
+                  disabled={(design.transition ?? DEFAULT_TRANSITION).style === "cut"}
+                  onChange={(e) => { const seconds = +e.target.value; change((d) => ({ ...d, transition: { ...(d.transition ?? DEFAULT_TRANSITION), seconds } })); showTransition((design.transition ?? DEFAULT_TRANSITION).style, seconds); }}>
+                  {[["0.5", "Quick"], ["0.8", "Smooth"], ["1.5", "Slow"], ["2.5", "Very slow"]].map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+                </select></div>
+            </div>
+            <label className="check"><input type="checkbox" checked={design.motion === "slow-zoom"}
+              onChange={(e) => change((d) => { const { motion: _m, ...rest } = d; return e.target.checked ? { ...rest, motion: "slow-zoom" } : rest; })} /> Slow zoom on pictures</label>
+            <div className="btnrow"><button type="button" onClick={() => setPreview(slideIdx)}>▶ Play from slide {slideIdx + 1}</button></div>
+            </Group>
+            {canvasOf(design).across === 1 && (
+              <Group title="TVs showing this menu" now={design.playback === "staggered" ? "Out of sync" : "In sync"}>
+                <div className="seg" role="group" aria-label="TVs showing this menu">
+                  <button type="button" className={design.playback !== "staggered" ? "on" : ""} aria-pressed={design.playback !== "staggered"}
+                    onClick={() => change((d) => { const { playback: _p, ...rest } = d; return rest; })}>In sync</button>
+                  <button type="button" className={design.playback === "staggered" ? "on" : ""} aria-pressed={design.playback === "staggered"}
+                    onClick={() => change((d) => ({ ...d, playback: "staggered" }))}>Out of sync</button>
+                </div>
+                <p className="hint">{design.playback === "staggered"
+                  ? "TVs next to each other never show the same scene. Choose where each one starts."
+                  : "Every TV shows the same scene at the same moment."}</p>
+                {design.playback === "staggered" && (
+                  <StartScenes design={design} tvs={tvs}
+                    onPick={(tvId, slideId) => change((d) => {
+                      const starts = { ...(d.starts ?? {}) };
+                      if (slideId) starts[tvId] = slideId; else delete starts[tvId];
+                      const { starts: _s, ...rest } = d;
+                      return Object.keys(starts).length ? { ...rest, starts } : rest;
+                    })}
+                    onShow={(i) => { setSlideIdx(i); setSelectedId(null); }} />
+                )}
+              </Group>
+            )}
+            {movieKey(design) && (
+              <Group title="One video">
+                <p className="hint">{movieOf(design)
+                  ? `TVs play this menu as one ${Math.round(movieOf(design)!.seconds)}-second video, made from its ${design.slides.length} scenes when you saved. Text and prices stay live on top.`
+                  : `When you save, the ${design.slides.length} scenes are joined into one video, and that's all TVs play.`}</p>
+              </Group>
+            )}
+            <Group title="Made for" now={FORMATS.find((f) => f.key === formatKey(design))?.label}>
+            <div className="stack">
+              <select value={formatKey(design)} aria-label="Made for"
+                onChange={(e) => { const f = FORMATS.find((x) => x.key === e.target.value); if (f) change((d) => ({ ...d, screen: f.screen })); }}>
+                {FORMATS.map((f) => <option key={f.key} value={f.key}>{f.label} — {f.hint}</option>)}
+              </select>
+              <p className="hint">{cv.across > 1
+                ? `${cv.w} × ${cv.h}: each TV shows one part (the dashed lines). Set which part each TV shows in the TV's own window.`
+                : cv.orientation === "portrait" ? "1080 × 1920. Set the TV as turned on its side in its own window." : "1920 × 1080, the usual TV."}</p>
+            </div>
+            </Group>
+            <Group title="Tips">
             <p className="hint"><b>Double-click</b> any text, price table or price list to type straight onto the slide — every name, price and column label is clickable. Press <b>Enter</b> on a selected item to start, <b>Esc</b> to finish.</p>
             <p className="hint">Drag to move, use the round handles to resize, arrow keys to nudge, Delete to remove.</p>
+            </Group>
           </>
         )}
       </div>
@@ -1053,6 +1053,16 @@ function Num({ label, value, onChange, step = 1, min }: { label: string; value: 
   return (
     <div><label>{label}</label>
       <input type="number" step={step} min={min} value={Math.round(value * 100) / 100} onChange={(e) => onChange(parseFloat(e.target.value) || 0)} /></div>
+  );
+}
+
+/** A part of the properties panel that folds; folded, it still says what's set. */
+function Group({ title, now, open, children }: { title: string; now?: string; open?: boolean; children: React.ReactNode }) {
+  return (
+    <details className="grp" open={open}>
+      <summary><b>{title}</b>{now && <span>{now}</span>}</summary>
+      <div>{children}</div>
+    </details>
   );
 }
 

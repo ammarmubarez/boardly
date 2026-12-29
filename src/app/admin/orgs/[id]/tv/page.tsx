@@ -4,8 +4,8 @@ import { requireUser } from "@/lib/auth";
 import { q, q1 } from "@/lib/db";
 import { latestTvApp } from "@/lib/tv-app";
 import { clock, hoursText, inHours, localMinutes, updateStatus, type ScreenUpdateState, type UpdateStatus } from "@/lib/tv-updates";
-import { PageHead, Section, StatusPill, Tile, Tiles } from "@/components/page";
-import { FranchiseTabs } from "@/components/FranchiseTabs";
+import { Section, StatusPill, Tile, Tiles } from "@/components/page";
+import { FranchiseHead } from "@/components/FranchiseHead";
 import { StoreUpdateHours, TvUpdateHours, UpdateNowButton } from "@/components/TvUpdates";
 import { OfflineAlertSettings } from "@/components/Alerts";
 import { OfflineBanner } from "@/components/OfflineBanner";
@@ -42,11 +42,7 @@ export default async function FranchiseTvPage({ params }: { params: Promise<{ id
 
   return (
     <>
-      <PageHead
-        crumb={u.role === "platform_admin" ? <><Link href="/admin">Home</Link><i>/</i><Link href={`/admin/orgs/${org.id}`}>{org.name}</Link><i>/</i><span>TVs</span></> : undefined}
-        title={org.name}
-        sub={latest ? `The newest Boardly TV app is ${latest.versionName}` : "Keep every TV on the newest Boardly app"} />
-      <FranchiseTabs id={org.id} on="tv" />
+      <FranchiseHead org={org} on="tv" />
       <OfflineBanner scope={{ orgId: org.id }} />
 
       <Tiles>
@@ -55,47 +51,7 @@ export default async function FranchiseTvPage({ params }: { params: Promise<{ id
         <Tile label="Need someone to press OK" value={count("needs-ok")} tone={count("needs-ok") ? "bad" : undefined} />
       </Tiles>
 
-      <Section title="Offline alerts"
-        sub="Hear about a TV that stops working while its store is open, before a customer does.">
-        <OfflineAlertSettings orgId={org.id} on={alerts.on} minutes={alerts.minutes} choices={ALERT_MINUTES} email={alerts.email} />
-      </Section>
-
-      <Section title="Automatic updates"
-        sub="When there's a new Boardly TV app, each TV installs it by itself during these hours: nothing appears on the screen, and the menu is back a few seconds later. TVs must be switched on then.">
-        <TvUpdateHours orgId={org.id} auto={org.auto} from={org.from} to={org.to} />
-        <div className="notice tvu-note">
-          <b>Which TVs can update by themselves?</b> TVs on Android 12 or newer (onn 4K, onn 4K Pro, Chromecast with Google TV),
-          once they have Boardly 0.6. Getting 0.6 onto a TV that has an older app needs one OK on the TV: press <i>Update now</i> below while
-          someone is at the store. Fire TV and older Android boxes ask for an OK on every update, so they are never updated at night;
-          a TV installed with the Boardly Helper can also be updated from the Helper.
-        </div>
-      </Section>
-
-      <Section title="Stores" sub="A store that closes at a different time can have its own hours.">
-        <div className="tbl-wrap">
-          <table className="tbl">
-            <thead><tr><th>Store</th><th>Time there now</th><th>Opening hours</th><th>Update hours</th></tr></thead>
-            <tbody>
-              {stores.map((s) => {
-                const h = hoursOf(s), m = localMinutes(now, s.timezone);
-                return (
-                  <tr key={s.id}>
-                    <td><Link className="rowlink" href={`/admin/locations/${s.id}`}>{s.name}</Link>{s.city && <div className="muted small">{s.city}</div>}</td>
-                    <td className="nowrap">{clock(m)} <span className="muted small">{s.timezone.replace(/_/g, " ")}</span>
-                      {org.auto && inHours(m, h.from, h.to) && <div className="tvu-now">Updating hours now</div>}</td>
-                    <td className="small">{hoursSummary(openHoursOf(s.open_hours))}
-                      <div className="muted">{openNow(openHoursOf(s.open_hours), s.timezone, now).open ? "Open now" : "Closed now"}</div></td>
-                    <td><StoreUpdateHours storeId={s.id} from={s.from} to={s.to} franchise={{ from: org.from, to: org.to }} /></td>
-                  </tr>
-                );
-              })}
-              {stores.length === 0 && <tr><td colSpan={4} className="muted">No stores yet.</td></tr>}
-            </tbody>
-          </table>
-        </div>
-      </Section>
-
-      <Section title="TVs" sub={latest ? `Each connected TV and its Boardly app. The newest is ${latest.versionName}.` : undefined}>
+      <Section id="tvs" title="TVs" sub={latest ? `Each connected TV and its Boardly app. The newest is ${latest.versionName}.` : undefined}>
         <div className="tbl-wrap">
           <table className="tbl tvu-tvs">
             <thead><tr><th>TV</th><th>Store</th><th>App</th><th>Updates</th><th /></tr></thead>
@@ -114,6 +70,45 @@ export default async function FranchiseTvPage({ params }: { params: Promise<{ id
                 );
               })}
               {rows.length === 0 && <tr><td colSpan={5} className="muted">No TVs are connected yet.</td></tr>}
+            </tbody>
+          </table>
+        </div>
+      </Section>
+
+      <Section title="Offline alerts"
+        sub="Hear about a TV that stops working while its store is open, before a customer does.">
+        <OfflineAlertSettings orgId={org.id} on={alerts.on} minutes={alerts.minutes} choices={ALERT_MINUTES} email={alerts.email} />
+      </Section>
+
+      <Section title="Automatic updates"
+        sub="TVs install a new Boardly app by themselves during these hours. They must be switched on then.">
+        <TvUpdateHours orgId={org.id} auto={org.auto} from={org.from} to={org.to} />
+        <details className="about-nums"><summary>Which TVs can update by themselves?</summary><p className="hint small">TVs on Android 12 or newer (onn 4K, onn 4K Pro, Chromecast with Google TV),
+          once they have Boardly 0.6. Getting 0.6 onto a TV that has an older app needs one OK on the TV: press <i>Update now</i> below while
+          someone is at the store. Fire TV and older Android boxes ask for an OK on every update, so they are never updated at night;
+          a TV installed with the Boardly Helper can also be updated from the Helper.
+        </p></details>
+      </Section>
+
+      <Section title="Hours by store" sub="A store that closes at a different time can have its own hours.">
+        <div className="tbl-wrap">
+          <table className="tbl">
+            <thead><tr><th>Store</th><th>Time there now</th><th>Opening hours</th><th>Update hours</th></tr></thead>
+            <tbody>
+              {stores.map((s) => {
+                const h = hoursOf(s), m = localMinutes(now, s.timezone);
+                return (
+                  <tr key={s.id}>
+                    <td><Link className="rowlink" href={`/admin/locations/${s.id}`}>{s.name}</Link>{s.city && <div className="muted small">{s.city}</div>}</td>
+                    <td className="nowrap">{clock(m)} <span className="muted small">{s.timezone.replace(/_/g, " ")}</span>
+                      {org.auto && inHours(m, h.from, h.to) && <div className="tvu-now">Updating hours now</div>}</td>
+                    <td className="small">{hoursSummary(openHoursOf(s.open_hours))}
+                      <div className="muted">{openNow(openHoursOf(s.open_hours), s.timezone, now).open ? "Open now" : "Closed now"}</div></td>
+                    <td><StoreUpdateHours storeId={s.id} from={s.from} to={s.to} franchise={{ from: org.from, to: org.to }} /></td>
+                  </tr>
+                );
+              })}
+              {stores.length === 0 && <tr><td colSpan={4} className="muted">No stores yet.</td></tr>}
             </tbody>
           </table>
         </div>
