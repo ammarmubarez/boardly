@@ -56,7 +56,7 @@ export async function search(u: User, typed: string): Promise<HitGroup[]> {
     const f = Math.max(fit(typed, hit.title) * 2, fit(typed, [hit.title, ...text].filter(Boolean).join(" ")) * 2 - 1);
     if (f > 0) found.push({ hit, f });
   };
-  if (admin) for (const o of orgs) add({ kind: "franchise", id: o.id, title: o.name, sub: `${stores.filter((s) => s.org_id === o.id).length} stores`, href: `/admin/locations?franchise=${o.id}` });
+  if (admin) for (const o of orgs) add({ kind: "franchise", id: o.id, title: o.name, sub: `${stores.filter((s) => s.org_id === o.id).length} stores`, href: `/admin/franchises?open=${o.id}` });
   if (!manager) for (const s of stores) {
     add({ kind: "store", id: s.id, title: s.name, sub: say([s.address, s.city, s.state].filter(Boolean).join(", "), brand(s.org_id)), href: `/admin/locations/${s.id}` },
       s.address, s.city, s.state, s.zip, s.phone, s.code, `${s.code.slice(0, 4)} ${s.code.slice(4)}`, brand(s.org_id));

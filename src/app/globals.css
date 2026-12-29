@@ -2020,8 +2020,36 @@ button.more { margin-top: 14px; }
 .toolbar.filters { flex-wrap: wrap; gap: 8px; }
 .toolbar.filters .linkbtn { margin-left: 6px; font-size: 13.5px; }
 .tbl .linkbtn { height: auto; font-weight: 400; }
-/* the stores a search found, under their franchise */
-.found { list-style: none; margin: 6px 0 0; padding: 0; display: grid; gap: 4px; }
+/* Franchises: each company a branch, its stores hanging from it */
+.tree { --stem: 17px; }
+.branch-btn { height: auto; padding: 0; border: 0; border-radius: 6px; background: transparent; color: var(--ink); display: flex; align-items: center; gap: 12px; text-align: left; line-height: 1.35; font-weight: 400; white-space: normal; }
+.branch-btn:hover { background: transparent; }
+.branch-btn:hover b { text-decoration: underline; }
+.branch-btn svg { flex: none; margin: 0 1px; color: var(--muted); transition: transform .15s; }
+.branch.open .branch-btn svg { transform: rotate(90deg); }
+.branch-btn b, .branch-btn small { display: block; }
+.branch-btn b { font-size: 14.5px; font-weight: 600; }
+.branch-btn small { font-size: 12.5px; color: var(--muted); }
+.tree .leaf > td:first-child { position: relative; padding-left: 52px; }
+.tree .leaf > td:first-child::before, .tree .leaf > td:first-child::after { content: ""; position: absolute; left: var(--stem); border-left: 1.5px solid var(--line-2); }
+.tree .leaf > td:first-child::before { top: 0; height: 50%; width: 22px; border-bottom: 1.5px solid var(--line-2); border-bottom-left-radius: 8px; }
+.tree .leaf:has(+ .leaf) > td:first-child::after { top: 0; bottom: -1px; }
+.tree .leaf.more > td { padding-top: 12px; padding-bottom: 12px; }
+.tree .leaf.more .linkbtn { margin: 0; }
+/* the columns stay where they are as branches open and close */
+@media (min-width: 1000px) {
+  .tree { table-layout: fixed; }
+  .tree th:nth-child(1) { width: 32%; }
+  .tree th:nth-child(2) { width: 24%; }
+  .tree th:nth-child(4) { width: 130px; }
+  .tree th:nth-child(5) { width: 64px; }
+}
+.tree .leaf > td { padding-top: 12px; padding-bottom: 12px; }
+@media (prefers-reduced-motion: reduce) { .branch-btn svg { transition: none; } }
+@media (max-width: 640px) {
+  .tbl.tree[data-cards] > tbody > tr.leaf { width: auto; margin-left: var(--stem); padding-left: 10px; border-left: 1.5px solid var(--line-2); }
+  .tree .leaf > td:first-child::after { content: none !important; }
+}
 
 /* ---- charts (Chart.tsx): Analytics → Render and Supabase */
 :root { --chart-1: #2a78d6; --chart-2: #eb6834; }

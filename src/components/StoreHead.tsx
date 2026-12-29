@@ -1,7 +1,7 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { managesFiles, type User } from "@/lib/auth";
-import { q, q1 } from "@/lib/db";
+import { q } from "@/lib/db";
 import { PageHead } from "./page";
 import { StoreSwitch } from "./StoreSwitch";
 
@@ -23,15 +23,14 @@ export async function StoreHead({ u, loc, on, inside, sub, actions }: {
   const manager = u.role === "location_manager";
   const place = [loc.address, loc.city, loc.state].filter(Boolean).join(", ");
   const stores = manager || inside ? [] : await q<{ id: string; name: string }>("select id, name from locations where org_id = $1 order by name", [loc.org_id]);
-  // where the store sits: the Boardly team came through its company, an owner from their stores
-  const org = u.role === "platform_admin" ? await q1<{ name: string }>("select name from organizations where id = $1", [loc.org_id]) : null;
-  const up = org ? { href: `/admin/locations?franchise=${loc.org_id}`, label: org.name } : { href: "/admin/locations", label: "Stores" };
+  // where the store sits: the Boardly team came from its company's branch, an owner from their stores
+  const up = u.role === "platform_admin" ? { href: `/admin/franchises?open=${loc.org_id}`, label: "Franchises" } : { href: "/admin/locations", label: "Stores" };
   const tabs = (Object.keys(TITLE) as Tab[]).filter((t) => t !== "files" || managesFiles(u));
   return (
     <>
       <PageHead
         back={inside ? { href: href(on), label: TITLE[on] } : manager ? undefined : up}
-        above={manager ? undefined : inside ? { href: base, label: loc.name } : org ? { href: "/admin/franchises", label: "All franchises" } : undefined}
+        above={manager ? undefined : inside ? { href: base, label: loc.name } : undefined}
         title={inside ?? (manager ? (on === "tvs" ? loc.name : TITLE[on]) : stores.length > 1 ? <StoreSwitch stores={stores} current={loc.id} tab={on === "tvs" ? "" : `/${on}`} /> : loc.name)}
         sub={sub ?? (place || undefined)} actions={actions} />
       {!manager && !inside && (

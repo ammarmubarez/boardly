@@ -192,10 +192,11 @@ check("owner can't open another franchise's page", (await page(owner, `/admin/or
   check("a manager opens only their own store's Settings", (await page(mgr, `/admin/locations/${locB.id}/settings`)).status === 200 && (await page(mgr, `/admin/locations/${locA.id}/settings`)).status === 404);
   check("the Franchises page is the Boardly team's", (await page(owner, "/admin/franchises")).status === 404 && (await page(admin, "/admin/franchises")).status === 200);
   {
-    const list = await full(admin, "/admin/franchises"), one = await full(admin, `/admin/locations?franchise=${otherOrg.id}`), ownSide = await full(owner, "/admin/locations"), peek = await full(owner, `/admin/locations?franchise=${otherOrg.id}`);
+    const list = await full(admin, "/admin/franchises"), one = await full(admin, `/admin/franchises?open=${otherOrg.id}`), ownSide = await full(owner, "/admin/locations"), peek = await full(owner, `/admin/locations?franchise=${otherOrg.id}`);
     const side = (t) => t.slice(t.indexOf('id="nav-list"'), t.indexOf("</nav>", t.indexOf('id="nav-list"')));
-    check("Franchises lists the companies, each leading to its stores", list.text.includes(`/admin/locations?franchise=${org.id}`) && list.text.includes(`/admin/locations?franchise=${otherOrg.id}`));
-    check("opening a franchise lists only its stores", one.text.includes(otherLoc.name) && !one.text.includes(`/admin/locations/${locB.id}"`));
+    check("Franchises lists the companies, their stores folded away", list.text.includes(org.name) && list.text.includes(otherOrg.name) && !list.text.includes(`href="/admin/locations/${locB.id}"`) && !list.text.includes(`href="/admin/locations/${otherLoc.id}"`));
+    check("the old list of a franchise's stores opens its branch", (await page(admin, `/admin/locations?franchise=${otherOrg.id}`)).to.endsWith(`/admin/franchises?open=${otherOrg.id}`));
+    check("opening a franchise shows its stores under it, and no other's", one.text.includes(`href="/admin/locations/${otherLoc.id}"`) && !one.text.includes(`href="/admin/locations/${locB.id}"`));
     check("the Boardly team has Franchises in the sidebar, an owner has Stores", side(list.text).includes("Franchises") && !side(list.text).includes("Stores") && side(ownSide.text).includes("Stores") && !side(ownSide.text).includes("Franchises"));
     check("an owner can't list another franchise's stores by its address", peek.text.includes(locB.name) && !peek.text.includes(otherLoc.name));
   }
@@ -203,12 +204,12 @@ check("owner can't open another franchise's page", (await page(owner, `/admin/or
   check("the franchise switcher can't open another franchise", (await full({ cookie: `${owner.cookie}; boardly_org=${otherOrg.id}` }, "/admin")).text.includes(org.name)
     && !(await full({ cookie: `${owner.cookie}; boardly_org=${otherOrg.id}` }, "/admin")).text.includes(otherOrg.name));
   {
-    const every = await full(admin, "/admin/locations?franchise=all"), own = await full(owner, "/admin/locations?franchise=all");
+    const every = await full(admin, "/admin/franchises?open=all"), own = await full(owner, "/admin/locations?franchise=all");
     check("Stores can be searched and filtered", stores.text.includes("Search stores") && ["Location", "TVs"].every((l) => stores.text.includes(`aria-label="${l}"`)));
-    check("the Boardly team can list every franchise's stores", every.text.includes(locB.name) && every.text.includes(otherLoc.name) && every.text.includes('aria-label="Franchise"'));
-    check("an owner only ever lists their own", own.text.includes(locB.name) && !own.text.includes(otherLoc.name) && !own.text.includes('aria-label="Franchise"'));
+    check("the Boardly team can open every franchise at once, and filter them", every.text.includes(`href="/admin/locations/${locB.id}"`) && every.text.includes(`href="/admin/locations/${otherLoc.id}"`) && every.text.includes('aria-label="Location"'));
+    check("an owner only ever lists their own", own.text.includes(locB.name) && !own.text.includes(otherLoc.name));
   }
-  check("an admin works in the franchise they switched to", (await full({ cookie: `${admin.cookie}; boardly_org=${org.id}` }, "/admin/locations")).text.includes(locB.name));
+  check("an admin works in the franchise they switched to", (await page({ cookie: `${admin.cookie}; boardly_org=${org.id}` }, "/admin/locations")).to.endsWith(`/admin/franchises?open=${org.id}`));
 }
 check("old AI page goes to the franchise's AI tab", (await page(owner, "/admin/ai")).to.endsWith(`/admin/orgs/${org.id}/ai`));
 check("store manager can't open the franchise page", (await page(mgr, `/admin/orgs/${org.id}`)).status === 404);

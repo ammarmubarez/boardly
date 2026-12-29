@@ -51,17 +51,18 @@ switches franchise at the top (kept in the `boardly_org` cookie; `src/lib/curren
 | **Team**, **History**, **Settings** | logins; every change with Undo; the logo screen, owners, TV alerts & updates, AI assistant |
 
 **Stores** has a search box (name, address, city, ZIP, phone, store code) and filters: *Location* (a city or a whole
-state, from the stores' addresses), *TVs* (some offline, all online, waiting to connect, none) and *Default menu*. Boardly's
-team also gets *Franchise*, with *All* to list every franchise's stores. They're kept in the page's address, so Back from
-a store returns to the same list.
+state, from the stores' addresses), *TVs* (some offline, all online, waiting to connect, none) and *Default menu*. They're
+kept in the page's address, so Back from a store returns to the same list.
 
 On a store's page, pressing its name lists the other stores; picking one opens it on the same tab. There is no page
 with every store's menus, prices or files: the old addresses (`/admin/menus`, `/admin/prices`, `/admin/orgs/{id}/files`)
 go to the stores (`src/lib/to-store.ts`).
 
 Boardly's team has **Franchises** in place of Stores: one row per company using Boardly, with its number of stores and
-TVs. Opening one lists its stores (the same list an owner sees), and *All stores in one list* lists everyone's. ··· adds a
-store, renames the franchise, or opens its Team, History or Settings. The search finds a franchise or a store in one.
+TVs. Pressing one opens it like a branch, with its stores under it; *Open all* opens every one. ··· adds a store, renames
+the franchise, or opens its Team, History or Settings. The search and filters are the same as an owner's: they open the
+branches with a match and show only the stores that match. (`src/components/FranchiseTree.tsx`; what it shares with an
+owner's list is in `StoreRows.tsx`.)
 They also have **Analytics** (stores and TVs, Render, Supabase, AI). A store manager's sidebar has only their store: TVs, Menus, Prices, Files (when
 the owners let them manage files), History, Settings.
 
@@ -69,7 +70,7 @@ the owners let them manage files), History, Settings.
 finds what they may open. An item several stores sell asks which store, then opens that store's Prices on it; a TV opens
 in its window. `GET /api/search` (`src/lib/search.ts`, `src/components/SearchAll.tsx`).
 
-A page inside a franchise or a store starts with a **Back** button to the one above it. Every search box ignores accents,
+A page inside a store starts with a **Back** button to the one above it. Every search box ignores accents,
 capitals and punctuation ("mokafe" finds "Mokafé") and forgives a simple typo or a missing space ("stienway",
 "bayridge"): `src/lib/match.ts`.
 
