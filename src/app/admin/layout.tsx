@@ -5,6 +5,7 @@ import { AccountMenu } from "@/components/AccountMenu";
 import { Avatar } from "@/components/Avatar";
 import { Nav, type NavItem } from "@/components/Nav";
 import { OrgSwitch } from "@/components/OrgSwitch";
+import { SearchAll } from "@/components/SearchAll";
 import { AppSetup } from "@/components/AppSetup";
 import { TableCards } from "@/components/TableCards";
 import { cloudUrl } from "@/lib/cloud";
@@ -45,6 +46,7 @@ export default async function AdminLayout({ children }: { children: React.ReactN
       <AppSetup />
       <aside className="side">
         <OrgSwitch name={store?.name ?? org?.name ?? "Boardly"} sub={manager ? org?.name ?? "Boardly" : "Boardly"} orgs={admin ? orgs : undefined} current={org?.id} />
+        <SearchAll me={u.id} pages={[...items, ...team].map(({ label, href }) => ({ label, href }))} />
         <Nav groups={[{ items }, { label: admin ? "Boardly team" : "Tools", items: team }]} />
         <div className="side-foot">
           <AccountMenu avatar={<Avatar id={u.id} name={u.name} email={u.email} color={u.avatar_color} size={32} />}

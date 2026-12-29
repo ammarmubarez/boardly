@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
-import { Fragment, useMemo, useState, type ReactNode } from "react";
-import { useRouter } from "next/navigation";
+import { Fragment, useEffect, useMemo, useState, type ReactNode } from "react";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import type { LocationRow, ScreenTreeRow, TreeMenu } from "@/lib/queries";
 import { api } from "@/lib/client";
 import { Modal } from "./ui";
@@ -33,8 +33,11 @@ export function TvWall({ stores, tvs, menus, headings, from, add, manager }: {
   const at = (id: string) => tvs.filter((t) => t.location_id === id);
   const current = open && tvs.find((t) => t.id === open.id);
   const store = current && stores.find((s) => s.id === current.location_id);
-  const close = () => setOpen(null);
-  const router = useRouter();
+  const router = useRouter(), path = usePathname();
+  // Search opens a store on one of its TVs (?tv=); closing its window takes that off the address
+  const asked = useSearchParams().get("tv");
+  useEffect(() => { if (asked) setOpen({ id: asked, view: "tv" }); }, [asked]);
+  const close = () => { setOpen(null); if (asked) router.replace(path, { scroll: false }); };
   const [own, setOwn] = useState<{ menu: TreeMenu; store: WallStore } | null>(null);
   const edit = (menu: TreeMenu, s: WallStore) => (manager && !menu.location_id ? (setOpen(null), setOwn({ menu, store: s })) : router.push(`/editor/${menu.id}?from=${encodeURIComponent(from)}&store=${s.id}`));
   return (

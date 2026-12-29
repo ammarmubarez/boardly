@@ -1,6 +1,6 @@
 "use client";
 import { Fragment, useEffect, useState, useTransition } from "react";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import type { PriceEdit, PriceItem, PriceList } from "@/lib/price-list";
 import { bumpPrice } from "@/lib/prices";
 import { api } from "@/lib/client";
@@ -42,7 +42,10 @@ export function PriceBoard({ list, store, ai, others }: {
   const follows = new Set(pos?.keys);
   const [edits, setEdits] = useState<Record<string, string>>({});
   const [proposed, setProposed] = useState<Set<string>>(new Set());
-  const [term, setTerm] = useState("");
+  // Search opens this page on one item (?q=)
+  const asked = useSearchParams().get("q") ?? "";
+  const [term, setTerm] = useState(asked);
+  useEffect(() => { if (asked) { setTerm(asked); setSection(""); setOnly(""); } }, [asked]);
   const [section, setSection] = useState("");
   const [only, setOnly] = useState("");
   const [many, setMany] = useState(false);
