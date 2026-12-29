@@ -26,7 +26,7 @@ export function UsageBanner({ meters }: { meters: Meter[] }) {
             </li>
           ))}
         </ul>
-        <a className="link small" href="/admin/analytics#usage">See usage</a>
+        <a className="link small" href={`/admin/analytics/${hot[0].key === "render" ? "render" : "supabase"}`}>See usage</a>
       </div>
     </div>
   );
@@ -44,46 +44,29 @@ function advice(m: Meter) {
     : "Delete unused files under each franchise's Files, or upgrade the Supabase plan.";
 }
 
-/** Analytics' three meters: Render data out, Supabase data out and database space. */
-export function UsageSection({ meters }: { meters: Meter[] }) {
+/** One of the plan's limits as a bar: what's used this month, and where the month ends at this pace. */
+export function UsageMeter({ m }: { m: Meter }) {
   return (
-    <section className="sec" id="usage">
-      <div className="sec-head">
-        <div>
-          <h2>Usage</h2>
-          <p>What running Boardly uses in {monthName()}, against what the hosting plans include. A warning shows here and at the top from {WARN_PCT}%.</p>
-        </div>
+    <div className={`usage-row ${m.level}`}>
+      <div className="usage-top">
+        <span className="usage-label">{m.key === "database" ? m.label : `${m.label} in ${monthName()}`}</span>
+        <span className="usage-num"><b>{fileSize(m.used)}</b> <span className="muted">of {fileSize(m.limit)}</span></span>
       </div>
-      <div className="usage">
-        {meters.map((m) => (
-          <div key={m.key} className={`usage-row ${m.level}`}>
-            <div className="usage-top">
-              <span className="usage-label">{m.label}</span>
-              <span className="usage-num"><b>{fileSize(m.used)}</b> <span className="muted">of {fileSize(m.limit)}</span></span>
-            </div>
-            <div className="usage-bar" role="meter" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(Math.min(100, m.pct))}
-              aria-label={`${m.label}: ${pctText(m.pct)} used`}>
-              <i style={{ width: `${Math.min(100, Math.max(m.used > 0 ? 0.6 : 0, m.pct))}%` }} />
-              <span className="usage-tick" style={{ left: `${WARN_PCT}%` }} aria-hidden />
-            </div>
-            <div className="usage-foot">
-              <span className={`usage-state ${m.level}`}>
-                {m.level === "ok" ? "" : m.level === "warn" ? "⚠ Over 80% · " : "⚠ Used up · "}{pctText(m.pct)} used
-              </span>
-              <span className="muted">
-                {m.monthEnd != null
-                  ? `At this pace, about ${fileSize(m.monthEnd)} by the month's end${m.monthEnd > m.limit && m.level === "ok" ? " (more than the plan includes)" : ""}`
-                  : m.key === "database" ? m.what : "Nothing counted yet this week"}
-              </span>
-            </div>
-          </div>
-        ))}
+      <div className="usage-bar" role="meter" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(Math.min(100, m.pct))}
+        aria-label={`${m.label}: ${pctText(m.pct)} used`}>
+        <i style={{ width: `${Math.min(100, Math.max(m.used > 0 ? 0.6 : 0, m.pct))}%` }} />
+        <span className="usage-tick" style={{ left: `${WARN_PCT}%` }} aria-hidden />
       </div>
-      <details className="about-nums"><summary>About these numbers</summary><p className="hint small">
-        Counted by Boardly{meters[0].since ? `; what the server sends since ${meters[0].since}` : ""}. Render&apos;s and Supabase&apos;s own counts add a little for connections.
-        The limits are Render&apos;s Hobby workspace (5 GB a month) and Supabase&apos;s free plan (5 GB a month, 500 MB of database).
-        After upgrading, set <code>RENDER_DATA_OUT_GB</code> (Render Pro: 25), <code>DB_EGRESS_LIMIT_GB</code> (Supabase Pro: 250) and <code>DB_LIMIT_MB</code> (Supabase Pro: 8192) on Render.
-      </p></details>
-    </section>
+      <div className="usage-foot">
+        <span className={`usage-state ${m.level}`}>
+          {m.level === "ok" ? "" : m.level === "warn" ? "⚠ Over 80% · " : "⚠ Used up · "}{pctText(m.pct)} used
+        </span>
+        <span className="muted">
+          {m.monthEnd != null
+            ? `At this pace, about ${fileSize(m.monthEnd)} by the month's end${m.monthEnd > m.limit && m.level === "ok" ? " (more than the plan includes)" : ""}`
+            : m.key === "database" ? m.what : "Nothing counted yet this week"}
+        </span>
+      </div>
+    </div>
   );
 }

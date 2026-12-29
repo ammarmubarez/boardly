@@ -11,5 +11,8 @@ export async function register() {
     // count what the server sends out, for the dashboard's usage meter (src/lib/usage.ts)
     const { countSent } = await import("./lib/db");
     await countSent().catch(() => {});
+    // and how it's doing: processor, memory, requests (Analytics → Render)
+    const { startServerStats } = await import("./lib/server-stats");
+    startServerStats();
   }
 }

@@ -457,6 +457,29 @@ create table if not exists db_reads (
 -- and about how many bytes Boardly sent out each day (pages, check-ins, pictures and videos): what Render counts as
 -- outbound bandwidth, for the dashboard's usage meter
 alter table db_reads add column if not exists web_bytes bigint not null default 0;
+-- what Boardly sends to the database (its questions, and uploads being stored): the database is outside Render, so
+-- Render counts it as outbound bandwidth too; Render's own count for the day (null without RENDER_API_KEY), to
+-- visitors and TVs and to other services; and the database's size at the end of the day
+alter table db_reads add column if not exists ask_bytes bigint not null default 0;
+alter table db_reads add column if not exists render_web bigint;
+alter table db_reads add column if not exists render_other bigint;
+alter table db_reads add column if not exists db_size bigint;
+-- how the server is doing, one row an hour (src/lib/server-stats.ts), for Analytics → Render; kept 40 days
+create table if not exists server_hours (
+  hour       timestamptz primary key,
+  secs       real not null default 0,      -- how long it was measured this hour
+  cpu_secs   real not null default 0,      -- processor time used
+  mem_max    bigint not null default 0,    -- the most memory it held, in bytes
+  requests   integer not null default 0,
+  wait_ms    double precision not null default 0,  -- total time until each answer started
+  errors     integer not null default 0    -- answers that were a server error (5xx)
+);
+-- every time the server started: a new version, or a restart
+create table if not exists server_starts (
+  id         uuid primary key default gen_random_uuid(),
+  at         timestamptz not null default now(),
+  version    text not null default ''      -- the commit it runs
+);
 
 -- Hosted databases such as Supabase publish every table in the public schema through a web API for their
 -- browser roles (anon, authenticated). Boardly never uses that API: row level security with no policies shuts it,
@@ -467,7 +490,7 @@ begin
   foreach t in array array['organizations','locations','menus','screens','users','sessions','assets','price_overrides',
                            'ai_settings','store_ai_settings','ai_usage','pairing_requests','asset_blobs','asset_parts',
                            'helpers','helper_jobs','activity','screen_outages','ai_prices','ai_keys','screen_snapshots','offline_alerts','email_log',
-                           'pos_connections','pos_links','pos_syncs','tv_events','db_reads'] loop
+                           'pos_connections','pos_links','pos_syncs','tv_events','db_reads','server_hours','server_starts'] loop
     execute format('alter table %I enable row level security', t);
   end loop;
   if exists (select 1 from pg_roles where rolname = 'anon') then

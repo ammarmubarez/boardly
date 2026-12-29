@@ -438,7 +438,7 @@ check("reject html upload", (await owner.req("POST", "/api/assets", badFd)).stat
       check("a deleted file is gone", (await fetch(`${BASE}/api/assets/${id}`)).status === 404);
       const forStore = await owner.req("POST", "/api/assets", { orgId: org.id, locationId: locB.id, filename: "store.png", type: "image/png", size: 10 });
       await fetch(`${BASE}/api/assets/${forStore.data.id}?n=0`, { method: "PUT", body: new Uint8Array(10), headers: { cookie: owner.cookie } });
-      const home = await (await fetch(`${BASE}/admin/analytics`, { headers: { cookie: admin.cookie } })).text();
+      const home = await (await fetch(`${BASE}/admin/analytics/supabase`, { headers: { cookie: admin.cookie } })).text();
       check("analytics shows the database's storage and each franchise's files", home.includes("Everything Boardly keeps is in one database") && home.includes("Pictures and videos by franchise and store"));
     }
     check("a file over 150 MB is refused before it's sent", (await owner.req("POST", "/api/assets", { orgId: org.id, filename: "huge.mov", type: "video/quicktime", size: 151 * 1024 * 1024 })).status === 400);
@@ -826,7 +826,13 @@ check("TV app downloads without signing in", apk.status === 200 && apk.headers.g
   check("TV updates tab is closed to managers", (await page(mgr, `/admin/orgs/${org.id}/tv`)).status === 404);
   const html = await fetch(BASE + "/admin/analytics", { headers: { cookie: admin.cookie } }).then((r) => r.text());
   check("analytics shows stores, TVs and app versions", html.includes("Needs attention") && html.includes(`Boardly ${newest.versionName}`) && html.includes("TV outages"));
-  check("analytics is closed to owners and managers", (await page(owner, "/admin/analytics")).status === 404 && (await page(mgr, "/admin/analytics")).status === 404);
+  const tab = async (t) => { const r = await fetch(`${BASE}/admin/analytics/${t}`, { headers: { cookie: admin.cookie } }); return { status: r.status, html: await r.text() }; };
+  const [render, supabase, ai] = await Promise.all(["render", "supabase", "ai"].map(tab));
+  check("analytics: Render's tab shows data out, processor, memory and requests", render.status === 200 && ["Data out each day", "Processor", "Memory", "Requests", "Time to answer"].every((t) => render.html.includes(t)));
+  check("analytics: Supabase's tab shows space, connections and data out", supabase.status === 200 && ["Space used", "Connections", "Supabase data out", "Biggest tables"].every((t) => supabase.html.includes(t)));
+  check("analytics: the AI tab has usage and prices", ai.status === 200 && ai.html.includes("AI usage this month") && ai.html.includes("Prices per model"));
+  const shut = await Promise.all(["", "/render", "/supabase", "/ai"].flatMap((t) => [owner, mgr].map(async (w) => (await page(w, `/admin/analytics${t}`)).status)));
+  check("analytics is closed to owners and managers", shut.every((x) => x === 404), shut.join());
   check("only admins set AI prices", (await owner.req("PUT", "/api/analytics/ai-prices", { model: "m", input: 1, output: 2 })).status === 403);
   check("AI price saved", (await admin.req("PUT", "/api/analytics/ai-prices", { model: `test-model-${suffix}`, input: "3", output: "$15" })).status === 200);
   check("bad AI price refused", (await admin.req("PUT", "/api/analytics/ai-prices", { model: "m", input: "lots", output: 1 })).status === 400);

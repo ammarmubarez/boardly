@@ -62,8 +62,12 @@ go to the stores (`src/lib/to-store.ts`).
 Boardly's team has **Franchises** in place of Stores: one row per company using Boardly, with its number of stores and
 TVs. Opening one lists its stores (the same list an owner sees), and *All stores in one list* lists everyone's. ··· adds a
 store, renames the franchise, or opens its Team, History or Settings. The search finds a franchise or a store in one.
-They also have **Analytics** (including hosting usage and storage). A store manager's sidebar has only their store: TVs, Menus, Prices, Files (when
+They also have **Analytics** (stores and TVs, Render, Supabase, AI). A store manager's sidebar has only their store: TVs, Menus, Prices, Files (when
 the owners let them manage files), History, Settings.
+
+A page inside a franchise or a store starts with a **Back** button to the one above it. Every search box ignores accents,
+capitals and punctuation ("mokafe" finds "Mokafé") and forgives a simple typo or a missing space ("stienway",
+"bayridge"): `src/lib/match.ts`.
 
 ### Menus: a store's own, or shared
 
@@ -807,18 +811,46 @@ and on each store's **History** tab; filter by store, person and type.
 
 ## Analytics
 
-**Analytics** in the sidebar (the Boardly team only; others get a 404) is the page for running Boardly:
+**Analytics** in the sidebar (the Boardly team only; others get a 404) is for running Boardly. It has four tabs.
+
+**Stores & TVs**
 
 - **Needs attention:** TVs offline now, TVs on an older app, stores with no default menu, screens never connected, AI
   models without a price.
 - **Stores:** for each store, TVs online, internet outages and changes over 7 days, the oldest TV app, the last change,
   and AI cost this month.
-- **TV outages** for the last 30 days, **AI usage** this month per store and model with estimated cost, the TV app
-  versions in use, and the **platform**: database size against its limit, uploads, the running version.
+- **TV outages** for the last 30 days, the TV app versions in use, and the **platform**: uploads, logins, the running version.
+
+**AI** has this month's usage per store and model with estimated cost, and:
 - **AI prices** (dollars per million tokens) are typed in on the page (`ai_prices` table), since providers change them;
   each store pays its provider with its own key, so these are estimates.
-- The database limit defaults to Supabase's free 500 MB; set `DB_LIMIT_MB` (e.g. 8192 on Pro) on Render to change it. **Data out** on the Analytics page (Platform) counts what Boardly reads from the database each day (table `db_reads`) against Supabase's free 5 GB a month, with a forecast for the month; set `DB_EGRESS_LIMIT_GB` (250 on Pro) after upgrading. **Usage** on the home page (platform admin) shows three meters for the month: *Render data out* (what the server sends: every response's body as it leaves, plus about 300 bytes of headers, counted per day in `db_reads.web_bytes` by `countSent()` in `src/lib/db.ts`, started in `src/instrumentation.ts`), *Supabase data out* and *Database space*, each with where the month ends at the last week's pace. From 80% a yellow banner shows at the top of the home page, red once one is used up; no email is sent. Render's Hobby workspace includes 5 GB sent a month and Pro 25 GB; set `RENDER_DATA_OUT_GB` to the workspace's allowance. Each TV checks in every 30 s and reads the full menu only when it changed. A point-of-sale sync reads only what changed since the last one (designs are kept in memory by menu version, and the account row is read without its catalog).
-- Code: `src/lib/analytics.ts`, `src/app/admin/analytics/page.tsx`.
+
+**Render** is the server Boardly runs on:
+
+- **Processor, memory, requests, time to answer and errors**, measured by the server itself and kept one row an hour for
+  40 days (`server_hours`; `src/lib/server-stats.ts`). Works with no setup.
+- **Data out** this month against the plan, with where the month ends at the last week's pace, and by day: to TVs and
+  browsers, and to the database and other services. Supabase is outside Render, so what Boardly sends it is billed too.
+- **Render's own numbers** (the data out it bills, and the latest deploys with their status) show once `RENDER_API_KEY`
+  is set on the Render service: Render → Account settings → API keys → Create API key, then the service → Environment.
+  Boardly only reads with it (`src/lib/render-api.ts`), at most every 5 minutes, and keeps each day's figure in
+  `db_reads.render_web` / `render_other`. The page has these steps until it's done. Without the key data out is counted
+  by Boardly (`countSent()` in `src/lib/db.ts`, `db_reads.web_bytes` / `ask_bytes`), a little under Render's, and the
+  page lists the server's starts (new versions and restarts, `server_starts`) in place of deploys.
+- Render's Hobby workspace includes 5 GB sent a month and Pro 25 GB; set `RENDER_DATA_OUT_GB` to the workspace's allowance.
+
+**Supabase** is the database, asked of Postgres itself:
+
+- Space used, connections, the average query time and the share read from memory; data out and space by day; what fills
+  it, by franchise and store, and the biggest tables.
+- The limits default to Supabase's free plan: 500 MB (`DB_LIMIT_MB`, 8192 on Pro) and 5 GB a month of data out
+  (`DB_EGRESS_LIMIT_GB`, 250 on Pro). Data out is counted from what Boardly reads (`db_reads.bytes`).
+
+From 80% of any of the three limits a yellow banner shows on Home, red once one is used up; no email is sent. Each TV
+checks in every 30 s and reads the full menu only when it changed. A point-of-sale sync reads only what changed since
+the last one (designs are kept in memory by menu version, and the account row is read without its catalog).
+
+Code: `src/lib/analytics.ts`, `src/lib/usage.ts`, `src/app/admin/analytics/`, and `src/components/Chart.tsx` for the charts.
 
 ## AI assistant
 
