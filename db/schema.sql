@@ -481,6 +481,19 @@ create table if not exists server_starts (
   version    text not null default ''      -- the commit it runs
 );
 
+-- Unfinished work on a menu, saved without going live: at most one draft per menu (src/lib/drafts.ts).
+create table if not exists menu_drafts (
+  menu_id       uuid primary key references menus(id) on delete cascade,
+  name          text not null,
+  design        jsonb not null,
+  base          jsonb not null,            -- the live design it was made from, to tell what changed live since
+  base_version  integer not null,
+  rev           integer not null default 1,
+  user_id       uuid references users(id) on delete set null,
+  by_name       text not null default '',
+  saved_at      timestamptz not null default now()
+);
+
 -- Hosted databases such as Supabase publish every table in the public schema through a web API for their
 -- browser roles (anon, authenticated). Boardly never uses that API: row level security with no policies shuts it,
 -- and those roles lose their grants. Boardly itself connects as the tables' owner, which RLS doesn't apply to.
@@ -490,7 +503,7 @@ begin
   foreach t in array array['organizations','locations','menus','screens','users','sessions','assets','price_overrides',
                            'ai_settings','store_ai_settings','ai_usage','pairing_requests','asset_blobs','asset_parts',
                            'helpers','helper_jobs','activity','screen_outages','ai_prices','ai_keys','screen_snapshots','offline_alerts','email_log',
-                           'pos_connections','pos_links','pos_syncs','tv_events','db_reads','server_hours','server_starts'] loop
+                           'pos_connections','pos_links','pos_syncs','tv_events','db_reads','server_hours','server_starts','menu_drafts'] loop
     execute format('alter table %I enable row level security', t);
   end loop;
   if exists (select 1 from pg_roles where rolname = 'anon') then

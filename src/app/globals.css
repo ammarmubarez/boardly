@@ -347,7 +347,7 @@ ul.list li:last-child { border-bottom: 0; }
 .code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 28px; font-weight: 700; letter-spacing: 5px; background: var(--soft); color: var(--ink); padding: 10px 18px; border-radius: 10px; }
 
 /* ---------- dialogs ---------- */
-.scrim { position: fixed; inset: 0; background: #00000066; z-index: 100; display: grid; place-items: center; padding: 20px; animation: fade .15s ease; }
+.scrim { position: fixed; inset: 0; background: #00000066; z-index: 100; display: grid; grid-template-columns: minmax(0, 1fr); place-items: center; padding: 20px; animation: fade .15s ease; }
 .dialog { background: var(--surface); border-radius: 16px; max-width: 100%; max-height: calc(100vh - 40px); max-height: calc(100dvh - 40px); overflow: auto; box-shadow: 0 20px 60px #0000004d; }
 .dialog-top { display: flex; align-items: center; gap: 12px; padding: 20px 24px 0; }
 .dialog-top h2 { font-size: 19px; font-weight: 700; }
@@ -435,7 +435,8 @@ ul.list li:last-child { border-bottom: 0; }
 .editor .bar .title { background: transparent; border: 1px solid transparent; color: var(--ink); font-weight: 700; font-size: 15px; width: 260px; border-radius: 6px; padding: 6px 8px; }
 .editor .bar .title:hover { border-color: var(--line-2); }
 .editor .bar .title:focus { border-color: var(--ink); box-shadow: 0 0 0 1px var(--ink); }
-.editor .bar .scope { color: var(--muted); white-space: nowrap; font-size: 12px; }
+.editor .bar .scope { color: var(--muted); white-space: nowrap; font-size: 12px; flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.editor .bar > :is(button, a, .sep) { flex: none; }
 .editor .bar .sp { flex: 1; }
 .editor .bar .sep { width: 1px; height: 24px; background: var(--line); margin: 0 4px; }
 
@@ -2101,3 +2102,8 @@ button.more { margin-top: 14px; }
   .scrim.find { padding: env(safe-area-inset-top) 0 0; place-items: stretch; }
   .dialog.finder { width: 100%; max-height: 100dvh; border-radius: 0; }
 }
+
+/* ---- Drafts */
+.editor .bar .draft-pill { height: 26px; line-height: 1; padding: 0 12px; flex: none; }
+.tvc-text .cut { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+@media (max-width: 640px) { .dialog-foot { flex-wrap: wrap; } }

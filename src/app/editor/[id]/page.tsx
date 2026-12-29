@@ -2,6 +2,7 @@ import { notFound } from "next/navigation";
 import { requireUser, getMenuFor, HttpError, managesFiles } from "@/lib/auth";
 import { isId } from "@/lib/ids";
 import { q, q1 } from "@/lib/db";
+import { draftOf } from "@/lib/drafts";
 import MenuEditor from "./MenuEditor";
 import { aiFor } from "@/lib/ai-config";
 import { canManageAi } from "@/lib/ai-access";
@@ -55,9 +56,11 @@ export default async function EditorPage({ params, searchParams }: { params: Pro
   const at = menu.location_id ?? (u.role === "location_manager" ? u.location_id : store && isId(store) ? store : fromStore);
   const here = at ? await q1<{ id: string; name: string }>("select id, name from locations where id = $1 and org_id = $2", [at, menu.org_id]) : null;
   const others = new Set(tvs.filter((t) => t.storeId !== here?.id).map((t) => t.storeId)).size;
+  const draft = await draftOf(menu);
   return (
     <MenuEditor
       key={menu.id}
+      draft={draft}
       menu={{ id: menu.id, name: menu.name, version: menu.version, design: menu.design, orgId: menu.org_id, locationId: menu.location_id }}
       filesHref={here && managesFiles(u) ? `/admin/locations/${here.id}/files` : null}
       share={!menu.location_id && here && others ? { id: here.id, name: here.name, others, from: from ?? `/admin/locations/${here.id}/menus` } : null}

@@ -1,6 +1,7 @@
 "use client";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { fitDesign } from "@/lib/fit";
 import { staggerStart, dropCoveredVideos, fillsCanvas, movieKey, movieOf, sceneIndex, withoutFile, FORMATS, TRANSITIONS, DEFAULT_TRANSITION, type TransitionStyle, mediaSlide, canvasOf, formatKey, type Canvas, DEFAULT_SHINE, EFFECTS, EFFECT_NAMES, type EffectType, shineTiming, FONTS, blankSlide, tableHeight, uid, type Design, type El, type HtmlEl, type ImageEl, type MenuEl, type Slide, type TableEl, type TextEl, type VideoEl, videoPlan } from "@/lib/design";
 import { SlideView, assetUrl } from "@/components/SlideView";
@@ -12,6 +13,7 @@ import { Assistant } from "./Assistant";
 import { VideoEditor } from "./VideoEditor";
 import { applyLook, applyLookToSlide, currentLook, suggestedLooks, syncStyle, type Look } from "@/lib/looks";
 import type { Upload } from "@/lib/logo-screen";
+import type { Draft } from "@/lib/drafts";
 import { isInstalled } from "@/lib/app";
 import { api } from "@/lib/client";
 import { Modal } from "@/components/ui";
@@ -31,6 +33,8 @@ const fingerHandles = (w: number, h: number): Handle[] =>
 const clone = <T,>(v: T): T => JSON.parse(JSON.stringify(v));
 
 interface Props {
+  /** unfinished work saved earlier: the editor opens on it, not on what the TVs show */
+  draft?: Draft | null;
   menu: { id: string; name: string; version: number; design: Design; orgId: string; locationId?: string | null };
   /** the store's Files tab (to delete files), for whoever manages them */
   filesHref?: string | null;
@@ -120,18 +124,26 @@ function Looks({ slide, onPick, cv }: { slide: Slide; onPick: (l: Look) => void;
   );
 }
 
-export default function MenuEditor({ menu, scopeLabel, back, ai, aiSetup, startTab, filesHref, importStores = [], tvs = [], share }: Props) {
+export default function MenuEditor({ menu, scopeLabel, back, ai, aiSetup, startTab, filesHref, importStores = [], tvs = [], share, draft: opened }: Props) {
+  const router = useRouter();
   // videos stacked under a full-screen one (TVs can't play them all) are taken off when the menu opens
-  const [design, setDesign] = useState<Design>(() => dropCoveredVideos(menu.design));
+  const [design, setDesign] = useState<Design>(() => dropCoveredVideos(opened?.design ?? menu.design));
   const designRef = useRef(design);
-  /** what's saved on the server, so undoing back to it counts as no change */
+  /** the live menu: what the TVs show */
   const saved = useRef({ design: menu.design, name: menu.name });
-  const [name, setName] = useState(menu.name);
+  /** what was saved last, live or as a draft, so undoing back to it counts as no change */
+  const kept = useRef(opened ? { design, name: opened.name } : saved.current);
+  const [draft, setDraft] = useState<Omit<Draft, "name" | "design"> | null>(opened ?? null);
+  // the window about the draft; opens by itself when the live menu has changed under it
+  const [aboutDraft, setAboutDraft] = useState(!!opened?.behind);
+  // Back pressed with changes not saved
+  const [asksLeave, setAsksLeave] = useState(false);
+  const [name, setName] = useState(opened?.name ?? menu.name);
   const [version, setVersion] = useState(menu.version);
   const [slideIdx, setSlideIdx] = useState(0);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   // also when it's a video menu without its one video yet (restored from History, changed on a TV): Save makes it
-  const [dirty, setDirty] = useState(() => { const d = dropCoveredVideos(menu.design); return d !== menu.design || (!!movieKey(d) && !movieOf(d)); });
+  const [dirty, setDirty] = useState(() => { if (opened) return false; const d = dropCoveredVideos(menu.design); return d !== menu.design || (!!movieKey(d) && !movieOf(d)); });
   const [saving, setSaving] = useState(false);
   const [toast, setToast] = useState("");
   const [conflict, setConflict] = useState(false);
@@ -245,14 +257,14 @@ export default function MenuEditor({ menu, scopeLabel, back, ai, aiSetup, startT
     const prev = undo.current.pop();
     if (!prev) return;
     redo.current.push(designRef.current);
-    designRef.current = prev; setDesign(prev); setDirty(prev !== saved.current.design || name !== saved.current.name); lastKey.current = null;
+    designRef.current = prev; setDesign(prev); setDirty(prev !== kept.current.design || name !== kept.current.name); lastKey.current = null;
     if (slideIdx >= prev.slides.length) setSlideIdx(prev.slides.length - 1);
   };
   const doRedo = () => {
     const next = redo.current.pop();
     if (!next) return;
     undo.current.push(designRef.current);
-    designRef.current = next; setDesign(next); setDirty(next !== saved.current.design || name !== saved.current.name); lastKey.current = null;
+    designRef.current = next; setDesign(next); setDirty(next !== kept.current.design || name !== kept.current.name); lastKey.current = null;
   };
 
   const fitAll = () => {
@@ -315,7 +327,7 @@ export default function MenuEditor({ menu, scopeLabel, back, ai, aiSetup, startT
     if (sent.design !== designRef.current) { designRef.current = sent.design; setDesign(sent.design); }
     if (to === "store" && share) {
       try {
-        const res = await fetch(`/api/menus/${menu.id}/copy`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ storeId: share.id, swap: true, version, ...sent }) });
+        const res = await fetch(`/api/menus/${menu.id}/copy`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ storeId: share.id, swap: true, version, draft: draft?.rev, ...sent }) });
         const c = await res.json();
         if (res.status === 409) { setConflict(true); setSaving(false); return; }
         if (!res.ok) throw new Error(c.error || "Save failed");
@@ -327,12 +339,13 @@ export default function MenuEditor({ menu, scopeLabel, back, ai, aiSetup, startT
     try {
       const res = await fetch(`/api/menus/${menu.id}`, {
         method: "PUT", headers: { "content-type": "application/json" },
-        body: JSON.stringify({ version, ...sent }),
+        body: JSON.stringify({ version, draft: draft?.rev, ...sent }),
       });
       const data = await res.json();
       if (res.status === 409) { setConflict(true); return; }
       if (!res.ok) throw new Error(data.error || "Save failed");
-      saved.current = sent;
+      saved.current = kept.current = sent;
+      setDraft(null); setAboutDraft(false);
       setVersion(data.version); setDirty(designRef.current !== sent.design);
       flash(note || (sent.design.movie && sent.design.movie.assetId !== before ? "Saved as one video — screens update within a minute" : "Saved — screens update within a minute"));
       // the video it replaced isn't needed any more (nor by undo: going back to it makes a new one on the next save)
@@ -342,7 +355,28 @@ export default function MenuEditor({ menu, scopeLabel, back, ai, aiSetup, startT
         fetch(`/api/assets/${old}?unused=1`, { method: "DELETE" }).then(() => setLibrary((l) => l && l.filter((x) => x.id !== old))).catch(() => {});
       }
     } catch (e: any) { flash(e.message || "Save failed"); } finally { setSaving(false); }
-  }, [saving, menu.id, version, name, flash, share]);
+  }, [saving, menu.id, version, name, flash, share, draft?.rev]);
+
+  /** Keeps the work without it going live. The menu's one video isn't made: that's for when it's published. */
+  const saveDraft = async () => {
+    if (saving) return false;
+    setSaving(true);
+    const sent = { design: designRef.current, name };
+    try {
+      const r = await api<{ rev: number; at: string; by: string }>("PUT", `/api/menus/${menu.id}/draft`, { ...sent, rev: draft?.rev ?? 0, version, base: saved.current.design });
+      kept.current = sent;
+      setDraft({ ...r, prices: 0, behind: draft?.behind ?? false }); setDirty(designRef.current !== sent.design);
+      flash("Draft saved. The TVs still show the menu as it was.");
+      return true;
+    } catch (e: any) { flash(e.message || "The draft wasn't saved"); return false; } finally { setSaving(false); }
+  };
+  const discardDraft = async () => {
+    try { await api("DELETE", `/api/menus/${menu.id}/draft`); } catch (e: any) { return flash(e.message || "The draft wasn't discarded"); }
+    leaving.current = true; window.location.reload(); // opens on the live menu
+  };
+  useEffect(() => {
+    if (opened && !opened.behind) flash(`This is a draft. The TVs still show the menu as it was.${opened.prices ? ` ${opened.prices === 1 ? "1 price" : `${opened.prices} prices`} changed since, and ${opened.prices === 1 ? "is" : "are"} updated here.` : ""}`);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   // ---------- upload (images/videos, e.g. exported from Canva) ----------
   async function uploadAsset(file: File): Promise<{ id: string; url: string } | null> {
@@ -427,14 +461,16 @@ export default function MenuEditor({ menu, scopeLabel, back, ai, aiSetup, startT
       const v = r.versions?.[menu.id];
       const prev = designRef.current, next = withoutFile(prev, u.id);
       // what the server now holds: the same as here when nothing was changed since the last Save
+      const same = prev === kept.current.design;
       if (v) { setVersion(v); saved.current = { ...saved.current, design: prev === saved.current.design ? next : withoutFile(saved.current.design, u.id) }; }
       if (next !== prev) {
         designRef.current = next; setDesign(next);
         if (slideIdx >= next.slides.length) setSlideIdx(next.slides.length - 1);
         setSelectedId(null);
       }
+      kept.current = { ...kept.current, design: same ? next : withoutFile(kept.current.design, u.id) };
       undo.current = undo.current.map((d) => withoutFile(d, u.id)); redo.current = redo.current.map((d) => withoutFile(d, u.id));
-      setDirty(designRef.current !== saved.current.design || name !== saved.current.name);
+      setDirty(designRef.current !== kept.current.design || name !== kept.current.name);
       setLibrary((l) => l && l.filter((x) => x.id !== u.id));
       setDelFile(null);
       flash(`Deleted “${u.filename}”`);
@@ -624,12 +660,13 @@ export default function MenuEditor({ menu, scopeLabel, back, ai, aiSetup, startT
   return (
     <div className="editor">
       <div className="bar">
-        <Link href={back.href} className="btn secondary sm" aria-label={`Back to ${back.label}`}>
+        <Link href={back.href} className="btn secondary sm" aria-label={`Back to ${back.label}`} onClick={(e) => { if (dirty && !e.metaKey && !e.ctrlKey) { e.preventDefault(); setAsksLeave(true); } }}>
           <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="M15 5l-7 7 7 7" /></svg>
           <span className="back-label">{back.label}</span>
         </Link>
         <span className="sep" />
         <input className="title" value={name} onChange={(e) => { setName(e.target.value); setDirty(true); }} aria-label="Menu name" />
+        {draft && <button className="pill warn draft-pill" onClick={() => setAboutDraft(true)} title="The TVs still show the menu as it was">Draft</button>}
         <span className="scope">{scopeLabel}</span>
         <span className="sp" />
         <button className="icon" onClick={doUndo} title="Undo (Ctrl+Z)" aria-label="Undo">
@@ -645,8 +682,31 @@ export default function MenuEditor({ menu, scopeLabel, back, ai, aiSetup, startT
           <svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor" aria-hidden><path d="M7 4v16l13-8z" /></svg>
           Preview
         </button>
-        <button className="primary" onClick={() => save()} disabled={saving || (!dirty && !saving)}>{saving ? "Saving…" : dirty ? "Save" : "Saved"}</button>
+        <button className="secondary" onClick={saveDraft} disabled={saving || !dirty} title="Keep your work without changing the TVs">Save draft</button>
+        <button className="primary" onClick={() => save()} disabled={saving || (!dirty && !draft)} title={draft ? "Show this on the TVs" : undefined}>{saving ? "Saving…" : draft ? "Publish" : dirty ? "Save" : "Saved"}</button>
       </div>
+
+      {asksLeave && (
+        <Modal open onClose={() => setAsksLeave(false)} title="Your changes aren't saved" width={460}
+          footer={<>
+            <button type="button" className="secondary" onClick={() => router.push(back.href)}>Leave without saving</button>
+            <span className="sp" />
+            <button type="button" className="primary" disabled={saving} onClick={async () => { if (await saveDraft()) router.push(back.href); else setAsksLeave(false); }}>Save as a draft</button>
+          </>}>
+          <p className="dialog-lead" style={{ margin: 0 }}>A draft keeps them for later. The TVs don&apos;t change until you publish it.</p>
+        </Modal>
+      )}
+      {aboutDraft && draft && (
+        <Modal open onClose={() => setAboutDraft(false)} title={draft.behind ? "The live menu has changed since this draft" : "This is a draft"} width={480}
+          footer={<>
+            <button type="button" className="secondary" onClick={() => { if (confirm("Discard this draft? The menu stays as it is on the TVs.")) discardDraft(); }}>Discard draft</button>
+            <span className="sp" />
+            <button type="button" className="primary" onClick={() => setAboutDraft(false)}>Keep editing</button>
+          </>}>
+          <p className="dialog-lead">{draft.behind ? "Someone changed the menu on the TVs after this draft was started. Publishing the draft replaces those changes with what you see here." : "The TVs still show the menu as it was. They change when you press Publish."}</p>
+          <p className="dialog-lead" style={{ margin: 0 }}>Saved by {draft.by} {new Date(draft.at).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}.{draft.prices > 0 && ` ${draft.prices === 1 ? "1 price that changed since is" : `${draft.prices} prices that changed since are`} updated here.`}</p>
+        </Modal>
+      )}
 
       {asking && share && (
         <Modal open onClose={() => setAsking(false)} title="Where should this change show?">

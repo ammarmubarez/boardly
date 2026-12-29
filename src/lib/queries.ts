@@ -173,6 +173,8 @@ export async function storeFormOrgs(u: User, orgId?: string): Promise<StoreFormO
 export interface MenuCard {
   id: string; name: string; org_id: string; location_id: string | null; location_name: string | null; updated_at: string;
   slide: Slide | null; screen: ScreenFormat | null; slides: number; is_default: boolean;
+  /** someone's unfinished work on it is saved, not on the TVs */
+  draft: boolean;
   /** the TVs showing it: their own pick, or their store's default */
   on: { id: string; name: string; store: string }[];
 }
@@ -183,7 +185,8 @@ export async function menuCards(orgId: string, storeId?: string): Promise<MenuCa
     q<Omit<MenuCard, "on" | "slide" | "screen"> & { rev: string }>(
       `select m.id, m.name, m.org_id, m.location_id, l.name as location_name, m.updated_at, m.version || '/' || extract(epoch from m.updated_at) as rev,
               coalesce(jsonb_array_length(m.design->'slides'), 0)::int as slides,
-              exists (select 1 from locations d where d.default_menu_id = m.id ${storeId ? "and d.id = $2" : ""}) as is_default
+              exists (select 1 from locations d where d.default_menu_id = m.id ${storeId ? "and d.id = $2" : ""}) as is_default,
+              exists (select 1 from menu_drafts r where r.menu_id = m.id) as draft
          from menus m left join locations l on l.id = m.location_id
         where m.org_id = $1 ${storeId ? "and (m.location_id is null or m.location_id = $2)" : ""}
         order by lower(m.name)`, params).then(withPictures),

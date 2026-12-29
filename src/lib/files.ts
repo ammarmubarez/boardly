@@ -2,6 +2,7 @@ import { DB_LIMIT_MB, q, q1 } from "./db";
 import { deleteAsset } from "./storage";
 import { logActivity } from "./activity";
 import { HttpError, managesFiles, type User } from "./auth";
+import { dropFileFromDrafts } from "./drafts";
 import { withoutFile, type Design } from "./design";
 
 /**
@@ -24,17 +25,18 @@ export const DB_LIMIT = DB_LIMIT_MB * 1024 * 1024;
 
 const mentions = (designText: string, id: string) => designText.includes(id);
 
-/** Every menu of these franchises with its design as text (to find which files it shows). */
+/** Every menu of these franchises with its design as text, and its draft's, to find which files it shows. */
 async function menusOf(orgIds: string[] | null) {
-  return q<MenuRef & { org_id: string; d: string }>(
-    `select id, name, location_id, org_id, design::text as d from menus ${orgIds ? "where org_id = any($1)" : ""} order by name`,
+  return q<MenuRef & { org_id: string; d: string; draft: string }>(
+    `select id, name, location_id, org_id, design::text as d, coalesce((select (r.design - 'movie')::text from menu_drafts r where r.menu_id = menus.id), '') as draft
+       from menus ${orgIds ? "where org_id = any($1)" : ""} order by name`,
     orgIds ? [orgIds] : [],
   );
 }
 
-function attach<T extends { id: string; location_id: string | null }>(files: T[], menus: (MenuRef & { d: string })[]) {
+function attach<T extends { id: string; location_id: string | null }>(files: T[], menus: (MenuRef & { d: string; draft: string })[]) {
   return files.map((f) => {
-    const usedOn = menus.filter((m) => mentions(m.d, f.id)).map(({ id, name, location_id }) => ({ id, name, location_id }));
+    const usedOn = menus.filter((m) => mentions(m.d + m.draft, f.id)).map(({ id, name, location_id }) => ({ id, name, location_id }));
     const stores = new Set(usedOn.map((m) => m.location_id));
     const store = f.location_id ?? (stores.size === 1 && !stores.has(null) ? [...stores][0] : null);
     return { ...f, usedOn, store };
@@ -77,17 +79,19 @@ export async function deleteFile(u: User, id: string, unusedOnly = false) {
   const a = await q1<{ id: string; org_id: string; filename: string; location_id: string | null }>("select id, org_id, filename, location_id from assets where id = $1", [id]);
   if (!a || (u.role !== "platform_admin" && a.org_id !== u.org_id)) throw new HttpError(404, "Not found");
   if (!canDeleteFile(u, a)) throw new HttpError(403, "Only the franchise's owners can delete files uploaded for the whole franchise");
-  const menus = (await menusOf([a.org_id])).filter((m) => mentions(m.d, id));
+  const menus = (await menusOf([a.org_id])).filter((m) => mentions(m.d + m.draft, id));
   if (unusedOnly && menus.length) return { menus: [], versions: {}, kept: true };
   if (!managesFiles(u) && menus.some((m) => m.location_id !== u.location_id)) {
     throw new HttpError(403, "This file is also on menus outside your store, so only the franchise's owners can delete it");
   }
   const versions: Record<string, number> = {};
   for (const m of menus) {
+    if (!mentions(m.d, id)) continue; // only on its draft
     const next = withoutFile(JSON.parse(m.d) as Design, id);
     const row = await q1<{ version: number }>("update menus set design = $2, version = version + 1, updated_at = now() where id = $1 returning version", [m.id, JSON.stringify(next)]);
     if (row) versions[m.id] = row.version;
   }
+  await dropFileFromDrafts(a.org_id, id);
   await q("delete from assets where id = $1", [id]); // its pieces go with it (on delete cascade)
   await deleteAsset(id);
   await logActivity(u, {

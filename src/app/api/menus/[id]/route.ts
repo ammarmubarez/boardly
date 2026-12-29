@@ -2,6 +2,7 @@ import { route, json, body, str } from "@/lib/api";
 import { logActivity, menuDeleteSnapshot } from "@/lib/activity";
 import { q } from "@/lib/db";
 import { apiUser, getMenuFor, HttpError } from "@/lib/auth";
+import { dropDraft } from "@/lib/drafts";
 import { dropCoveredVideos, validateDesign } from "@/lib/design";
 
 type Ctx = { params: Promise<{ id: string }> };
@@ -13,7 +14,8 @@ export const GET = route<Ctx>(async (_req, { params }) => {
 
 /**
  * Save a menu. `version` is optimistic locking: if someone else (say, our team helping a store)
- * saved in the meantime we answer 409 instead of silently overwriting their work.
+ * saved in the meantime we answer 409 instead of silently overwriting their work. `draft`: the draft (its rev) this
+ * publishes, which is then done with.
  */
 export const PUT = route<Ctx>(async (req, { params }) => {
   const u = await apiUser();
@@ -31,6 +33,7 @@ export const PUT = route<Ctx>(async (req, { params }) => {
       [m.id, name, JSON.stringify(design)],
     )
   )[0];
+  if (Number.isInteger(b.draft)) await dropDraft(m.id, b.draft);
   await logActivity(u, { orgId: m.org_id, locationId: m.location_id, action: "menu.edit", targetId: m.id, targetName: name,
     summary: `edited the menu “${name}”`, before: { name: m.name, design: m.design }, after: { name, design } });
   return json(updated);

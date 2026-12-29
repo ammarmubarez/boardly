@@ -89,7 +89,7 @@ function Card({ m, from, shared, locked, onLocked, items }: {
     <span className="mcard-edit" aria-hidden>Edit</span>
   </>;
   const text = <>
-    <b>{short(m)}</b>
+    <b><span className="cut">{short(m)}</span>{m.draft && !locked && <span className="pill warn" title="Unfinished changes are saved. The TVs still show the menu as it was.">Draft</span>}</b>
     <span className="tvc-menu">{about}</span>
     <span className={`tvc-state ${n ? "on" : "none"}`}><i aria-hidden />{n ? `On ${n <= 3 ? names.join(", ") : `${names.slice(0, 2).join(", ")} and ${n - 2} more`}` : "Not on a TV"}</span>
   </>;
