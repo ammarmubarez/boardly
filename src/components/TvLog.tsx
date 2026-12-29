@@ -1,5 +1,6 @@
 "use client";
 import { useCallback, useEffect, useState } from "react";
+import { saveFile } from "@/lib/app";
 import { api } from "@/lib/client";
 import { kindInfo } from "@/lib/tv-kinds";
 import { Modal } from "./ui";
@@ -44,11 +45,7 @@ export function TvLog({ screenId, name, onClose }: { screenId: string; name: str
     const lines = [`Boardly diagnostic log: ${log.name}`, `App ${log.appVersion ?? "?"}${log.model ? ` · ${log.model}` : ""}${log.serial ? ` · SN ${log.serial}` : ""}${log.mac ? ` · MAC ${log.mac}` : ""} · times in ${log.timezone}`,
       `Readings${log.vitalsAt ? ` (${when(log.vitalsAt)})` : ""}: ${JSON.stringify(log.vitals ?? {})}`, "",
       ...[...log.events].reverse().map((e) => `${fmt(e.at, { year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false })}\t${SOURCE[e.source] ?? e.source}\t${kindInfo(e.kind).label}${e.message ? `: ${e.message}` : ""}`)];
-    const a = document.createElement("a");
-    a.href = URL.createObjectURL(new Blob([lines.join("\n")], { type: "text/plain" }));
-    a.download = `boardly-${log.name.replace(/[^\w-]+/g, "-")}-log.txt`;
-    a.click();
-    URL.revokeObjectURL(a.href);
+    void saveFile(`boardly-${log.name.replace(/[^\w-]+/g, "-")}-log.txt`, new Blob([lines.join("\n")], { type: "text/plain" }));
   }
 
   const v = log?.vitals ?? {};

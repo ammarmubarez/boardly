@@ -2,6 +2,7 @@
 import Link from "next/link";
 import { useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
+import { isAppleTouch, isInstalled } from "@/lib/app";
 import { api } from "@/lib/client";
 import { FORMATS, canvasOf, mediaSlide, type Design, type Slide } from "@/lib/design";
 import { MEDIA_ACCEPT, MEDIA_NAMES, MAX_UPLOAD, cantPlay, fileSize, mediaKind, uploadFile, videoInfo } from "@/lib/media";
@@ -139,7 +140,10 @@ export function FilesManager({ orgId, files, stores, menus, canDelete, ownStore 
                       { label: "Preview", onClick: () => setDialog({ kind: "preview", files: [f] }) },
                       { label: "New menu from it", onClick: () => setDialog({ kind: "new", files: [f] }) },
                       { label: "Add to a menu…", onClick: () => setDialog({ kind: "add", files: [f] }), disabled: menus.length === 0 },
-                      { label: "Download", onClick: () => { const a = document.createElement("a"); a.href = src(f.id); a.download = f.filename; a.click(); } },
+                      { label: "Download", onClick: () => {
+                        // the Home Screen app has no downloads list: a page over the app, with its own Share and Done buttons
+                        if (isAppleTouch() && isInstalled()) { window.open(src(f.id), "_blank"); return; }
+                        const a = document.createElement("a"); a.href = src(f.id); a.download = f.filename; a.click(); } },
                       ...(canDelete ? [{ label: "Delete", danger: true, onClick: () => setDialog({ kind: "delete", files: [f] }) }] : []),
                     ]} />
                   </td>

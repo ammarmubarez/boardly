@@ -1,6 +1,7 @@
 "use client";
 import { useState } from "react";
 import { api } from "@/lib/client";
+import { AppSetup } from "@/components/AppSetup";
 import { Field } from "@/components/ui";
 
 export default function LoginPage() {
@@ -22,6 +23,7 @@ export default function LoginPage() {
 
   return (
     <div className="login">
+      <AppSetup />
       <div className="login-form">
         <div className="brand"><span className="mark" aria-hidden>B</span>Boardly</div>
         <form className="box" onSubmit={submit}>

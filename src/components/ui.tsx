@@ -6,6 +6,18 @@
  */
 import { cloneElement, isValidElement, useEffect, useId, useRef, useState, type ReactNode } from "react";
 
+/**
+ * Closes a dialog when the dark area around it is pressed. The press has to start and end there: selecting text out of a
+ * field doesn't close it, and a finger's tap can't also land on what was underneath. (iPads send no mouse events for it.)
+ */
+export function useOutsideTap(onClose: () => void) {
+  const began = useRef(false);
+  return {
+    onPointerDown: (e: React.PointerEvent) => { began.current = e.target === e.currentTarget; },
+    onClick: (e: React.MouseEvent) => { if (began.current && e.target === e.currentTarget) onClose(); began.current = false; },
+  };
+}
+
 export function Modal({ open, onClose, title, children, footer, width = 520 }: {
   open: boolean; onClose: () => void; title: string; children: ReactNode; footer?: ReactNode; width?: number;
 }) {
@@ -16,9 +28,10 @@ export function Modal({ open, onClose, title, children, footer, width = 520 }: {
     document.body.style.overflow = "hidden";
     return () => { window.removeEventListener("keydown", onKey); document.body.style.overflow = ""; };
   }, [open, onClose]);
+  const outside = useOutsideTap(onClose);
   if (!open) return null;
   return (
-    <div className="scrim" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+    <div className="scrim" {...outside}>
       <div className="dialog" role="dialog" aria-modal="true" aria-label={title} style={{ width }}>
         <div className="dialog-top">
           <button type="button" className="x" onClick={onClose} aria-label="Close">
@@ -62,8 +75,8 @@ export function Kebab({ items, label = "More actions" }: { items: MenuItem[]; la
     if (!open) return;
     const close = (e: MouseEvent) => { if (!ref.current?.contains(e.target as Node)) setOpen(false); };
     const key = (e: KeyboardEvent) => { if (e.key === "Escape") setOpen(false); };
-    window.addEventListener("mousedown", close); window.addEventListener("keydown", key);
-    return () => { window.removeEventListener("mousedown", close); window.removeEventListener("keydown", key); };
+    window.addEventListener("pointerdown", close); window.addEventListener("keydown", key);
+    return () => { window.removeEventListener("pointerdown", close); window.removeEventListener("keydown", key); };
   }, [open]);
   return (
     <div className="kebab" ref={ref}>
@@ -89,8 +102,8 @@ export function ActionsMenu({ items, label = "Actions" }: { items: MenuItem[]; l
   useEffect(() => {
     if (!open) return;
     const close = (e: MouseEvent) => { if (!ref.current?.contains(e.target as Node)) setOpen(false); };
-    window.addEventListener("mousedown", close);
-    return () => window.removeEventListener("mousedown", close);
+    window.addEventListener("pointerdown", close);
+    return () => window.removeEventListener("pointerdown", close);
   }, [open]);
   return (
     <div className="kebab" ref={ref}>

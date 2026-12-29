@@ -1,6 +1,7 @@
 "use client";
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as RPointerEvent } from "react";
 import { VIDEO_SPEEDS, videoLook, videoPlan, type Canvas, type VideoEl } from "@/lib/design";
+import { useOutsideTap } from "@/components/ui";
 import { assetUrl } from "@/components/SlideView";
 import { uploadFile } from "@/lib/media";
 
@@ -210,11 +211,12 @@ export function VideoEditor({ el, cv, orgId, locationId, fileName, sizesSlide, o
     }
   }
 
+  const outside = useOutsideTap(() => { if (!busy) onClose(); });
   const pct = (s: number) => `${len ? (s / len) * 100 : 0}%`;
   const box: CSSProperties = size ? { aspectRatio: `${size.w} / ${size.h}` } : { aspectRatio: "16 / 9" };
 
   return (
-    <div className="scrim ve-scrim" onMouseDown={(e) => { if (e.target === e.currentTarget && !busy) onClose(); }}>
+    <div className="scrim ve-scrim" {...outside}>
       <div className="dialog ve" role="dialog" aria-modal="true" aria-label="Edit video">
         <div className="dialog-top">
           <button type="button" className="x" onClick={onClose} aria-label="Close" disabled={!!busy}>

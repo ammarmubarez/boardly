@@ -553,6 +553,7 @@ export function ScreenRow({ screen, menus, online, others }: {
   useEffect(() => setName(screen.name), [screen.name]);
   const device = screen.claimed ? deviceName(screen.device_info) : "";
   const status = !screen.claimed ? { cls: "wait", text: "Waiting for a TV" } : online ? { cls: "on", text: "Online" } : { cls: "off", text: "Offline" };
+  const lastSeen = screen.last_seen_at ? new Date(screen.last_seen_at).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) : null;
   return (
     <tr>
       <td>
@@ -569,6 +570,7 @@ export function ScreenRow({ screen, menus, online, others }: {
         {screen.claimed && /BoardlySim/.test(screen.device_info?.ua ?? "") && <span className="pill none" style={{ marginLeft: 6 }} title="A TV in the TV simulator, not a real one. Left out of Analytics.">Simulated</span>}
         {(device || (screen.claimed && screen.app_code !== undefined)) && <div className="muted small device">{[device, screen.claimed ? `app ${screen.app_version || "0.3"}` : ""].filter(Boolean).join(" · ")}</div>}
         {mountText(screen) && <div className="muted small">{mountText(screen)}</div>}
+        {lastSeen && <div className="muted small seen-under">{lastSeen}</div>}
       </td>
       <td>
         <select className="ghost" value={screen.menu_id ?? ""} disabled={busy} aria-label="Menu shown on this screen"
@@ -579,7 +581,7 @@ export function ScreenRow({ screen, menus, online, others }: {
       </td>
       <td>{screen.claimed ? <HardwareField screenId={screen.id} field="serial" value={screen.serial ?? null} name={screen.name} /> : <span className="muted">—</span>}</td>
       <td>{screen.claimed ? <HardwareField screenId={screen.id} field="mac" value={screen.mac ?? null} name={screen.name} /> : <span className="muted">—</span>}</td>
-      <td className="muted small">{screen.last_seen_at ? new Date(screen.last_seen_at).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) : "—"}</td>
+      <td className="muted small seen-col">{lastSeen ?? "—"}</td>
       <td className="right">
         <ScreenActions screen={screen} others={others}
           lead={[{ label: "Rename", onClick: () => { nameRef.current?.focus(); nameRef.current?.select(); } }]} />

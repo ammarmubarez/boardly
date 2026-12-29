@@ -3,6 +3,8 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { api } from "@/lib/client";
+import { InstallApp } from "@/components/InstallApp";
+import { isAppleTouch, isInstalled } from "@/lib/app";
 import { applyTheme, type ThemeChoice } from "@/lib/theme";
 
 export const THEME_LABEL: Record<ThemeChoice, string> = { light: "Light", dark: "Dark", system: "Auto" };
@@ -39,17 +41,22 @@ export function AccountMenu({ avatar, name, sub, email, theme: initialTheme }: {
   const [theme, setTheme] = useTheme(initialTheme);
   const ref = useRef<HTMLDivElement>(null);
   const path = usePathname();
+  // on an iPad or iPhone in Safari: how to make it an app
+  const [canInstall, setCanInstall] = useState(false);
+  const [install, setInstall] = useState(false);
+  useEffect(() => setCanInstall(isAppleTouch() && !isInstalled()), []);
   useEffect(() => setOpen(false), [path]);
   useEffect(() => {
     if (!open) return;
     const close = (e: MouseEvent) => { if (!ref.current?.contains(e.target as Node)) setOpen(false); };
     const key = (e: KeyboardEvent) => { if (e.key === "Escape") setOpen(false); };
-    window.addEventListener("mousedown", close); window.addEventListener("keydown", key);
-    return () => { window.removeEventListener("mousedown", close); window.removeEventListener("keydown", key); };
+    window.addEventListener("pointerdown", close); window.addEventListener("keydown", key);
+    return () => { window.removeEventListener("pointerdown", close); window.removeEventListener("keydown", key); };
   }, [open]);
 
   return (
     <div className="acct" ref={ref}>
+      <InstallApp open={install} onClose={() => setInstall(false)} />
       {open && (
         <div className="acct-menu" role="menu">
           <div className="acct-menu-head">
@@ -69,6 +76,12 @@ export function AccountMenu({ avatar, name, sub, email, theme: initialTheme }: {
             <Icon d="M3 5h18v12H3zM8 21h8" />
             Open TV player
           </a>
+          {canInstall && (
+            <button type="button" role="menuitem" className="acct-item" onClick={() => { setOpen(false); setInstall(true); }}>
+              <Icon d="M5 3h14a1 1 0 0 1 1 1v16a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1zM12 8v8M8 12h8" />
+              Add to Home Screen
+            </button>
+          )}
           <div className="acct-sep" />
           <button type="button" role="menuitem" className="acct-item" onClick={async () => { await api("POST", "/api/auth/logout"); window.location.href = "/login"; }}>
             <Icon d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9" />

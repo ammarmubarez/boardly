@@ -1,5 +1,5 @@
 "use client";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { fitDesign } from "@/lib/fit";
 import { staggerStart, dropCoveredVideos, fillsCanvas, movieKey, movieOf, sceneIndex, withoutFile, FORMATS, TRANSITIONS, DEFAULT_TRANSITION, type TransitionStyle, mediaSlide, canvasOf, formatKey, type Canvas, DEFAULT_SHINE, EFFECTS, EFFECT_NAMES, type EffectType, shineTiming, FONTS, blankSlide, tableHeight, uid, type Design, type El, type HtmlEl, type ImageEl, type MenuEl, type Slide, type TableEl, type TextEl, type VideoEl, videoPlan } from "@/lib/design";
@@ -12,6 +12,7 @@ import { Assistant } from "./Assistant";
 import { VideoEditor } from "./VideoEditor";
 import { applyLook, applyLookToSlide, currentLook, suggestedLooks, syncStyle, type Look } from "@/lib/looks";
 import type { Upload } from "@/lib/logo-screen";
+import { isInstalled } from "@/lib/app";
 import { api } from "@/lib/client";
 import { Modal } from "@/components/ui";
 
@@ -21,6 +22,11 @@ const HANDLES: { h: Handle; x: number; y: number; cursor: string }[] = [
   { h: "w", x: 0, y: 0.5, cursor: "ew-resize" }, { h: "e", x: 1, y: 0.5, cursor: "ew-resize" },
   { h: "sw", x: 0, y: 1, cursor: "nesw-resize" }, { h: "s", x: 0.5, y: 1, cursor: "ns-resize" }, { h: "se", x: 1, y: 1, cursor: "nwse-resize" },
 ];
+
+/** The handles there's room for with a finger, on an element this big on the screen: they mustn't overlap. */
+const fingerHandles = (w: number, h: number): Handle[] =>
+  w < 60 && h < 60 ? ["se"] : h < 60 ? (w > 110 ? ["w", "s", "e"] : ["w", "e"]) : w < 60 ? ["n", "s"]
+    : ["nw", "ne", "sw", "se", ...(w > 130 ? ["n", "s"] as Handle[] : []), ...(h > 130 ? ["w", "e"] as Handle[] : [])];
 
 const clone = <T,>(v: T): T => JSON.parse(JSON.stringify(v));
 
@@ -142,6 +148,11 @@ export default function MenuEditor({ menu, scopeLabel, back, ai, aiSetup, startT
   const [deleting, setDeleting] = useState(false);
   const [delErr, setDelErr] = useState("");
   const [scale, setScale] = useState(0.5);
+  // worked with a finger (iPad): bigger handles
+  const [touch, setTouch] = useState(false);
+  useEffect(() => setTouch(matchMedia("(pointer: coarse)").matches), []);
+  // already asked about unsaved changes: the browser needn't ask again
+  const leaving = useRef(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   // the video being edited in the video editor (its element id)
   const [videoEditId, setVideoEditId] = useState<string | null>(null);
@@ -452,7 +463,10 @@ export default function MenuEditor({ menu, scopeLabel, back, ai, aiSetup, startT
   }, [cv.w, cv.h]);
 
   // ---------- drag / resize ----------
+  // the last element tapped with a finger, and when: a second quick tap opens its text, as a mouse's double-click does
+  const lastTap = useRef({ id: "", at: 0 });
   function startDrag(e: React.PointerEvent, el: El, mode: Handle) {
+    if (!e.isPrimary) return; // a second finger
     e.preventDefault(); e.stopPropagation();
     // preventDefault keeps the focus where it was: leave a field in the panel, so Delete and the arrow keys act on the element
     const active = document.activeElement as HTMLElement | null;
@@ -460,6 +474,8 @@ export default function MenuEditor({ menu, scopeLabel, back, ai, aiSetup, startT
     setSelectedId(el.id);
     lastKey.current = null;
     const sx = e.clientX, sy = e.clientY, o = { x: el.x, y: el.y, w: el.w, h: el.h };
+    const finger = e.pointerType === "touch", pointer = e.pointerId;
+    let moved = !finger; // a finger always wobbles a little: a tap must not nudge what it selects
     const k = scale, MIN = 24, SNAP = 10;
     // Snap an element's start / middle / end to the canvas start / middle / end when within SNAP px.
     const snapAxis = (pos: number, size: number, canvas: number) => {
@@ -473,6 +489,9 @@ export default function MenuEditor({ menu, scopeLabel, back, ai, aiSetup, startT
       return pos + best;
     };
     const move = (ev: PointerEvent) => {
+      if (ev.pointerId !== pointer) return;
+      if (!moved && Math.hypot(ev.clientX - sx, ev.clientY - sy) < 6) return;
+      moved = true;
       const dx = (ev.clientX - sx) / k, dy = (ev.clientY - sy) / k;
       let { x, y, w, h } = o;
       if (mode === "move") {
@@ -488,9 +507,19 @@ export default function MenuEditor({ menu, scopeLabel, back, ai, aiSetup, startT
       }
       patchEl(el.id, { x: Math.round(x), y: Math.round(y), w: Math.round(w), h: Math.round(h) }, "drag");
     };
-    const up = () => { window.removeEventListener("pointermove", move); window.removeEventListener("pointerup", up); lastKey.current = null; };
+    const up = (ev: PointerEvent) => {
+      if (ev.pointerId !== pointer) return;
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", up); window.removeEventListener("pointercancel", up);
+      lastKey.current = null;
+      if (!finger || moved || mode !== "move" || ev.type !== "pointerup") { lastTap.current.id = ""; return; }
+      const twice = lastTap.current.id === el.id && ev.timeStamp - lastTap.current.at < 400;
+      lastTap.current = { id: twice ? "" : el.id, at: ev.timeStamp };
+      if (twice) enterEdit(el);
+    };
     window.addEventListener("pointermove", move);
     window.addEventListener("pointerup", up);
+    window.addEventListener("pointercancel", up); // the iPad took the finger over (a system swipe)
   }
 
   // ---------- keyboard ----------
@@ -521,7 +550,7 @@ export default function MenuEditor({ menu, scopeLabel, back, ai, aiSetup, startT
 
   useEffect(() => {
     if (!dirty) return;
-    const h = (e: BeforeUnloadEvent) => { e.preventDefault(); };
+    const h = (e: BeforeUnloadEvent) => { if (!leaving.current) e.preventDefault(); };
     window.addEventListener("beforeunload", h);
     return () => window.removeEventListener("beforeunload", h);
   }, [dirty]);
@@ -656,7 +685,12 @@ export default function MenuEditor({ menu, scopeLabel, back, ai, aiSetup, startT
             <p className="hint">Or drag files onto the slide. Uploads are kept below for every menu.</p>
             <div className="lib-head">
               <h3>Your files</h3>
-              {filesHref && <a className="lib-manage" href={filesHref} target="_blank" rel="noreferrer">Manage</a>}
+              {filesHref && <a className="lib-manage" href={filesHref} target="_blank" rel="noreferrer" onClick={(e) => {
+                // the Home Screen app has no tabs: it goes there in the same window
+                if (!isInstalled()) return;
+                e.preventDefault();
+                if (!dirty || confirm("Leave without saving this menu?")) { leaving.current = true; window.location.href = filesHref; }
+              }}>Manage</a>}
             </div>
             {library && library.length > 0 && (
               <div className="seg lib-seg" role="group" aria-label="Show">
@@ -744,6 +778,19 @@ export default function MenuEditor({ menu, scopeLabel, back, ai, aiSetup, startT
             {selected && (
               <div style={{ position: "absolute", left: selected.x, top: selected.y, width: selected.w, height: selected.h, outline: `${2 / scale}px solid #006aff`, pointerEvents: "none" }}>
                 {!editing && HANDLES.map((hd) => {
+                  // for a finger: a bigger area around each dot, pushed outwards so small elements can still be moved
+                  if (touch) {
+                    if (!fingerHandles(selected.w * scale, selected.h * scale).includes(hd.h)) return null;
+                    const s = 40 / scale, dot = 18 / scale, out = 8 / scale;
+                    return (
+                      <div key={hd.h} data-el onPointerDown={(e) => startDrag(e, selected, hd.h)}
+                        style={{ position: "absolute", left: `calc(${hd.x * 100}% + ${(hd.x * 2 - 1) * out - s / 2}px)`, top: `calc(${hd.y * 100}% + ${(hd.y * 2 - 1) * out - s / 2}px)`,
+                          width: s, height: s, display: "grid", placeItems: "center", pointerEvents: "auto" }}>
+                        <i style={{ width: dot, height: dot, background: "#fff", border: `${2 / scale}px solid #006aff`, borderRadius: "50%", boxSizing: "border-box",
+                          transform: `translate(${(1 - hd.x * 2) * out}px, ${(1 - hd.y * 2) * out}px)` }} />
+                      </div>
+                    );
+                  }
                   const s = 14 / scale;
                   return (
                     <div key={hd.h} data-el onPointerDown={(e) => startDrag(e, selected, hd.h)}
@@ -756,7 +803,7 @@ export default function MenuEditor({ menu, scopeLabel, back, ai, aiSetup, startT
           </SlideView>
           </div>
           {selected && (
-            <FloatingBar el={selected} cv={cv} scale={scale} editing={!!editing} patch={patchSel} onVideo={() => setVideoEditId(selected.id)}
+            <FloatingBar el={selected} cv={cv} scale={scale} touch={touch} editing={!!editing} patch={patchSel} onVideo={() => setVideoEditId(selected.id)}
               onEdit={() => enterEdit(selected)} onDone={() => setEditingId(null)}
               onDuplicate={() => duplicateEl(selected.id)} onDelete={() => removeEl(selected.id)} onFront={() => reorder(selected.id, "front")} />
           )}
@@ -950,14 +997,20 @@ function AlignIcon({ kind }: { kind: "left" | "center" | "right" }) {
   );
 }
 
-function FloatingBar({ el, cv, scale, editing, patch, onEdit, onDone, onDuplicate, onDelete, onFront, onVideo }: {
-  el: El; cv: Canvas; scale: number; editing: boolean; patch: (p: Record<string, unknown>, key?: string) => void;
+function FloatingBar({ el, cv, scale, touch, editing, patch, onEdit, onDone, onDuplicate, onDelete, onFront, onVideo }: {
+  el: El; cv: Canvas; scale: number; touch: boolean; editing: boolean; patch: (p: Record<string, unknown>, key?: string) => void;
   onEdit: () => void; onDone: () => void; onDuplicate: () => void; onDelete: () => void; onFront: () => void; onVideo: () => void;
 }) {
   // always above the selection; the stage reserves headroom for it
-  const top = el.y * scale - 54;
+  // (with bigger buttons and handles, for a finger, it needs more)
+  const top = touch ? Math.max(-62, el.y * scale - 72) : el.y * scale - 54;
+  // over the selection, moved left as far as it takes to stay on the slide
+  const bar = useRef<HTMLDivElement>(null);
+  const x = Math.max(0, el.x * scale);
+  const [left, setLeft] = useState(x);
+  useLayoutEffect(() => { const b = bar.current; if (b) setLeft(Math.max(0, Math.min(x, cv.w * scale - b.offsetWidth))); }, [x, cv.w, scale, el.type, editing]);
   return (
-    <div className="fbar" data-tb style={{ left: Math.max(0, el.x * scale), top }} onPointerDown={(e) => e.stopPropagation()}>
+    <div className="fbar" data-tb ref={bar} style={{ left, top }} onPointerDown={(e) => e.stopPropagation()}>
       {el.type === "text" && (
         <>
           <select value={el.fontFamily} onChange={(e) => patch({ fontFamily: e.target.value })} aria-label="Font">

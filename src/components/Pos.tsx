@@ -384,8 +384,8 @@ function ItemPicker({ label, value, autoLabel, options, want, provider, disabled
   useEffect(() => {
     if (!open) return;
     const away = (e: MouseEvent) => { if (!box.current?.contains(e.target as Node)) setOpen(false); };
-    document.addEventListener("mousedown", away);
-    return () => document.removeEventListener("mousedown", away);
+    document.addEventListener("pointerdown", away);
+    return () => document.removeEventListener("pointerdown", away);
   }, [open]);
 
   const current = value === "auto" ? autoLabel : value === "off" ? "Don't sync this price" : options.find((o) => o.id === value)?.label ?? autoLabel;

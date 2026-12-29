@@ -728,6 +728,25 @@ when no TV is nearby. The page plays the part of the Android TV app around the p
 It's a stand-in, not an emulator: Android itself (its WebView version, memory, the real remote's hardware keys)
 still needs a real TV now and then.
 
+## On an iPad (Home Screen app)
+
+The dashboard installs on an iPad or iPhone without the App Store: open it in Safari, **Share → Add to Home Screen → Add**
+(the account menu there has the steps under *Add to Home Screen*). It opens full screen from its own icon, on `/admin`, and
+keeps its own sign-in. The pieces: `public/manifest.webmanifest`, `public/icons/`, the metadata in `src/app/layout.tsx`,
+and `src/components/AppSetup.tsx`. The TV player page isn't part of it.
+
+- **No internet:** `public/app-sw.js` shows `public/offline.html`, which carries on by itself when Boardly answers again.
+  It keeps no store, menu or sign-in data.
+- **By finger:** the rules under *iPad and iPhone* at the end of `globals.css` apply to touch screens only (`pointer: coarse`):
+  buttons of 40px and up, 16px fields (iPads zoom into smaller ones), hover-only buttons always shown. In the editor, drag to
+  move, the round handles resize, and a double tap edits text.
+- **Upright**, the editor puts the slide on top with the tools and settings side by side under it; a wide table scrolls
+  sideways with each row's ··· staying in view.
+- Outside taps use pointer events, not `mousedown`: iPads send no mouse events for a tap on plain page area.
+- **Files and logs:** a diagnostic log opens the share sheet; *Download* on a file opens it over the app.
+
+Checked in Chromium with an iPad's sizes and touch, not yet on a real iPad.
+
 ## On a phone
 
 The dashboard works on a phone. The pages sit behind a button at the top that shows the page you're on;

@@ -2,6 +2,7 @@ import { managesFiles, requireUser } from "@/lib/auth";
 import { AccountMenu } from "@/components/AccountMenu";
 import { Avatar } from "@/components/Avatar";
 import { Nav, type NavItem } from "@/components/Nav";
+import { AppSetup } from "@/components/AppSetup";
 import { TableCards } from "@/components/TableCards";
 import { cloudUrl } from "@/lib/cloud";
 
@@ -25,6 +26,7 @@ export default async function AdminLayout({ children }: { children: React.ReactN
 
   return (
     <div className="shell">
+      <AppSetup />
       <aside className="side">
         <div className="brand"><span className="mark" aria-hidden>B</span>Boardly</div>
         <div className="nav-label">Pages</div>
