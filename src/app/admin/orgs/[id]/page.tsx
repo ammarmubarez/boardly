@@ -14,7 +14,7 @@ export default async function OrgSettingsPage({ params }: { params: Promise<{ id
   const u = await requireUser();
   const { id } = await params;
   if (u.role === "location_manager" || (u.role === "org_owner" && u.org_id !== id)) notFound();
-  const org = await q1<{ id: string; name: string; created_at: string; logo_menu_id: string | null }>("select id, name, created_at, logo_menu_id from organizations where id = $1", [id]);
+  const org = await q1<{ id: string; name: string; created_at: string; logo_menu_id: string | null; own_logo: boolean }>("select id, name, created_at, logo_menu_id, own_logo from organizations where id = $1", [id]);
   if (!org) notFound();
   const [owners, stores, images, logoMenu] = await Promise.all([
     q<{ id: string; email: string; name: string }>("select id, email, name from users where org_id = $1 and role = 'org_owner' order by email", [id]),
@@ -27,8 +27,8 @@ export default async function OrgSettingsPage({ params }: { params: Promise<{ id
     <>
       <FranchiseHead org={org} on="general" actions={<OrgActions org={{ id: org.id, name: org.name }} canDelete={u.role === "platform_admin"} />} />
       <SetCard title="Logo screen" sub={`What ${org.name} TVs show until you choose a menu for them.`}>
-        <LogoScreenCard orgId={org.id} orgName={org.name} images={images} guess={guessPictures(images)} menu={logoMenu} stores={stores.length}
-          showing={logoMenu ? stores.filter((s) => s.default_menu_id === logoMenu.id).length : 0} />
+        <LogoScreenCard orgId={org.id} orgName={org.name} images={images} guess={guessPictures(images)} menu={logoMenu ?? null} own={org.own_logo && !!logoMenu}
+          others={stores.filter((s) => s.default_menu_id && s.default_menu_id !== logoMenu?.id).length} />
       </SetCard>
       <SetCard title="Owner logins" sub={`Owners see and change every ${org.name} store.`}>
         {owners.length === 0 && <p className="muted set-none">No owner logins yet.</p>}

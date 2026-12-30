@@ -34,7 +34,6 @@ export default async function StoreSettingsPage({ params }: { params: Promise<{ 
   const pos = conns.find((c) => c.id === loc.pos_connection_id);
   const defaultMenu = menus.find((m) => m.id === loc.default_menu_id);
   const base = `/admin/locations/${loc.id}`;
-  const notSet = <span className="muted">Not set</span>;
 
   return (
     <>
@@ -47,7 +46,7 @@ export default async function StoreSettingsPage({ params }: { params: Promise<{ 
         </SetRow>
         <SetRow label="Franchise">{org?.name}</SetRow>
         <SetRow label="Default menu" action={defaultMenu && <Link className="btn secondary sm" href={`/editor/${defaultMenu.id}?from=${encodeURIComponent(`${base}/settings`)}`}>Edit menu</Link>}>
-          {defaultMenu ? defaultMenu.name : notSet}. TVs show it until you choose another menu for them.
+          {defaultMenu ? defaultMenu.name : "The Boardly logo"}. TVs show it until you choose another menu for them.
         </SetRow>
       </SetCard>
 

@@ -349,6 +349,14 @@ alter table organizations add column if not exists offline_alerts boolean not nu
 alter table organizations add column if not exists offline_alert_minutes smallint not null default 10;
 -- The franchise's logo screen (src/lib/logo-screen.ts): a franchise-wide menu, the default of its stores.
 alter table organizations add column if not exists logo_menu_id uuid references menus(id) on delete set null;
+-- own_logo: TVs without a menu show that logo screen. Off, the default: they show Boardly's logo. Before there was a
+-- choice every franchise with a logo screen showed it; adding the column (once) puts those stores on the default.
+do $$ begin
+  if not exists (select 1 from information_schema.columns where table_schema = current_schema() and table_name = 'organizations' and column_name = 'own_logo') then
+    alter table organizations add column own_logo boolean not null default false;
+    update locations l set default_menu_id = null from organizations o where o.id = l.org_id and l.default_menu_id = o.logo_menu_id;
+  end if;
+end $$;
 alter table users add column if not exists alert_emails boolean not null default true;  -- a person can turn them off
 alter table screens add column if not exists offline_alert_at timestamptz;              -- this outage was alerted
 create table if not exists offline_alerts (

@@ -1,4 +1,4 @@
-import { q, q1 } from "./db";
+import { q, q1, tx } from "./db";
 import { readAsset } from "./storage";
 import { imageSize } from "./image-size";
 import { HttpError } from "./auth";
@@ -8,7 +8,8 @@ import { uid, type Design, type ImageEl, type Shine } from "./design";
  * A franchise's logo screen: its logo, with a picture beside it if it has one (Mokafé's sketched cup), on a dark
  * board, catching a shine that passes every few seconds. It's an ordinary franchise-wide menu
  * (`organizations.logo_menu_id`), so it can be edited and restyled with any suggested look, and it is the store
- * default of the franchise's stores: a TV left on "Store default" shows it, and so does every new store.
+ * default of the franchise's stores when the franchise chose its own logo (`organizations.own_logo`): a TV left on
+ * "Store default" shows it, and so does every new store. Otherwise they show Boardly's logo (boardly-screen.ts).
  */
 export interface Pic { id: string; w: number; h: number }
 
@@ -97,8 +98,25 @@ export async function saveLogoScreen(orgId: string, logoId: string, artId: strin
       [orgId, JSON.stringify(design)]))!.id;
     await q("update organizations set logo_menu_id = $2 where id = $1", [orgId, menuId]);
   }
+  await q("update organizations set own_logo = true where id = $1", [orgId]);
   const stores = await q<{ id: string; name: string }>(
     `update locations set default_menu_id = $2 where org_id = $1 and ${everyStore ? "true" : "default_menu_id is null"} returning id, name`,
     [orgId, menuId]);
   return { menuId, created: !old, stores, org: org.name };
+}
+
+/**
+ * Which logo TVs without a menu show: Boardly's (the default) or the franchise's own logo screen, as it was left.
+ * A store with a default menu of its own keeps it. Returns how many stores changed.
+ */
+export async function chooseLogo(orgId: string, own: boolean) {
+  const org = await q1<{ logo_menu_id: string | null }>("select logo_menu_id from organizations where id = $1", [orgId]);
+  if (!org) throw new HttpError(404, "Not found");
+  if (own && !org.logo_menu_id) throw new HttpError(400, "Add your logo first");
+  return tx(async (run) => {
+    await run("update organizations set own_logo = $2 where id = $1", [orgId, own]);
+    if (!org.logo_menu_id) return 0;
+    return (await run(own ? "update locations set default_menu_id = $2 where org_id = $1 and default_menu_id is null returning id"
+      : "update locations set default_menu_id = null where org_id = $1 and default_menu_id = $2 returning id", [orgId, org.logo_menu_id])).length;
+  });
 }

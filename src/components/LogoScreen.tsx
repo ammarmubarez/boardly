@@ -11,12 +11,12 @@ import { MenuThumb } from "./MenuThumb";
 import { BOARDLY_SLIDE } from "@/lib/boardly-screen";
 
 /**
- * The franchise's logo screen, on the franchise page: what a TV on "Store default" shows. Before there is one,
- * Boardly offers the one it can make from the pictures already uploaded (the logo, and the cup beside it).
+ * Which logo the franchise's TVs show until a menu is chosen for them: Boardly's, the default, or the franchise's own.
+ * Before it has made its own, Boardly offers one made from the pictures already uploaded (the logo, and the cup beside it).
  */
-export function LogoScreenCard({ orgId, orgName, images, guess, menu, stores, showing }: {
+export function LogoScreenCard({ orgId, orgName, images, guess, menu, own, others }: {
   orgId: string; orgName: string; images: Upload[]; guess: { logo: string | null; art: string | null };
-  menu: { id: string; design: Design } | null; stores: number; showing: number;
+  menu: { id: string; design: Design } | null; own: boolean; /** stores with a default menu of their own */ others: number;
 }) {
   const [open, setOpen] = useState(false);
   const [preview, setPreview] = useState<Design | null>(null);
@@ -26,39 +26,39 @@ export function LogoScreenCard({ orgId, orgName, images, guess, menu, stores, sh
     api<Design>("GET", `/api/orgs/${orgId}/logo-screen?logo=${guess.logo}${guess.art ? `&art=${guess.art}` : ""}`).then(setPreview).catch(() => setPreview(null));
   }, [menu, guess.logo, guess.art, orgId]);
 
-  const shown = menu?.design ?? preview;
-  const useIt = () => run(() => api("POST", `/api/orgs/${orgId}/logo-screen`, { logo: guess.logo, art: guess.art, everyStore: true }));
+  const mine = menu?.design ?? preview;
+  const url = `/api/orgs/${orgId}/logo-screen`;
+  const choose = (v: "boardly" | "own") => {
+    if (busy || (v === "own") === own) return;
+    if (v === "own" && !menu) return void (guess.logo && preview ? run(() => api("POST", url, { logo: guess.logo, art: guess.art, everyStore: false })) : setOpen(true));
+    run(() => api("POST", url, { use: v }));
+  };
+  const card = (v: "boardly" | "own", name: string, sub: string, pic: React.ReactNode) => {
+    const on = (v === "own") === own;
+    return (
+      <label className={`mpick-card${on ? " on" : ""}`}>
+        <input type="radio" name="logo" value={v} checked={on} disabled={busy} onChange={() => choose(v)} />
+        <span className="mpick-pic">{pic}{on && <span className="mpick-check" aria-hidden>✓</span>}</span>
+        <span className="mpick-name">{name}</span>
+        <span className="mpick-sub">{sub}</span>
+      </label>
+    );
+  };
   return (
-    <div className="logo-card">
-      <div className="logo-card-thumb">
-        {shown ? <MenuThumb slide={shown.slides[0]} screen={shown.screen} w={320} /> : <MenuThumb slide={BOARDLY_SLIDE} w={320} />}
+    <>
+      <div className="mpick logo-pick" role="radiogroup" aria-label="Logo screen">
+        {card("boardly", "Boardly logo", "The default", <MenuThumb slide={BOARDLY_SLIDE} w={212} />)}
+        {card("own", `${orgName} logo`, menu ? "Your own logo screen" : preview ? "Made from the logo you uploaded" : "Add your logo to use it",
+          mine ? <MenuThumb slide={mine.slides[0]} screen={mine.screen} w={212} /> : <span className="mpick-none">Add your logo</span>)}
       </div>
-      <div className="logo-card-text">
-        {menu ? (<>
-          <p><b>{showing === stores ? `Shown at ${stores === 1 ? `${orgName}'s store` : `all ${stores} ${orgName} stores`}` : `Shown at ${showing} of ${stores} ${orgName} stores`}</b></p>
-          <p className="muted">Only {orgName} uses this logo. A TV shows it until you choose a menu for it, and new {orgName} stores start on it.</p>
-          <div className="row-actions">
-            <Link className="btn secondary" href={`/editor/${menu.id}?tab=looks&from=${encodeURIComponent(`/admin/orgs/${orgId}`)}`}>Suggested looks</Link>
-            <button type="button" className="secondary" onClick={() => setOpen(true)}>Change pictures</button>
-            {showing < stores && <button type="button" className="secondary" disabled={busy}
-              onClick={() => run(() => api("POST", `/api/orgs/${orgId}/logo-screen`, { ...picked(menu.design), everyStore: true }))}>Use at every store</button>}
-          </div>
-        </>) : preview ? (<>
-          <p><b>Boardly made this from your logo{guess.art ? " and the picture beside it" : ""}</b></p>
-          <p className="muted">TVs without a menu show the Boardly logo until you use this one at every store. You can restyle it with any suggested look afterwards.</p>
-          <div className="row-actions">
-            <button type="button" className="primary" disabled={busy} onClick={useIt}>{busy ? "Saving…" : "Use at every store"}</button>
-            <button type="button" className="secondary" onClick={() => setOpen(true)}>Choose other pictures</button>
-          </div>
-        </>) : (<>
-          <p><b>TVs show the Boardly logo for now</b></p>
-          <p className="muted">To show your own, upload it (a PNG or WebP with a see-through background works best), and a picture to stand beside it if you like.</p>
-          <div className="row-actions"><button type="button" className="primary" onClick={() => setOpen(true)}>Set up the logo screen</button></div>
-        </>)}
-        {error && <p className="err">{error}</p>}
+      <div className="row-actions logo-acts">
+        <button type="button" className="secondary" onClick={() => setOpen(true)}>{mine ? "Change your logo" : "Add your logo"}</button>
+        {menu && <Link className="btn secondary" href={`/editor/${menu.id}?tab=looks&from=${encodeURIComponent(`/admin/orgs/${orgId}`)}`}>Change its look</Link>}
       </div>
+      {others > 0 && <p className="muted small">{others === 1 ? "1 store has" : `${others} stores have`} a default menu, so TVs there show that menu instead.</p>}
+      {error && <p className="err">{error}</p>}
       {open && <LogoScreenDialog orgId={orgId} images={images} start={menu ? picked(menu.design) : guess} onClose={() => setOpen(false)} />}
-    </div>
+    </>
   );
 }
 
@@ -76,7 +76,6 @@ function LogoScreenDialog({ orgId, images, start, onClose }: {
   const [list, setList] = useState(images);
   const [logo, setLogo] = useState(start.logo);
   const [art, setArt] = useState(start.art);
-  const [every, setEvery] = useState(true);
   const [preview, setPreview] = useState<Design | null>(null);
   const { busy, error, setError, run } = useAction();
   useEffect(() => {
@@ -95,15 +94,14 @@ function LogoScreenDialog({ orgId, images, start, onClose }: {
   }
 
   return (
-    <Modal open onClose={onClose} title="Logo screen" width={720}
+    <Modal open onClose={onClose} title="Your logo" width={720}
       footer={<>
-        <label className="check"><input type="checkbox" checked={every} onChange={(e) => setEvery(e.target.checked)} /> The store default of every store</label>
         <span className="sp" />
         <button type="button" className="secondary" onClick={onClose}>Cancel</button>
         <button type="button" className="primary" disabled={busy || !logo}
-          onClick={() => run(() => api("POST", `/api/orgs/${orgId}/logo-screen`, { logo, art, everyStore: every }), onClose)}>{busy ? "Saving…" : "Save"}</button>
+          onClick={() => run(() => api("POST", `/api/orgs/${orgId}/logo-screen`, { logo, art, everyStore: false }), onClose)}>{busy ? "Saving…" : "Save and use it"}</button>
       </>}>
-      <div className="logo-preview">{preview ? <MenuThumb slide={preview.slides[0]} screen={preview.screen} w={640} /> : <div className="logo-card-empty">Choose your logo below</div>}</div>
+      <div className="logo-preview">{preview ? <MenuThumb slide={preview.slides[0]} screen={preview.screen} w={640} /> : <div className="logo-preview-empty">Choose your logo below</div>}</div>
       <Picker label="Logo" images={list} value={logo} onChange={setLogo} onUpload={(f) => upload(f, setLogo)} />
       <Picker label="Picture beside it (optional)" images={list} value={art} onChange={setArt} onUpload={(f) => upload(f, setArt)} none />
       {error && <p className="err">{error}</p>}

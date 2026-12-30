@@ -467,6 +467,14 @@ check("reject html upload", (await owner.req("POST", "/api/assets", badFd)).stat
   check("logo: a new store starts on it", fresh.default_menu_id === made.data.menuId);
   const again = await owner.req("POST", logoUrl, { logo: up.data.id, everyStore: false });
   check("logo: remaking it keeps the same menu", again.data.menuId === made.data.menuId);
+  const mine = async () => (await owner.req("GET", "/api/locations")).data.filter((l) => l.org_id === org.id);
+  check("logo: a store manager can't switch it", (await mgr.req("POST", logoUrl, { use: "boardly" })).status === 403);
+  const back = await owner.req("POST", logoUrl, { use: "boardly" });
+  const plain = (await owner.req("POST", "/api/locations", { name: "Boardly logo store" })).data;
+  check("logo: back to Boardly's, also for new stores", back.status === 200 && back.data.stores === (await mine()).length - 1 && plain.default_menu_id === null && (await mine()).every((l) => l.default_menu_id === null), JSON.stringify(back.data));
+  await owner.req("POST", logoUrl, { use: "own" });
+  check("logo: its own again, as it was", (await mine()).every((l) => l.default_menu_id === made.data.menuId));
+  await owner.req("DELETE", `/api/locations/${plain.id}`);
   await owner.req("DELETE", `/api/locations/${fresh.id}`);
   for (const l of before) await owner.req("PATCH", `/api/locations/${l.id}`, { defaultMenuId: l.default_menu_id });
 }

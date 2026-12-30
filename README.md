@@ -589,14 +589,15 @@ the items with every word typed, with the closest names first. Filters for All /
 a category search and an item search narrow the list. Picking an item applies its price to the store's TVs at once
 (`applyNow()` in `src/lib/pos.ts`, from the items already read), and the Price column shows the store's own price.
 
-**Logo screen (the store default).** Settings → *Logo screen*. A TV on "Store default" shows the franchise's
+**Logo screen (the store default).** Settings → *Logo screen* chooses what a TV on "Store default" shows: the Boardly
+logo (the default) or the franchise's own (`organizations.own_logo`). Stores with a default menu keep it. The own one is its
 logo, with a picture beside it if it has one (Mokafé's sketched cup), on a dark board with a shine passing over both
 every 9 seconds. Boardly offers one made from the pictures already uploaded (the newest named like a logo, and a
-cup or sketch beside it); *Use at every store* makes it every store's default menu, and every new store starts on
-it (`organizations.logo_menu_id`; `src/lib/logo-screen.ts`, laid out from the pictures' own sizes read by
-`src/lib/image-size.ts`). It's an ordinary franchise-wide menu, so *Suggested looks* opens it in the editor's Looks
+cup or sketch beside it); choosing it makes it the default menu of every store without one, and every new store starts
+on it (`organizations.logo_menu_id`; `src/lib/logo-screen.ts`, laid out from the pictures' own sizes read by
+`src/lib/image-size.ts`). It's an ordinary franchise-wide menu, so *Change its look* opens it in the editor's Looks
 tab: a look changes the background, the moving backdrop and the shine, and paints the logo in the look's title
-colour (`ImageEl.logo` / `ink`, drawn as the picture's shape filled with one colour). *Change pictures* remakes it
+colour (`ImageEl.logo` / `ink`, drawn as the picture's shape filled with one colour). *Change your logo* remakes it
 and keeps the look it was given. A franchise without one, and a TV with nothing chosen, shows Boardly's own logo
 (`src/lib/boardly-screen.ts`), never another franchise's.
 

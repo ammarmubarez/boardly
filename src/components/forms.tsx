@@ -399,7 +399,7 @@ export function EditLocationDialog({ loc, menus, canDelete, redirect, onClose }:
         <StoreFieldset f={f} set={set} autoFocus />
         <Field label="Default menu" hint="Shown on every screen that has no menu of its own.">
           <select value={defaultMenuId} onChange={(e) => setDefaultMenuId(e.target.value)}>
-            <option value="">None</option>
+            <option value="">None: show the Boardly logo</option>
             {menus.map((m) => <option key={m.id} value={m.id}>{m.name}{m.location_id ? "" : " (franchise-wide)"}</option>)}
           </select>
         </Field>
