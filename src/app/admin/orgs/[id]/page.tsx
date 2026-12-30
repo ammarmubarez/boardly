@@ -26,8 +26,8 @@ export default async function OrgSettingsPage({ params }: { params: Promise<{ id
   return (
     <>
       <FranchiseHead org={org} on="general" actions={<OrgActions org={{ id: org.id, name: org.name }} canDelete={u.role === "platform_admin"} />} />
-      <SetCard title="Logo screen" sub="What a TV shows until you choose a menu for it: your logo, with a shine passing over it.">
-        <LogoScreenCard orgId={org.id} images={images} guess={guessPictures(images)} menu={logoMenu} stores={stores.length}
+      <SetCard title="Logo screen" sub={`What ${org.name} TVs show until you choose a menu for them.`}>
+        <LogoScreenCard orgId={org.id} orgName={org.name} images={images} guess={guessPictures(images)} menu={logoMenu} stores={stores.length}
           showing={logoMenu ? stores.filter((s) => s.default_menu_id === logoMenu.id).length : 0} />
       </SetCard>
       <SetCard title="Owner logins" sub={`Owners see and change every ${org.name} store.`}>

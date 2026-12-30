@@ -11,6 +11,7 @@ import { appHeader, followMove, ls, native } from "./native";
 import { TvStage } from "./TvStage";
 import { count, failReason, note, reloadBecause, sendDiag, watchPage } from "./diag";
 import { Home } from "./Home";
+import { boardlyScreen } from "@/lib/boardly-screen";
 import { probeVideos } from "./probe";
 
 const TOKEN_KEY = "boardly.token";
@@ -266,6 +267,9 @@ export default function Player() {
   // (a new function when the clock is corrected: the slideshow works out its place again, without being redrawn)
   const clock = useCallback(() => serverNow() + shift, [shift, clockEpoch]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (state.kind !== "loading") return whenDrawn(() => native()?.painted?.()); }, [state.kind]);
+  // nothing chosen, and no logo screen of its own: Boardly's logo (the same one while its name stays the same)
+  const tvName = state.kind === "running" ? state.config.screenName : "", upright = state.kind === "running" && (state.config.rotation === 90 || state.config.rotation === 270);
+  const blank = useMemo(() => boardlyScreen(`Choose a menu for “${tvName}” on the Boardly website`, upright), [tvName, upright]);
   if (state.kind === "loading") return <div className="player-bg" />;
   if (state.kind === "enroll") return <EnrollScreen onDone={() => { etag.current = ""; cached.current = null; poll(); }} />;
 
@@ -277,10 +281,7 @@ export default function Player() {
       {/* never keyed by the clock: a new key throws the whole menu away and draws it again, a flash of black on a TV */}
       {hasMenu ? <ClockEpoch.Provider value={clockEpoch}><CountDraws><Slideshow design={config.design!} paused={home} onIndex={onIndex} clock={clock}
         rotate={config.rotation ?? 0} part={config.part ?? null} /></CountDraws></ClockEpoch.Provider> : (
-        <TvStage>
-          <div className="kicker">{config.locationName.toUpperCase()}</div>
-          <p className="lead">“{config.screenName}” is connected.<br />Choose a menu for it in the Boardly dashboard.</p>
-        </TvStage>
+        <Slideshow design={blank} paused={home} clock={clock} rotate={config.rotation ?? 0} />
       )}
       {banner && <div key={banner.id} className="identify" role="status">{banner.name}</div>}
       {home && <Home config={config} offline={offline} lastOk={lastOk.current} backRef={homeBack} autoUpdate={autoUpdate}

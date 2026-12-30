@@ -1,4 +1,5 @@
 "use client";
+import { BOARDLY_SLIDE } from "@/lib/boardly-screen";
 import { memo, useCallback, useEffect, useRef, useState, type MutableRefObject, type ReactNode } from "react";
 import { PLAYER_VERSION } from "@/lib/player-version";
 import { PrivacyText } from "@/components/PrivacyText";
@@ -213,7 +214,7 @@ function MenusPanel({ data, loadError, onRetry, onChosen }: { data: HomeData | n
   const def = data.storeDefault ? data.menus.find((m) => m.id === data.storeDefault!.id) : undefined;
   const slides = (n?: number) => (n && n > 1 ? ` · ${n} slides` : "");
   const cards: { id: string | null; name: string; sub: string; sub2: string; preview?: Slide | null; screen?: ScreenFormat | null }[] = [
-    { id: null, name: "Store default", sub: data.storeDefault ? `Now: ${data.storeDefault.name}` : "No default menu yet", sub2: "Follows the store if it changes", preview: def?.preview, screen: def?.screen },
+    { id: null, name: "Store default", sub: data.storeDefault ? `Now: ${data.storeDefault.name}` : "The Boardly logo", sub2: "Follows the store if it changes", preview: data.storeDefault ? def?.preview : BOARDLY_SLIDE, screen: def?.screen },
     ...data.menus.map((m) => ({ id: m.id, name: m.name, sub: m.scope === "franchise" ? "Shared with every store" : "This store's own", sub2: `Updated ${when(m.updated_at)}${slides(m.slides)}`, preview: m.preview, screen: m.screen })),
   ];
   return (

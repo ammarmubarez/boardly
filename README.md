@@ -597,7 +597,8 @@ it (`organizations.logo_menu_id`; `src/lib/logo-screen.ts`, laid out from the pi
 `src/lib/image-size.ts`). It's an ordinary franchise-wide menu, so *Suggested looks* opens it in the editor's Looks
 tab: a look changes the background, the moving backdrop and the shine, and paints the logo in the look's title
 colour (`ImageEl.logo` / `ink`, drawn as the picture's shape filled with one colour). *Change pictures* remakes it
-and keeps the look it was given.
+and keeps the look it was given. A franchise without one, and a TV with nothing chosen, shows Boardly's own logo
+(`src/lib/boardly-screen.ts`), never another franchise's.
 
 **Live TV status.** The store page, the Stores tree, the TVs page and Home read the TVs' status again every 10
 seconds (20 on Home) while the tab is open, and when it comes back into view, so a TV that connects turns Online

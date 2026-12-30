@@ -8,13 +8,14 @@ import type { Upload } from "@/lib/logo-screen";
 import { Modal } from "./ui";
 import { useAction } from "./forms";
 import { MenuThumb } from "./MenuThumb";
+import { BOARDLY_SLIDE } from "@/lib/boardly-screen";
 
 /**
  * The franchise's logo screen, on the franchise page: what a TV on "Store default" shows. Before there is one,
  * Boardly offers the one it can make from the pictures already uploaded (the logo, and the cup beside it).
  */
-export function LogoScreenCard({ orgId, images, guess, menu, stores, showing }: {
-  orgId: string; images: Upload[]; guess: { logo: string | null; art: string | null };
+export function LogoScreenCard({ orgId, orgName, images, guess, menu, stores, showing }: {
+  orgId: string; orgName: string; images: Upload[]; guess: { logo: string | null; art: string | null };
   menu: { id: string; design: Design } | null; stores: number; showing: number;
 }) {
   const [open, setOpen] = useState(false);
@@ -30,12 +31,12 @@ export function LogoScreenCard({ orgId, images, guess, menu, stores, showing }: 
   return (
     <div className="logo-card">
       <div className="logo-card-thumb">
-        {shown ? <MenuThumb slide={shown.slides[0]} screen={shown.screen} w={320} /> : <div className="logo-card-empty">Your logo here</div>}
+        {shown ? <MenuThumb slide={shown.slides[0]} screen={shown.screen} w={320} /> : <MenuThumb slide={BOARDLY_SLIDE} w={320} />}
       </div>
       <div className="logo-card-text">
         {menu ? (<>
-          <p><b>{showing === stores ? `Every store's default (${stores})` : `The default of ${showing} of ${stores} stores`}</b></p>
-          <p className="muted">TVs on “Store default” show it, and so does every new store. Change its look, or put other pictures on it.</p>
+          <p><b>{showing === stores ? `Shown at ${stores === 1 ? `${orgName}'s store` : `all ${stores} ${orgName} stores`}` : `Shown at ${showing} of ${stores} ${orgName} stores`}</b></p>
+          <p className="muted">Only {orgName} uses this logo. A TV shows it until you choose a menu for it, and new {orgName} stores start on it.</p>
           <div className="row-actions">
             <Link className="btn secondary" href={`/editor/${menu.id}?tab=looks&from=${encodeURIComponent(`/admin/orgs/${orgId}`)}`}>Suggested looks</Link>
             <button type="button" className="secondary" onClick={() => setOpen(true)}>Change pictures</button>
@@ -44,14 +45,14 @@ export function LogoScreenCard({ orgId, images, guess, menu, stores, showing }: 
           </div>
         </>) : preview ? (<>
           <p><b>Boardly made this from your logo{guess.art ? " and the picture beside it" : ""}</b></p>
-          <p className="muted">Make it what every store&apos;s TVs show on “Store default”, with a shine passing over it. You can restyle it with any suggested look afterwards.</p>
+          <p className="muted">TVs without a menu show the Boardly logo until you use this one at every store. You can restyle it with any suggested look afterwards.</p>
           <div className="row-actions">
             <button type="button" className="primary" disabled={busy} onClick={useIt}>{busy ? "Saving…" : "Use at every store"}</button>
             <button type="button" className="secondary" onClick={() => setOpen(true)}>Choose other pictures</button>
           </div>
         </>) : (<>
-          <p><b>Show your logo on every store&apos;s TVs</b></p>
-          <p className="muted">Upload your logo (a PNG or WebP with a see-through background works best), and a picture to stand beside it if you like.</p>
+          <p><b>TVs show the Boardly logo for now</b></p>
+          <p className="muted">To show your own, upload it (a PNG or WebP with a see-through background works best), and a picture to stand beside it if you like.</p>
           <div className="row-actions"><button type="button" className="primary" onClick={() => setOpen(true)}>Set up the logo screen</button></div>
         </>)}
         {error && <p className="err">{error}</p>}

@@ -1,4 +1,5 @@
 "use client";
+import { BOARDLY_SLIDE } from "@/lib/boardly-screen";
 import Link from "next/link";
 import { Fragment, useEffect, useMemo, useState, type ReactNode } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
@@ -103,7 +104,7 @@ function TvCard({ tv, store, menu, others, onEdit, onOpen }: {
   return (
     <article className={`tvc ${st.tone}`}>
       <button type="button" className="tvc-pic" onClick={() => onOpen("tv")} aria-label={`Open ${tv.name}`}>
-        {menu?.slide ? <FitThumb slide={menu.slide} screen={menu.screen} /> : <span className="tvc-blank">{menu ? "This menu is empty" : "No menu chosen"}</span>}
+        {menu?.slide ? <FitThumb slide={menu.slide} screen={menu.screen} /> : menu ? <span className="tvc-blank">This menu is empty</span> : <FitThumb slide={BOARDLY_SLIDE} />}
       </button>
       <div className="tvc-body">
         <button type="button" className="tvc-text" onClick={() => onOpen("tv")} tabIndex={-1}>
@@ -132,12 +133,12 @@ function TvWindow({ tv, store, menu, others, onEdit, onChange, onClose }: {
   return (
     <Modal open onClose={onClose} title={tv.name} width={820}>
       <div className="tvw">
-        <div className="tvw-pic">{menu?.slide ? <FitThumb slide={menu.slide} screen={menu.screen} /> : <span className="tvc-blank">{menu ? "This menu is empty" : "No menu chosen"}</span>}</div>
+        <div className="tvw-pic">{menu?.slide ? <FitThumb slide={menu.slide} screen={menu.screen} /> : menu ? <span className="tvc-blank">This menu is empty</span> : <FitThumb slide={BOARDLY_SLIDE} />}</div>
         <div className="tvw-side">
           <span className={`tvc-state ${st.tone}`} suppressHydrationWarning><i aria-hidden />{st.text}{st.tone === "off" && tv.last_seen_at ? ` since ${seenAt(tv.last_seen_at, store.timezone)}` : ""}</span>
           <div>
             <small className="muted">Showing{!tv.menu_id && menu ? " (the store's default)" : ""}</small>
-            <b className="tvw-menu">{menu?.name ?? "Nothing yet"}</b>
+            <b className="tvw-menu">{menu?.name ?? "The Boardly logo"}</b>
           </div>
           {menu && <button type="button" className="primary block" onClick={() => onEdit(menu, store)}>Edit this menu</button>}
           <button type="button" className={`${menu ? "secondary" : "primary"} block`} onClick={onChange}>{menu ? "Change menu" : "Choose a menu"}</button>

@@ -1,4 +1,5 @@
 "use client";
+import { BOARDLY_SLIDE } from "@/lib/boardly-screen";
 import type { ScreenFormat, Slide } from "@/lib/design";
 import { MenuThumb } from "./MenuThumb";
 
@@ -15,7 +16,7 @@ export function MenuPicker({ menus, value, onChange, defaultMenuId, name = "menu
 }) {
   const def = defaultMenuId ? menus.find((m) => m.id === defaultMenuId) : undefined;
   const cards = [
-    { id: "", name: "Store default", sub: def ? `Now: ${def.name}` : "The store's default menu", slide: def?.slide, screen: def?.screen },
+    { id: "", name: "Store default", sub: def ? `Now: ${def.name}` : "The Boardly logo, until you choose a menu", slide: def ? def.slide : BOARDLY_SLIDE, screen: def?.screen },
     ...menus.map((m) => ({ id: m.id, name: m.name, sub: m.location_id === undefined ? "" : m.location_id ? "This store's own" : "Shared with every store", slide: m.slide, screen: m.screen })),
   ];
   return (
@@ -24,7 +25,7 @@ export function MenuPicker({ menus, value, onChange, defaultMenuId, name = "menu
         <label key={c.id || "default"} className={`mpick-card${value === c.id ? " on" : ""}`}>
           <input type="radio" name={name} value={c.id} checked={value === c.id} onChange={() => onChange(c.id)} />
           <span className="mpick-pic">
-            {c.slide ? <MenuThumb slide={c.slide} screen={c.screen} w={W} /> : <span className="mpick-none">{c.id ? "No slides yet" : "No default menu"}</span>}
+            {c.slide ? <MenuThumb slide={c.slide} screen={c.screen} w={W} /> : <span className="mpick-none">{c.id ? "No slides yet" : "This menu is empty"}</span>}
             {value === c.id && <span className="mpick-check" aria-hidden>✓</span>}
           </span>
           <span className="mpick-name">{c.name}</span>
