@@ -473,6 +473,25 @@ ul.list li:last-child { border-bottom: 0; }
 .drawer .tiles2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .drawer .tile.shape { height: 72px; display: grid; place-items: center; margin: 0; }
 .drawer .tile.shape i { width: 56px; height: 36px; background: #e8590c; display: block; }
+/* the Add drawer: a little picture of what each one puts on the slide */
+.drawer button.tile.pic { display: flex; align-items: center; gap: 12px; padding: 8px 12px 8px 8px; }
+.drawer .tile .tt { flex: 1; min-width: 0; margin: 0; }
+.drawer .tile .tt b { color: var(--ink); }
+.drawer .tile small { display: block; color: var(--muted); font-size: 12px; font-weight: 400; line-height: 1.35; margin-top: 2px; }
+.tp { flex: none; width: 92px; height: 60px; padding: 0 9px; border-radius: 6px; background: #17462c; color: #fff; display: flex; flex-direction: column; justify-content: center; gap: 3px; font-style: normal; }
+.tp em { display: flex; gap: 5px; font-size: 9px; line-height: 1.35; font-style: normal; font-weight: 600; }
+.tp u { text-decoration: none; min-width: 18px; text-align: right; color: #ffd166; font-variant-numeric: tabular-nums; }
+.tp u:first-of-type { margin-left: auto; }
+.tp em.h u { color: #b9cfc3; font-size: 8px; }
+.tp-reg { align-items: center; background: var(--soft-2); color: var(--ink); }
+.drawer .tiles3 { display: grid; grid-template-columns: 1.25fr 1fr 1fr; gap: 8px; }
+.drawer .tiles3 .tile.shape { height: 88px; padding: 10px 4px; grid-template-rows: 1fr auto; text-align: center; }
+.drawer .tiles3 .tile.shape i { width: 44px; height: 28px; }
+.drawer .add-more { margin-top: 12px; border-bottom: 0; }
+.drawer .add-more > summary { padding: 0; }
+.drawer .add-more > summary:hover { background: none; }
+.drawer .add-more > div { padding: 0; }
+.drawer > [hidden] + h3 { margin-top: 0; }
 .drawer .steps { padding-left: 18px; margin: 0 0 14px; color: var(--ink-2); line-height: 1.5; }
 .drawer .steps li { margin-bottom: 6px; }
 .hint { color: var(--muted); line-height: 1.5; margin: 0 0 10px; }

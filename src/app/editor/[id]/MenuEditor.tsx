@@ -565,7 +565,7 @@ export default function MenuEditor({ menu, scopeLabel, back, ai, aiSetup, startT
     const at = designRef.current.slides.length;
     change((d) => ({ slides: [...d.slides, ...slides] }));
     setSlideIdx(at); setSelectedId(null);
-    if (background) { setTab(register ? "register" : "elements"); flash(register ? `Your design is the background. Now add your items from ${register.provider}.` : "Your design is the background. Now add a price table on top."); }
+    if (background) { setTab(register ? "register" : "elements"); flash(register ? `Your design is the background. Now add your items from ${register.provider}.` : "Your design is the background. Now add a price list on top."); }
     else flash(`Added ${slides.length} slide${slides.length > 1 ? "s" : ""}`);
   }
 
@@ -892,7 +892,7 @@ export default function MenuEditor({ menu, scopeLabel, back, ai, aiSetup, startT
 
       {/* tool rail + drawer (Canva-style) */}
       <div className="rail">
-        {([["assistant", "AI", "M12 3l1.8 4.7L18.5 9.5l-4.7 1.8L12 16l-1.8-4.7L5.5 9.5l4.7-1.8zM18.5 15l.9 2.1 2.1.9-2.1.9-.9 2.1-.9-2.1-2.1-.9 2.1-.9z"], ["looks", "Looks", "M12 3a9 9 0 0 0 0 18c1.1 0 1.7-.8 1.7-1.6 0-.5-.2-.8-.4-1.1-.3-.3-.4-.6-.4-1.1 0-.9.7-1.6 1.6-1.6H16.5A4.5 4.5 0 0 0 21 11c0-4.4-4-8-9-8zM7 12.5h.01M9.5 8h.01M14.5 8h.01M17 12h.01"], ["elements", "Elements", "M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM17 13a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7z"], ...(register ? [["register", register.provider, "M4 9l1.2-4h13.6L20 9M4 9v10h16V9M4 9h16M9 19v-5h6v5"] as const] : []), ["uploads", "Uploads", "M12 16V4M7 9l5-5 5 5M4 20h16"], ["canva", "Canva", "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM8.5 12a3.5 3.5 0 0 1 6.2-2.2M15.5 12a3.5 3.5 0 0 1-6.2 2.2"]] as const).map(([k, label, d]) => (
+        {([["assistant", "AI", "M12 3l1.8 4.7L18.5 9.5l-4.7 1.8L12 16l-1.8-4.7L5.5 9.5l4.7-1.8zM18.5 15l.9 2.1 2.1.9-2.1.9-.9 2.1-.9-2.1-2.1-.9 2.1-.9z"], ["looks", "Looks", "M12 3a9 9 0 0 0 0 18c1.1 0 1.7-.8 1.7-1.6 0-.5-.2-.8-.4-1.1-.3-.3-.4-.6-.4-1.1 0-.9.7-1.6 1.6-1.6H16.5A4.5 4.5 0 0 0 21 11c0-4.4-4-8-9-8zM7 12.5h.01M9.5 8h.01M14.5 8h.01M17 12h.01"], ["elements", "Add", "M12 5v14M5 12h14"], ...(register ? [["register", register.provider, "M4 9l1.2-4h13.6L20 9M4 9v10h16V9M4 9h16M9 19v-5h6v5"] as const] : []), ["uploads", "Uploads", "M12 16V4M7 9l5-5 5 5M4 20h16"], ["canva", "Canva", "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM8.5 12a3.5 3.5 0 0 1 6.2-2.2M15.5 12a3.5 3.5 0 0 1-6.2 2.2"]] as const).map(([k, label, d]) => (
           <button key={k} className={tab === k ? "on" : ""} onClick={() => setTab(k)} aria-pressed={tab === k}>
             <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d={d} /></svg>
             {label}
@@ -930,20 +930,35 @@ export default function MenuEditor({ menu, scopeLabel, back, ai, aiSetup, startT
         )}
         {tab === "elements" && (
           <>
+            <h3>Menu items</h3>
+            {register && (
+              <button className="tile pic" onClick={() => setTab("register")}>
+                <i className="tp tp-reg" aria-hidden><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d="M4 9l1.5-5h13L20 9M4 9v11h16V9M4 9h16M9 20v-6h6v6" /></svg></i>
+                <span className="tt"><b>From {register.provider}</b><small>Your own items. Their prices stay up to date.</small></span>
+              </button>
+            )}
+            <button className="tile pic" onClick={addMenu}>
+              <i className="tp" aria-hidden><em>Croissant<u>4.50</u></em><em>Muffin<u>3.75</u></em><em>Bagel<u>3.25</u></em></i>
+              <span className="tt"><b>Price list</b><small>One price for each item. You type them in.</small></span>
+            </button>
+            <button className="tile pic" onClick={addTable}>
+              <i className="tp" aria-hidden><em className="h"><u>12oz</u><u>16oz</u></em><em>Latte<u>6</u><u>7</u></em><em>Mocha<u>6.5</u><u>7.5</u></em></i>
+              <span className="tt"><b>Price list with sizes</b><small>A price for each size. You type them in.</small></span>
+            </button>
             <h3>Text</h3>
-            <button className="tile" onClick={() => addText("heading")}><b style={{ fontSize: 22 }}>Add a heading</b></button>
-            <button className="tile" onClick={() => addText("sub")}><b style={{ fontSize: 16 }}>Add a subheading</b></button>
-            <button className="tile" onClick={() => addText("body")}>Add a little bit of body text</button>
-            <h3>Menu blocks</h3>
-            <button className="tile" onClick={addTable}><b>Price table</b><span>Sizes in columns — 12 oz / 16 oz</span></button>
-            <button className="tile" onClick={addMenu}><b>Price list</b><span>Name ······ $4.50</span></button>
-            <button className="tile" onClick={addHtml}><b>Custom board</b><span>Any design in HTML &amp; CSS — or ask the AI for one</span></button>
-            {register && <button className="tile" onClick={() => setTab("register")}><b>Items from {register.provider}</b><span>A whole category, with prices that stay up to date</span></button>}
-            <h3>Shapes</h3>
-            <div className="tiles2">
-              <button className="tile shape" onClick={addShape} aria-label="Rectangle"><i style={{ borderRadius: 2 }} /></button>
-              <button className="tile shape" onClick={() => addEl({ id: uid(), type: "shape", x: 300, y: 300, w: 600, h: 300, fill: "#e8590c", radius: 60, opacity: 1 })} aria-label="Rounded box"><i style={{ borderRadius: 14 }} /></button>
+            <button className="tile" onClick={() => addText("heading")}><b style={{ fontSize: 22 }}>Heading</b></button>
+            <button className="tile" onClick={() => addText("sub")}><b style={{ fontSize: 16 }}>Subheading</b></button>
+            <button className="tile" onClick={() => addText("body")}>Small text</button>
+            <h3>Pictures and shapes</h3>
+            <div className="tiles3">
+              <button className="tile shape" onClick={() => setTab("uploads")}><svg viewBox="0 0 24 24" width="30" height="30" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden><rect x="3" y="4.5" width="18" height="15" rx="2" /><path d="M3 16l5-5 4 4 3-3 6 5M15.5 9h.01" /></svg><small>Picture or video</small></button>
+              <button className="tile shape" onClick={addShape}><i style={{ borderRadius: 2 }} aria-hidden /><small>Box</small></button>
+              <button className="tile shape" onClick={() => addEl({ id: uid(), type: "shape", x: 300, y: 300, w: 600, h: 300, fill: "#e8590c", radius: 60, opacity: 1 })}><i style={{ borderRadius: 9 }} aria-hidden /><small>Round box</small></button>
             </div>
+            <details className="grp add-more">
+              <summary><b>For designers</b></summary>
+              <div><button className="tile" onClick={addHtml}><b>Custom design (HTML)</b><span>Write or paste your own code</span></button></div>
+            </details>
           </>
         )}
         {tab === "uploads" && (
@@ -1219,7 +1234,7 @@ export default function MenuEditor({ menu, scopeLabel, back, ai, aiSetup, startT
             </div>
             </Group>
             <Group title="Tips">
-            <p className="hint"><b>Double-click</b> any text, price table or price list to type straight onto the slide — every name, price and column label is clickable. Press <b>Enter</b> on a selected item to start, <b>Esc</b> to finish.</p>
+            <p className="hint"><b>Double-click</b> any text or price list to type straight onto the slide — every name, price and column label is clickable. Press <b>Enter</b> on a selected item to start, <b>Esc</b> to finish.</p>
             <p className="hint">Drag to move, use the round handles to resize, arrow keys to nudge, Delete to remove.</p>
             <p className="hint">Lines show when something lines up with the rest. To line up several things, drag a box around them, or use <b>Select several</b> under the slide.</p>
             </Group>
@@ -1361,7 +1376,7 @@ function ElementPanel({ el, cv, design, at, tone, register, reg, onDesign, patch
 }) {
   return (
     <>
-      <h3>{{ text: "Text", shape: "Shape", image: "Image", video: "Video", menu: "Price list", table: "Price table", html: "Custom board (HTML)" }[el.type]}</h3>
+      <h3>{{ text: "Text", shape: "Shape", image: "Image", video: "Video", menu: "Price list", table: el.type === "table" && el.columns.length > 1 ? "Price list with sizes" : "Price list", html: "Custom design (HTML)" }[el.type]}</h3>
       <div className="btnrow">
         <button onClick={onDuplicate}>Duplicate</button>
         <button onClick={onFront}>To front</button>

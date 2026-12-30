@@ -835,7 +835,7 @@ The dashboard works on a phone. The pages sit behind a button at the top that sh
 tap it to open the list. Tables turn into cards, one per row, with each value named; a row's buttons sit
 at its top right (or along its bottom when one has a label, such as **Open editor**). On Prices each
 item has its sizes under its name. Tabs scroll sideways in one row. The menu editor becomes one column you scroll:
-the slide, the slide strip, the selected item's settings, then the tools (AI, Looks, Elements, Uploads,
+the slide, the slide strip, the selected item's settings, then the tools (AI, Looks, Add, Uploads,
 Canva). Tap an item on the slide to select it and drag it with a finger.
 
 ## History and undo
