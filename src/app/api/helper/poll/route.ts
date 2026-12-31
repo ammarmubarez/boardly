@@ -1,6 +1,7 @@
 import { route, json, body } from "@/lib/api";
 import { q, q1 } from "@/lib/db";
 import { expireJobs, helperFromRequest } from "@/lib/helpers";
+import { safeJsonInfo } from "@/lib/rate-limit";
 
 /**
  * The helper checks in every couple of seconds: "I'm here (this is my computer and address), any work?"
@@ -10,7 +11,7 @@ export const POST = route(async (req) => {
   const h = await helperFromRequest(req);
   const b = await body(req).catch(() => ({}) as any);
   if (b && typeof b.info === "object" && b.info) {
-    await q("update helpers set info = $2 where id = $1", [h.id, JSON.stringify(b.info).slice(0, 2000)]);
+    await q("update helpers set info = $2 where id = $1", [h.id, safeJsonInfo(b.info, 2000)]);
   }
   await expireJobs();
   const job = await q1<any>(

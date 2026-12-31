@@ -149,11 +149,24 @@ export const syncEvery = (c: { provider?: string; sync_minutes?: number | null }
 const SHORT: Record<string, string> = { sm: "small", sml: "small", med: "medium", md: "medium", lg: "large", lrg: "large", reg: "regular", xl: "extralarge",
   w: "with", "&": "and", n: "and", choc: "chocolate", bfast: "breakfast", sandwhich: "sandwich", sammy: "sandwich", pc: "piece", pcs: "piece", ozs: "oz", pie: "pizza", za: "pizza", moka: "mocha", mochas: "mocha", capp: "cappuccino" };
 const STOP = new Set(["the", "a", "an", "and", "with", "of", "our", "house", "fresh", "classic"]);
+const NON_ASCII = /[^\x00-\x7f]/;
+const HAS_MEASURE_HINT = /\d(?:\s*(?:oz|in|inch|"|”|pc|pcs|lb)\b|(?:oz|in|pc)\b)|["”]/;
 export function words(s: string): string[] {
-  return s.normalize("NFKD").replace(/[̀-ͯ]/g, "").toLowerCase()
-    .replace(/(\d+)\s*(oz|in|inch|"|”|pc|pcs|lb)\b/g, "$1 $2").replace(/["”]/g, " in ").replace(/(\d)(oz|in|pc)\b/g, "$1 $2")
-    .split(/[^a-z0-9&]+/).map((w) => SHORT[w] ?? w).map((w) => (w.length > 3 && w.endsWith("s") && !w.endsWith("ss") ? w.slice(0, -1) : w))
-    .filter((w) => w && !STOP.has(w));
+  let low = s.toLowerCase();
+  if (NON_ASCII.test(low)) low = low.normalize("NFKD").replace(/[̀-ͯ]/g, "");
+  if (HAS_MEASURE_HINT.test(low)) {
+    low = low.replace(/(\d+)\s*(oz|in|inch|"|”|pc|pcs|lb)\b/g, "$1 $2").replace(/["”]/g, " in ").replace(/(\d)(oz|in|pc)\b/g, "$1 $2");
+  }
+  const parts = low.split(/[^a-z0-9&]+/);
+  const out: string[] = [];
+  for (let i = 0; i < parts.length; i++) {
+    let w = parts[i];
+    if (!w) continue;
+    w = SHORT[w] ?? w;
+    if (w.length > 3 && w.endsWith("s") && !w.endsWith("ss")) w = w.slice(0, -1);
+    if (w && !STOP.has(w)) out.push(w);
+  }
+  return out;
 }
 
 /**

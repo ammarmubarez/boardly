@@ -94,7 +94,7 @@ async function bootstrapAdmin(db: Db) {
 const schemaTime = () => { try { return fs.statSync(SCHEMA()).mtimeMs; } catch { return 0; } };
 
 export function getDb(): Promise<Db> {
-  if (!g.__boardlyDb) g.__boardlyDb = create();
+  if (!g.__boardlyDb) g.__boardlyDb = create().catch((e) => { g.__boardlyDb = undefined; throw e; });
   else if (process.env.NODE_ENV !== "production" && schemaTime() !== g.__boardlySchemaAt) {
     // dev: schema.sql changed (e.g. after a git pull) while the server kept running — apply it again (it's idempotent)
     g.__boardlySchemaAt = schemaTime();
@@ -122,7 +122,8 @@ const reads = globalThis as unknown as { __boardlyReads?: { bytes: number; timer
 function counted<T>(rows: T[]): T[] {
   if (!rows.length) return rows;
   let n = 0;
-  for (const row of rows as any[]) {
+  for (let i = 0; i < rows.length; i++) {
+    const row = rows[i] as any;
     n += 7;
     if (row && typeof row === "object") for (const k in row) n += 4 + sizeOf(row[k]);
   }
@@ -131,12 +132,22 @@ function counted<T>(rows: T[]): T[] {
   if (!r.timer) { r.timer = setInterval(() => { flushReads().catch(() => {}); }, 60_000); r.timer.unref?.(); }
   return rows;
 }
-function sizeOf(v: unknown): number {
+function sizeOf(v: unknown, depth = 0): number {
   if (v == null) return 0;
-  if (typeof v === "string") return v.length;
-  if (typeof v === "number" || typeof v === "boolean" || typeof v === "bigint" || v instanceof Date) return 8;
+  const t = typeof v;
+  if (t === "string") return (v as string).length + 2;
+  if (t === "number" || t === "boolean" || t === "bigint") return 8;
+  if (v instanceof Date) return 24;
   if (v instanceof Uint8Array) return v.byteLength;
-  try { return JSON.stringify(v).length; } catch { return 0; }
+  if (t !== "object" || depth > 12) return 16;
+  let n = 2;
+  if (Array.isArray(v)) {
+    for (let i = 0; i < v.length; i++) n += 1 + sizeOf(v[i], depth + 1);
+    return n;
+  }
+  const o = v as Record<string, unknown>;
+  for (const k in o) n += k.length + 4 + sizeOf(o[k], depth + 1);
+  return n;
 }
 /** Adds what was read since the last time to today's count (every minute, and before the count is shown). */
 export async function flushReads() {

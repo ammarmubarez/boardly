@@ -16,9 +16,9 @@ import type { Design } from "./design";
 export interface Change { label: string; from?: string; to?: string }
 
 export type Action =
-  | "menu.create" | "menu.edit" | "menu.additems" | "menu.delete"
+  | "menu.create" | "menu.edit" | "menu.additems" | "menu.delete" | "menu.rollout"
   | "prices.edit"
-  | "store.create" | "store.edit" | "store.delete" | "store.code"
+  | "store.create" | "store.edit" | "store.delete" | "store.code" | "store.bulk_add"
   | "screen.add" | "screen.edit" | "screen.delete" | "screen.swap" | "screen.disconnect" | "screen.connect"
   | "franchise.create" | "franchise.rename" | "franchise.updates" | "franchise.alerts" | "franchise.logo" | "store.hours"
   | "team.add" | "team.edit" | "team.remove" | "team.password"
@@ -235,18 +235,22 @@ export async function listActivity(u: User, f: ActivityFilter = {}): Promise<{ i
   const limit = Math.min(Math.max(f.limit ?? 50, 1), 200);
   const rows = await q<any>(
     `select a.id, a.org_id, a.location_id, a.location_name, a.user_id, a.user_name, a.action, a.target_id, a.target_name, a.summary,
-            a.details, a.undo_of, a.undone_at, a.undone_by_name, a.created_at, a.before, a.after, u.avatar_color as user_color, u.email as user_email,
+            a.details, a.undo_of, a.undone_at, a.undone_by_name, a.created_at,
+            (a.before is not null) as has_before,
+            ((coalesce(a.before ? 'franchiseMenu', false) or coalesce(a.after ? 'franchiseMenu', false))
+              and (coalesce(a.before ? 'design', false) or coalesce(a.after ? 'design', false))) as franchise_design,
+            u.avatar_color as user_color, u.email as user_email,
             (select count(*)::int from activity n
               where n.target_id = a.target_id and n.created_at > a.created_at and n.undone_at is null
                 and (n.undo_of is null or n.undo_of <> a.id)) as newer
        from activity a left join users u on u.id = a.user_id
       where ${where.length ? where.join(" and ") : "true"}
       order by a.created_at desc limit ${limit + 1}`, params);
-  const items = rows.slice(0, limit).map(({ before, after, ...r }) => ({
+  const items = rows.slice(0, limit).map(({ has_before, franchise_design, ...r }) => ({
     ...r,
     created_at: new Date(r.created_at).toISOString(),
     undone_at: r.undone_at && new Date(r.undone_at).toISOString(),
-    can_undo: !r.undone_at && undoable(r.action) && before !== null && mayUndo(u, r, before, after),
+    can_undo: !r.undone_at && undoable(r.action) && Boolean(has_before) && mayUndo(u, r, franchise_design ? { franchiseMenu: true, design: true } : null, null),
   }));
   return { items, more: rows.length > limit };
 }

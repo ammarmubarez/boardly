@@ -34,11 +34,42 @@ async function menusOf(orgIds: string[] | null) {
   );
 }
 
+const UUID_RE = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi;
+
 function attach<T extends { id: string; location_id: string | null }>(files: T[], menus: (MenuRef & { d: string; draft: string })[]) {
+  const byFile = new Map<string, MenuRef[]>();
+  for (let i = 0; i < menus.length; i++) {
+    const m = menus[i];
+    const ref: MenuRef = { id: m.id, name: m.name, location_id: m.location_id };
+    const seen = new Set<string>();
+    for (const src of [m.d, m.draft]) {
+      if (!src) continue;
+      UUID_RE.lastIndex = 0;
+      let hit: RegExpExecArray | null;
+      while ((hit = UUID_RE.exec(src)) !== null) {
+        const uid = hit[0].toLowerCase();
+        if (seen.has(uid)) continue;
+        seen.add(uid);
+        let list = byFile.get(uid);
+        if (!list) { list = []; byFile.set(uid, list); }
+        list.push(ref);
+      }
+    }
+  }
   return files.map((f) => {
-    const usedOn = menus.filter((m) => mentions(m.d + m.draft, f.id)).map(({ id, name, location_id }) => ({ id, name, location_id }));
-    const stores = new Set(usedOn.map((m) => m.location_id));
-    const store = f.location_id ?? (stores.size === 1 && !stores.has(null) ? [...stores][0] : null);
+    const usedOn = byFile.get(f.id.toLowerCase()) ?? [];
+    let store: string | null = f.location_id;
+    if (!store && usedOn.length) {
+      let only: string | null = null;
+      let valid = true;
+      for (let i = 0; i < usedOn.length; i++) {
+        const lid = usedOn[i].location_id;
+        if (!lid) { valid = false; break; }
+        if (only === null) only = lid;
+        else if (only !== lid) { valid = false; break; }
+      }
+      if (valid) store = only;
+    }
     return { ...f, usedOn, store };
   });
 }

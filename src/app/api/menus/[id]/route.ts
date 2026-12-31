@@ -30,10 +30,11 @@ export const PUT = route<Ctx>(async (req, { params }) => {
   const s = settle(m.org_id, m.design, dropCoveredVideos(raw)), design = s.design;
   const updated = (
     await q<any>(
-      "update menus set name=$2, design=$3, version=version+1, updated_at=now() where id=$1 returning id, name, version",
-      [m.id, name, JSON.stringify(design)],
+      "update menus set name=$2, design=$3, version=version+1, updated_at=now() where id=$1 and version=$4 returning id, name, version",
+      [m.id, name, JSON.stringify(design), b.version],
     )
   )[0];
+  if (!updated) throw new HttpError(409, "This menu was changed by someone else. Reload to see the latest.");
   const kept = await s.keep(m.id);
   if (Number.isInteger(b.draft)) await dropDraft(m.id, b.draft);
   await logActivity(u, { orgId: m.org_id, locationId: m.location_id, action: "menu.edit", targetId: m.id, targetName: name,

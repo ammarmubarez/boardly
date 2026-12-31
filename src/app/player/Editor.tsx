@@ -244,13 +244,21 @@ function PinPad({ relock, onUnlocked, onCancel }: { relock: boolean; onUnlocked:
       setBusy(false);
     }
   }, [onUnlocked]);
-  // number keys on a remote or keyboard type straight in
+  // number keys and Backspace on a remote or keyboard type straight in
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
       if (/^[0-9]$/.test(e.key)) { e.preventDefault(); setPin((p) => (p.length < 6 ? p + e.key : p)); }
+      else if (e.key === "Backspace") {
+        setPin((p) => {
+          if (!p.length) return p;
+          e.preventDefault();
+          e.stopImmediatePropagation();
+          return p.slice(0, -1);
+        });
+      }
     };
-    window.addEventListener("keydown", key);
-    return () => window.removeEventListener("keydown", key);
+    window.addEventListener("keydown", key, true);
+    return () => window.removeEventListener("keydown", key, true);
   }, []);
   const press = (k: string) => {
     if (k === "⌫") setPin((p) => p.slice(0, -1));

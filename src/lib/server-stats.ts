@@ -92,16 +92,16 @@ export interface DbStats {
 /** The database's own numbers, asked of Postgres itself. Any it won't give (a small local one) are left out. */
 export async function dbStats(): Promise<DbStats> {
   const one = async <T,>(sql: string) => q1<T>(sql).catch(() => null);
-  const [size, conn, hit, ms, up, tables] = [
-    await one<{ n: string }>("select pg_database_size(current_database())::bigint as n"),
-    await one<{ n: number; max: string }>("select count(*)::int as n, current_setting('max_connections') as max from pg_stat_activity where datname = current_database()"),
-    await one<{ hit: string; read: string }>("select blks_hit::bigint as hit, blks_read::bigint as read from pg_stat_database where datname = current_database()"),
-    await one<{ ms: number }>("select sum(total_exec_time) / nullif(sum(calls), 0) as ms from pg_stat_statements s join pg_roles r on r.oid = s.userid where r.rolname = current_user and s.dbid = (select oid from pg_database where datname = current_database())"),
-    await one<{ at: string; v: string }>("select pg_postmaster_start_time() as at, current_setting('server_version') as v"),
-    await q<{ name: string; bytes: string }>(
+  const [size, conn, hit, ms, up, tables] = await Promise.all([
+    one<{ n: string }>("select pg_database_size(current_database())::bigint as n"),
+    one<{ n: number; max: string }>("select count(*)::int as n, current_setting('max_connections') as max from pg_stat_activity where datname = current_database()"),
+    one<{ hit: string; read: string }>("select blks_hit::bigint as hit, blks_read::bigint as read from pg_stat_database where datname = current_database()"),
+    one<{ ms: number }>("select sum(total_exec_time) / nullif(sum(calls), 0) as ms from pg_stat_statements s join pg_roles r on r.oid = s.userid where r.rolname = current_user and s.dbid = (select oid from pg_database where datname = current_database())"),
+    one<{ at: string; v: string }>("select pg_postmaster_start_time() as at, current_setting('server_version') as v"),
+    q<{ name: string; bytes: string }>(
       `select c.relname as name, pg_total_relation_size(c.oid)::bigint as bytes from pg_class c join pg_namespace n on n.oid = c.relnamespace
         where n.nspname = 'public' and c.relkind = 'r' order by 2 desc limit 8`).catch(() => []),
-  ] as const;
+  ]);
   const h = Number(hit?.hit ?? 0), r = Number(hit?.read ?? 0);
   return {
     size: Number(size?.n ?? 0), connections: conn?.n ?? null, maxConnections: conn ? Number(conn.max) || null : null,

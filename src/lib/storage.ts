@@ -25,8 +25,15 @@ const buf = (v: unknown): Buffer => (Buffer.isBuffer(v) ? v : Buffer.from(v as U
 /** A whole file at once (small ones: pictures the AI makes, older uploads). */
 export async function saveAsset(id: string, data: Buffer) {
   if (!ID.test(id)) throw new Error("bad asset id");
-  await q("delete from asset_parts where asset_id = $1", [id]);
-  for (let n = 0; n * PART < data.length || n === 0; n++) await savePart(id, n, data.subarray(n * PART, (n + 1) * PART));
+  await tx(async (query) => {
+    await query("delete from asset_parts where asset_id = $1", [id]);
+    for (let n = 0; n * PART < data.length || n === 0; n++) {
+      await query(
+        "insert into asset_parts (asset_id, n, data) values ($1, $2, $3) on conflict (asset_id, n) do update set data = excluded.data",
+        [id, n, data.subarray(n * PART, (n + 1) * PART)],
+      );
+    }
+  });
 }
 
 /** Piece n of a file (bytes n*PART ... n*PART + PART - 1). */
@@ -69,9 +76,17 @@ async function moveIntoPieces(id: string): Promise<number | null> {
   if (row) data = buf(row.d);
   else data = await fs.promises.readFile(legacyPath(id)).catch(() => null);
   if (!data) return null;
-  for (let n = 0; n * PART < data.length || n === 0; n++) await savePart(id, n, data.subarray(n * PART, (n + 1) * PART));
-  await q("delete from asset_blobs where asset_id = $1", [id]);
-  return data.length;
+  const full = data;
+  await tx(async (query) => {
+    for (let n = 0; n * PART < full.length || n === 0; n++) {
+      await query(
+        "insert into asset_parts (asset_id, n, data) values ($1, $2, $3) on conflict (asset_id, n) do update set data = excluded.data",
+        [id, n, full.subarray(n * PART, (n + 1) * PART)],
+      );
+    }
+    await query("delete from asset_blobs where asset_id = $1", [id]);
+  });
+  return full.length;
 }
 
 /**

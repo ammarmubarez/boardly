@@ -6,6 +6,10 @@ import { listLocations, storeFormOrgs, treeMenus } from "@/lib/queries";
 import { CreateLocationButton } from "@/components/forms";
 import { StoresTable } from "@/components/StoresTable";
 import { PageHead } from "@/components/page";
+import { BulkStoreImport } from "@/components/BulkStoreImport";
+import { PhotoToMenuButton } from "@/components/PhotoToMenu";
+import { BrandKitSettings } from "@/components/BrandKitSettings";
+import { PriceDriftPanel } from "@/components/GrowthTools";
 
 /** An owner's stores. Boardly's team has them on Franchises, each company's under it. */
 export default async function StoresPage({ searchParams }: { searchParams: Promise<{ franchise?: string }> }) {
@@ -18,9 +22,21 @@ export default async function StoresPage({ searchParams }: { searchParams: Promi
   const add = <CreateLocationButton orgs={orgs} orgId={org.id} />;
   return (
     <>
-      <PageHead title="Stores" sub={org.name} actions={add} />
+      <PageHead
+        title="Stores"
+        sub={org.name}
+        actions={
+          <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
+            <PhotoToMenuButton orgId={org.id} />
+            <BulkStoreImport orgId={org.id} />
+            {add}
+          </div>
+        }
+      />
       <LiveRefresh every={20} />
       <StoresTable orgs={orgs} rows={rows} menus={menus} emptyAction={add} />
+      <PriceDriftPanel orgId={org.id} />
+      <BrandKitSettings orgId={org.id} />
     </>
   );
 }

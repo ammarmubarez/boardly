@@ -39,6 +39,8 @@ export interface Config {
   screenName: string; locationName: string; etag: string; design: Design | null;
   /** how the TV is mounted (90 / 270: on its side), and which part of a menu spread over several TVs it shows */
   rotation?: Rotation; part?: number | null;
+  /** per-screen display calibration (#6): overscan safe-margin %, brightness, contrast */
+  calibration?: { overscan?: number; brightness?: number; contrast?: number };
   /** "Out of sync": ms this TV runs ahead of the others showing the same menu, so each shows a different part */
   offset?: number;
 }
@@ -214,6 +216,7 @@ export default function Player() {
       // network down: keep showing the last known menu, quietly (the outage is reported to Boardly once it's back)
       if (!ls.get(OFFLINE_SINCE_KEY)) { ls.set(OFFLINE_SINCE_KEY, String(Date.now())); failReason(e).then((why) => note("checkin_failed", why)); }
       if (cached.current) setState((prev) => (prev.kind === "running" && prev.offline ? prev : { kind: "running", config: cached.current!, offline: true }));
+      else setState((prev) => (prev.kind === "loading" ? { kind: "loading", offline: true } as any : prev));
     }
   }, []);
 
@@ -270,19 +273,40 @@ export default function Player() {
   // nothing chosen, and no logo screen of its own: Boardly's logo (the same one while its name stays the same)
   const tvName = state.kind === "running" ? state.config.screenName : "", upright = state.kind === "running" && (state.config.rotation === 90 || state.config.rotation === 270);
   const blank = useMemo(() => boardlyScreen(`Choose a menu for “${tvName}” on the Boardly website`, upright), [tvName, upright]);
-  if (state.kind === "loading") return <div className="player-bg" />;
+  if (state.kind === "loading") {
+    const coldOffline = Boolean((state as { offline?: boolean }).offline);
+    return (
+      <div className="player-bg" style={coldOffline ? { display: "grid", placeItems: "center", color: "#f4f4f5", textAlign: "center", padding: 48 } : undefined}>
+        {coldOffline && (
+          <div style={{ maxWidth: 540 }}>
+            <div style={{ fontSize: 28, fontWeight: 700, marginBottom: 10 }}>Waiting for Wi-Fi connection</div>
+            <div style={{ fontSize: 18, opacity: 0.72 }}>This TV is paired and will load its menu automatically once it reaches Boardly.</div>
+          </div>
+        )}
+      </div>
+    );
+  }
   if (state.kind === "enroll") return <EnrollScreen onDone={() => { etag.current = ""; cached.current = null; poll(); }} />;
 
   const { config, offline } = state;
   const hasMenu = config.design && config.design.slides.length > 0;
   shown.current.home = home; shown.current.menu = !!hasMenu;
+  const cal = config.calibration;
+  const overscan = cal?.overscan ? Math.max(0, Math.min(8, cal.overscan)) : 0;
+  const bright = cal?.brightness && cal.brightness !== 1 ? cal.brightness : 1;
+  const contr = cal?.contrast && cal.contrast !== 1 ? cal.contrast : 1;
+  const calFilter = bright !== 1 || contr !== 1 ? `brightness(${bright}) contrast(${contr})` : undefined;
+  const calStyle: React.CSSProperties | undefined = overscan || calFilter
+    ? { position: "fixed", inset: 0, background: "#000", padding: overscan ? `${overscan}%` : undefined, boxSizing: "border-box", filter: calFilter }
+    : undefined;
+  const board = hasMenu ? <ClockEpoch.Provider value={clockEpoch}><CountDraws><Slideshow design={config.design!} paused={home} onIndex={onIndex} clock={clock}
+    rotate={config.rotation ?? 0} part={config.part ?? null} /></CountDraws></ClockEpoch.Provider> : (
+    <Slideshow design={blank} paused={home} clock={clock} rotate={config.rotation ?? 0} />
+  );
   return (
     <>
       {/* never keyed by the clock: a new key throws the whole menu away and draws it again, a flash of black on a TV */}
-      {hasMenu ? <ClockEpoch.Provider value={clockEpoch}><CountDraws><Slideshow design={config.design!} paused={home} onIndex={onIndex} clock={clock}
-        rotate={config.rotation ?? 0} part={config.part ?? null} /></CountDraws></ClockEpoch.Provider> : (
-        <Slideshow design={blank} paused={home} clock={clock} rotate={config.rotation ?? 0} />
-      )}
+      {calStyle ? <div style={calStyle}><div style={{ position: "relative", width: "100%", height: "100%" }}>{board}</div></div> : board}
       {banner && <div key={banner.id} className="identify" role="status">{banner.name}</div>}
       {home && <Home config={config} offline={offline} lastOk={lastOk.current} backRef={homeBack} autoUpdate={autoUpdate}
         onClose={() => { setHome(false); setAutoUpdate(0); }} onChosen={() => { setHome(false); poll(); }} />}

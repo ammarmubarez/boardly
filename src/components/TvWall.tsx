@@ -10,6 +10,7 @@ import { FitThumb } from "./FitThumb";
 import { MenuPicker } from "./MenuPicker";
 import { OwnCopy } from "./MenuCards";
 import { ScreenPeek } from "./ScreenPeek";
+import { ScreenCalibrationCard } from "./ScreenCalibration";
 import { Footer, HardwareField, NameEdit, ScreenActions, deviceName, mountText, useAction } from "./forms";
 
 export type WallStore = Pick<LocationRow, "id" | "org_id" | "name" | "address" | "city" | "state" | "timezone" | "default_menu_id">;
@@ -30,7 +31,9 @@ export function TvWall({ stores, tvs, menus, headings, from, add, manager }: {
   manager?: boolean;
 }) {
   const [open, setOpen] = useState<{ id: string; view: "tv" | "menu" } | null>(null);
+  const [offlineOnly, setOfflineOnly] = useState(false);
   const byId = useMemo(() => new Map(menus.map((m) => [m.id, m])), [menus]);
+  const downCount = useMemo(() => tvs.filter((t) => t.claimed && !t.online).length, [tvs]);
   const at = (id: string) => tvs.filter((t) => t.location_id === id);
   const current = open && tvs.find((t) => t.id === open.id);
   const store = current && stores.find((s) => s.id === current.location_id);
@@ -41,10 +44,24 @@ export function TvWall({ stores, tvs, menus, headings, from, add, manager }: {
   const close = () => { setOpen(null); if (asked) router.replace(path, { scroll: false }); };
   const [own, setOwn] = useState<{ menu: TreeMenu; store: WallStore } | null>(null);
   const edit = (menu: TreeMenu, s: WallStore) => (manager && !menu.location_id ? (setOpen(null), setOwn({ menu, store: s })) : router.push(`/editor/${menu.id}?from=${encodeURIComponent(from)}&store=${s.id}`));
+  const filterOn = offlineOnly && downCount > 0;
   return (
     <>
+      {headings && downCount > 0 && (
+        <div className="wall-filter" style={{ display: "flex", gap: 8, marginBottom: 16 }}>
+          <button type="button" className={filterOn ? "btn secondary sm" : "btn primary sm"} onClick={() => setOfflineOnly(false)}>
+            All TVs ({tvs.length})
+          </button>
+          <button type="button" className={filterOn ? "btn primary sm" : "btn secondary sm"} onClick={() => setOfflineOnly(true)}>
+            Offline only ({downCount})
+          </button>
+        </div>
+      )}
       {stores.map((s) => {
-        const list = at(s.id), on = list.filter((t) => t.online).length, has = list.filter((t) => t.claimed).length;
+        const all = at(s.id);
+        const list = filterOn ? all.filter((t) => t.claimed && !t.online) : all;
+        if (filterOn && list.length === 0) return null;
+        const on = all.filter((t) => t.online).length, has = all.filter((t) => t.claimed).length;
         return (
           <section key={s.id} className="wall">
             {headings && (
@@ -61,7 +78,7 @@ export function TvWall({ stores, tvs, menus, headings, from, add, manager }: {
               : <div className="tvcs">
                   {list.map((t) => (
                     <TvCard key={t.id} tv={t} store={s} menu={byId.get(t.menu_id ?? s.default_menu_id ?? "")}
-                      others={list.filter((o) => o.id !== t.id)} onEdit={edit} onOpen={(view) => setOpen({ id: t.id, view })} />
+                      others={all.filter((o) => o.id !== t.id)} onEdit={edit} onOpen={(view) => setOpen({ id: t.id, view })} />
                   ))}
                   <Fragment key="add">{add}</Fragment>
                 </div>}
@@ -156,6 +173,7 @@ function TvWindow({ tv, store, menu, others, onEdit, onChange, onClose }: {
         </>}
         <div><dt>Mounted</dt><dd>{mountText(tv) || "Landscape"}</dd></div>
       </dl>
+      <ScreenCalibrationCard screenId={tv.id} initial={(tv as any).calibration} />
       <div className="tvw-tools">
         <h3>{tv.claimed ? "Fix or move this TV" : "This TV"}</h3>
         <ScreenActions screen={tv} others={others} buttons onDeleted={onClose} />

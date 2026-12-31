@@ -113,9 +113,12 @@ export class HttpError extends Error {
   }
 }
 
-export async function apiUser(): Promise<User> {
+export async function apiUser(opts: { allowTemporaryPassword?: boolean } = {}): Promise<User> {
   const u = await getUser();
   if (!u) throw new HttpError(401, "Not signed in");
+  if (u.must_change_password && !opts.allowTemporaryPassword) {
+    throw new HttpError(403, "Choose a new password before continuing");
+  }
   return u;
 }
 

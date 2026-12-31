@@ -63,6 +63,22 @@ export interface MenuRow {
   version: number; updated_at: string; design: Design;
 }
 
+export type MenuSummary = Omit<MenuRow, "design">;
+
+/** Menus the user may open in the editor (metadata only, without design JSONB). */
+export async function listMenuSummaries(u: User): Promise<MenuSummary[]> {
+  let where = "true";
+  const params: unknown[] = [];
+  if (u.role === "org_owner") { where = "m.org_id = $1"; params.push(u.org_id); }
+  if (u.role === "location_manager") { where = "m.org_id = $1 and m.location_id = $2"; params.push(u.org_id, u.location_id); }
+  return q<MenuSummary>(
+    `select m.id, m.name, m.org_id, o.name as org_name, m.location_id, l.name as location_name, m.version, m.updated_at
+       from menus m join organizations o on o.id = m.org_id left join locations l on l.id = m.location_id
+      where ${where} order by o.name, m.name`,
+    params,
+  );
+}
+
 /** Menus the user may open in the editor. */
 export async function listMenus(u: User): Promise<MenuRow[]> {
   let where = "true";

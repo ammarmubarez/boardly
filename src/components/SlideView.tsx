@@ -20,8 +20,16 @@ function FitText({ children, style, clip = true }: { children: React.ReactNode; 
   const outer = useRef<HTMLDivElement>(null);
   const inner = useRef<HTMLSpanElement>(null);
   const [k, setK] = useState(1);
+  const textDep = typeof children === "string" || typeof children === "number" ? children : undefined;
+  const fsDep = style?.fontSize;
+  const ffDep = style?.fontFamily;
+  const fwDep = style?.fontWeight;
+  const lsDep = style?.letterSpacing;
+  const padDep = style?.padding;
   useIsoLayoutEffect(() => {
+    let alive = true;
     const measure = () => {
+      if (!alive) return;
       const o = outer.current, i = inner.current;
       if (!o || !i) return;
       const cs = getComputedStyle(o);
@@ -31,7 +39,8 @@ function FitText({ children, style, clip = true }: { children: React.ReactNode; 
     };
     measure();
     document.fonts?.ready.then(measure).catch(() => {});
-  });
+    return () => { alive = false; };
+  }, [textDep, fsDep, ffDep, fwDep, lsDep, padDep]);
   const sy = k < MIN_SQUEEZE ? k / MIN_SQUEEZE : 1;
   return (
     <div ref={outer} style={{ minWidth: 0, overflow: clip ? "hidden" : "visible", whiteSpace: "nowrap", ...style }}>
@@ -53,7 +62,9 @@ function FitBlock({ style, children, deps }: { style: CSSProperties; children: R
   const lastKey = useRef(key);
   if (lastKey.current !== key) { lastKey.current = key; if (k !== 1) setK(1); }
   useIsoLayoutEffect(() => {
+    let alive = true;
     const measure = () => {
+      if (!alive) return;
       const b = box.current;
       if (!b) return;
       const over = Math.max(b.scrollHeight / Math.max(1, b.clientHeight), b.scrollWidth / Math.max(1, b.clientWidth));
@@ -62,7 +73,8 @@ function FitBlock({ style, children, deps }: { style: CSSProperties; children: R
     };
     measure();
     document.fonts?.ready.then(measure).catch(() => {});
-  });
+    return () => { alive = false; };
+  }, [key, k]);
   const fs = typeof style.fontSize === "number" ? style.fontSize * k : style.fontSize;
   return <div ref={box} style={{ ...style, fontSize: fs }}>{children}</div>;
 }
@@ -81,6 +93,38 @@ export const titleFace = (el: { fontFamily: string; titleFont?: string; uppercas
   return { ...(el.titleFont ? { fontFamily: el.titleFont } : null), ...(isScript(f) ? { textTransform: "none" } : el.uppercase ? { textTransform: "uppercase" } : null) };
 };
 export const lineUnder = (c?: string): CSSProperties | null => (c ? { boxShadow: `inset 0 -2px 0 ${c}` } : null);
+
+import { BADGE_BY_ID, type BadgeId } from "@/lib/badges";
+
+function RowBadges({ badges, size }: { badges?: BadgeId[]; size: number }) {
+  if (!badges?.length) return null;
+  const fs = Math.max(11, Math.round(size * 0.44));
+  return (
+    <span style={{ display: "inline-flex", alignItems: "center", gap: Math.max(4, Math.round(fs * 0.4)), marginLeft: Math.max(8, Math.round(fs * 0.6)), verticalAlign: "middle" }}>
+      {badges.map((id) => {
+        const b = BADGE_BY_ID.get(id);
+        if (!b) return null;
+        return (
+          <span key={id} style={{
+            display: "inline-block",
+            background: b.bg,
+            color: b.fg,
+            fontSize: fs,
+            fontWeight: 800,
+            lineHeight: 1.25,
+            padding: `${Math.max(2, Math.round(fs * 0.16))}px ${Math.max(6, Math.round(fs * 0.5))}px`,
+            borderRadius: 999,
+            letterSpacing: "0.04em",
+            textTransform: "uppercase",
+            whiteSpace: "nowrap",
+          }}>
+            {b.short}
+          </span>
+        );
+      })}
+    </span>
+  );
+}
 
 function TableBlock({ el }: { el: TableEl }) {
   const m = tableMetrics(el);
@@ -126,7 +170,10 @@ function TableBlock({ el }: { el: TableEl }) {
       )}
       {el.rows.map((r, ri) => (
         <div key={ri} style={{ ...grid, height: m.rowHeights[ri], alignItems: "start", gridTemplateRows: `${m.rowH}px`, ...lineUnder(ri < el.rows.length - 1 ? el.rowLine : "") }}>
-          <FitText style={{ ...up, fontSize: el.itemSize, height: m.rowH, lineHeight: `${m.rowH}px`, ...nameEnd }}>{r.name}</FitText>
+          <FitText style={{ ...up, fontSize: el.itemSize, height: m.rowH, lineHeight: `${m.rowH}px`, ...nameEnd }}>
+            {r.name}
+            <RowBadges badges={r.badges} size={el.itemSize} />
+          </FitText>
           {el.columns.map((c, i) => (
             <div key={i} style={{ ...cell, height: m.rowH, fontSize: el.itemSize, color: el.priceColor, transform: c.dx ? `translateX(${c.dx}px)` : undefined }}>{r.prices[i] ?? ""}</div>
           ))}
@@ -228,7 +275,7 @@ function MenuBlock({ el }: { el: MenuEl }) {
       {el.items.map((it, i) => (
         <div key={i} style={{ marginBottom: el.itemSize * 0.45, ...lineUnder(i < el.items.length - 1 ? el.rowLine : "") }}>
           <div style={{ display: "flex", alignItems: "baseline", fontSize: el.itemSize, fontWeight: 600, lineHeight: 1.2 }}>
-            <FitText style={{ flex: "0 1 auto" }}>{it.name}</FitText>
+            <FitText style={{ flex: "0 1 auto" }}>{it.name}<RowBadges badges={it.badges} size={el.itemSize} /></FitText>
             <span style={{ flex: "1 0 24px", borderBottom: `3px dotted ${el.color}55`, margin: "0 14px", transform: "translateY(-6px)" }} />
             <span style={{ color: el.priceColor, fontWeight: 800, whiteSpace: "nowrap" }}>{it.price}</span>
           </div>

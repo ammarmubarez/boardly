@@ -49,10 +49,15 @@ void main() {
   gl_FragColor = vec4(col * alpha, alpha); // premultiplied; blended additively so dots glow on dark boards
 }`;
 
+const rgbCache = new Map<string, [number, number, number]>();
 function rgb(hex: string): [number, number, number] {
+  const hit = rgbCache.get(hex);
+  if (hit) return hit;
   const m = /^#?([0-9a-f]{6})$/i.exec(hex.trim());
   const n = m ? parseInt(m[1], 16) : 0xffffff;
-  return [((n >> 16) & 255) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255];
+  const out: [number, number, number] = [((n >> 16) & 255) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255];
+  rgbCache.set(hex, out);
+  return out;
 }
 
 export function Sparkles({ effect, animate = true }: { effect: SlideEffect; animate?: boolean }) {
@@ -66,46 +71,61 @@ export function Sparkles({ effect, animate = true }: { effect: SlideEffect; anim
     if (!canvas || !gl) return;
 
     const shader = (type: number, src: string) => { const s = gl.createShader(type)!; gl.shaderSource(s, src); gl.compileShader(s); return s; };
+    const vs = shader(gl.VERTEX_SHADER, VERT);
+    const fs = shader(gl.FRAGMENT_SHADER, FRAG);
     const prog = gl.createProgram()!;
-    gl.attachShader(prog, shader(gl.VERTEX_SHADER, VERT));
-    gl.attachShader(prog, shader(gl.FRAGMENT_SHADER, FRAG));
+    gl.attachShader(prog, vs);
+    gl.attachShader(prog, fs);
     gl.linkProgram(prog);
-    if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) return;
+    if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) {
+      gl.deleteShader(vs); gl.deleteShader(fs); gl.deleteProgram(prog);
+      return;
+    }
     gl.useProgram(prog);
 
     const data = new Float32Array(COLS * ROWS * 3);
     for (let y = 0, i = 0; y < ROWS; y++) for (let x = 0; x < COLS; x++) {
       data[i++] = X0 + x * SPACING; data[i++] = Y0 + y * SPACING; data[i++] = Math.random() * Math.PI * 2;
     }
-    gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+    const buf = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, buf);
     gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW);
     const aPos = gl.getAttribLocation(prog, "aPos"), aSeed = gl.getAttribLocation(prog, "aSeed");
     gl.enableVertexAttribArray(aPos); gl.vertexAttribPointer(aPos, 2, gl.FLOAT, false, 12, 0);
     gl.enableVertexAttribArray(aSeed); gl.vertexAttribPointer(aSeed, 1, gl.FLOAT, false, 12, 8);
-    const u = (n: string) => gl.getUniformLocation(prog, n);
+    const uTime = gl.getUniformLocation(prog, "uTime");
+    const uLow = gl.getUniformLocation(prog, "uLow");
+    const uHigh = gl.getUniformLocation(prog, "uHigh");
+    const uAlpha = gl.getUniformLocation(prog, "uAlpha");
     gl.viewport(0, 0, W, H);
     gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE);
     gl.clearColor(0, 0, 0, 0);
-    gl.uniform1f(u("uAspect"), W / H);
-    gl.uniform1f(u("uSize"), 32 * (H / 900)); // bigger than ThobeWear's: the flatter sheet puts more dots far from the camera
+    gl.uniform1f(gl.getUniformLocation(prog, "uAspect"), W / H);
+    gl.uniform1f(gl.getUniformLocation(prog, "uSize"), 32 * (H / 900)); // bigger than ThobeWear's: the flatter sheet puts more dots far from the camera
 
     let raf = 0, last = 0;
     const start = performance.now();
     const draw = (now: number) => {
       if (animate) raf = requestAnimationFrame(draw);
-      if (now - last < 32) return; // ~30 fps
+      if (animate && (document.hidden || now - last < 32)) return; // ~30 fps
       last = now;
       const e = live.current;
-      gl.uniform1f(u("uTime"), animate ? (now - start) / 1000 : 1.2);
-      gl.uniform3fv(u("uLow"), rgb(e.color));
-      gl.uniform3fv(u("uHigh"), rgb(e.highlight ?? "#ffffff"));
-      gl.uniform1f(u("uAlpha"), Math.max(0, Math.min(1, e.strength ?? 0.7)));
+      gl.uniform1f(uTime, animate ? (now - start) / 1000 : 1.2);
+      gl.uniform3fv(uLow, rgb(e.color));
+      gl.uniform3fv(uHigh, rgb(e.highlight ?? "#ffffff"));
+      gl.uniform1f(uAlpha, Math.max(0, Math.min(1, e.strength ?? 0.7)));
       gl.clear(gl.COLOR_BUFFER_BIT);
       gl.drawArrays(gl.POINTS, 0, COLS * ROWS);
     };
     raf = requestAnimationFrame(draw);
-    // Only stop drawing: releasing the context here would leave a dead canvas if React re-runs this effect.
-    return () => { cancelAnimationFrame(raf); gl.deleteProgram(prog); };
+    // Only stop drawing and free program/buffer/shaders: releasing the context would leave a dead canvas if React re-runs this effect.
+    return () => {
+      cancelAnimationFrame(raf);
+      gl.deleteBuffer(buf);
+      gl.deleteShader(vs);
+      gl.deleteShader(fs);
+      gl.deleteProgram(prog);
+    };
   }, [animate, animate ? "" : JSON.stringify(effect)]); // eslint-disable-line react-hooks/exhaustive-deps
 
   return <canvas ref={ref} width={W} height={H} aria-hidden style={{ position: "absolute", inset: 0, width: "100%", height: "100%", pointerEvents: "none" }} />;

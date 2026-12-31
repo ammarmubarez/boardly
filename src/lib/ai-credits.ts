@@ -52,7 +52,7 @@ export async function creditFor(orgId: string, storeId: string | null): Promise<
     `with b as (select date_trunc('month', now() at time zone $3::text) as start)
      select to_char(b.start, 'YYYY-MM') as month, to_char(b.start + interval '1 month', 'YYYY-MM-DD') as next,
             sum(u.input_tokens * coalesce(p.input_per_m, $4) + u.output_tokens * coalesce(p.output_per_m, $5)) / 1e6 as used,
-            coalesce(bool_or(p.model is null), false) as unpriced
+            coalesce(bool_or(u.model is not null and p.model is null), false) as unpriced
        from b left join ai_usage u
          on u.org_id = $1 and u.location_id is not distinct from $2::uuid and u.key_source = 'server' and u.created_at >= (b.start at time zone $3::text)
        left join ai_prices p on p.model = u.model

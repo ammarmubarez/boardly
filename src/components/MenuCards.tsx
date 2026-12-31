@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import type { MenuCard } from "@/lib/queries";
 import { api } from "@/lib/client";
 import { FitThumb } from "./FitThumb";
+import { CanaryRollout } from "./CanaryRollout";
 import { Kebab, Modal, SearchBox } from "./ui";
 import { Footer, useAction } from "./forms";
 import { find } from "@/lib/match";
@@ -27,7 +28,7 @@ export function MenuCards({ menus, tvs, store, others, from, create, manager }: 
   manager?: boolean;
 }) {
   const [term, setTerm] = useState("");
-  const [dialog, setDialog] = useState<{ k: "tvs" | "own" | "copy"; menu: MenuCard } | null>(null);
+  const [dialog, setDialog] = useState<{ k: "tvs" | "own" | "copy" | "rollout"; menu: MenuCard } | null>(null);
   const [note, setNote] = useState("");
   const { error, run } = useAction();
   const t = term.trim();
@@ -45,6 +46,7 @@ export function MenuCards({ menus, tvs, store, others, from, create, manager }: 
           shared={!shared || (!others.length && !manager) ? "" : n ? `Shared, also at ${n} other store${n === 1 ? "" : "s"}` : "Shared with every store"}
           items={[
             { label: "Show on TVs…", onClick: () => setDialog({ k: "tvs", menu: m }) },
+            ...(shared && !manager && others.length ? [{ label: "Roll out in waves (canary)…", onClick: () => setDialog({ k: "rollout", menu: m }) }] : []),
             ...(shared && (others.length || manager) ? [{ label: "Make a copy for this store only…", onClick: () => setDialog({ k: "own", menu: m }) }] : []),
             ...(others.length ? [{ label: "Copy to other stores…", onClick: () => setDialog({ k: "copy", menu: m }) }] : []),
             ...(!manager || !shared ? [{ label: "Delete menu", danger: true, onClick: () => del(m) }] : []),
@@ -68,6 +70,7 @@ export function MenuCards({ menus, tvs, store, others, from, create, manager }: 
         ) : cards(menus, create)}
       {dialog?.k === "tvs" && <PutOnTvs menu={dialog.menu} store={store} tvs={tvs.filter((x) => !dialog.menu.location_id || x.location_id === dialog.menu.location_id)} onClose={() => setDialog(null)} />}
       {dialog?.k === "own" && <OwnCopy menu={dialog.menu} store={store} from={from} onClose={() => setDialog(null)} />}
+      {dialog?.k === "rollout" && <CanaryRollout menuId={dialog.menu.id} menuName={dialog.menu.name} stores={[store, ...others]} open onClose={() => setDialog(null)} />}
       {dialog?.k === "copy" && <CopyToStores menu={dialog.menu} stores={others} onClose={() => setDialog(null)}
         onDone={(names) => setNote(`Copied “${dialog.menu.name}” to ${names.length > 3 ? `${names.length} stores` : names.join(", ").replace(/, ([^,]*)$/, " and $1")}. It's on ${names.length === 1 ? "that store's" : "each store's"} Menus tab, ready to show on TVs.`)} />}
     </>

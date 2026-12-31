@@ -2,13 +2,13 @@ import { route, json, body, str } from "@/lib/api";
 import { logActivity } from "@/lib/activity";
 import { q } from "@/lib/db";
 import { apiUser, assertOrgAccess, getLocationFor, HttpError } from "@/lib/auth";
-import { listMenus } from "@/lib/queries";
+import { listMenuSummaries } from "@/lib/queries";
 import { FORMATS, TEMPLATES, type Design } from "@/lib/design";
 
 /** Menus the signed-in user can open (without their designs). */
 export const GET = route(async () => {
   const u = await apiUser();
-  return json((await listMenus(u)).map(({ design: _d, ...m }) => m));
+  return json(await listMenuSummaries(u));
 });
 
 /**

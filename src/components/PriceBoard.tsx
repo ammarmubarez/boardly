@@ -1,5 +1,5 @@
 "use client";
-import { Fragment, useEffect, useState, useTransition } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import type { PriceEdit, PriceItem, PriceList } from "@/lib/price-list";
 import { bumpPrice } from "@/lib/prices";
@@ -56,21 +56,33 @@ export function PriceBoard({ list, store, ai, others }: {
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
 
-  const byKey = new Map(list.items.map((it) => [it.key, it]));
+  const byKey = useMemo(() => new Map(list.items.map((it) => [it.key, it])), [list.items]);
   /** what's saved for this store */
   const saved = (it: PriceItem) => it.own[store.id] ?? it.price;
-  const pending: PriceEdit[] = Object.entries(edits).flatMap(([key, v]): PriceEdit[] => {
+  const pending: PriceEdit[] = useMemo(() => Object.entries(edits).flatMap(([key, v]): PriceEdit[] => {
     const it = byKey.get(key);
     if (!it) return [];
-    const was = saved(it), price = v.trim();
+    const was = it.own[store.id] ?? it.price, price = v.trim();
     // an emptied price goes back to the other stores'
     if (!price) return it.own[store.id] !== undefined ? [{ key, store: store.id, price: null, was }] : [];
     return price === was ? [] : [{ key, store: store.id, price, was }];
-  });
-  const changing = new Set(pending.map((p) => p.key));
+  }), [edits, byKey, store.id]);
+  const changing = useMemo(() => new Set(pending.map((p) => p.key)), [pending]);
 
-  // leaving the page (another tab, another store) with prices not saved yet asks first
+  // leaving the page (another tab, another store) with prices not saved yet asks first; Cmd/Ctrl+S saves directly
   const unsaved = pending.length;
+  const saveRef = useRef<() => void>(() => {});
+  saveRef.current = () => { if (unsaved && !saving) save(); };
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "s") {
+        e.preventDefault();
+        saveRef.current();
+      }
+    };
+    addEventListener("keydown", onKey);
+    return () => removeEventListener("keydown", onKey);
+  }, []);
   useEffect(() => {
     if (!unsaved) return;
     const text = `Leave without saving ${unsaved} price change${unsaved === 1 ? "" : "s"}?`;

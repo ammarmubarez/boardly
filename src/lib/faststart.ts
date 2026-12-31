@@ -63,10 +63,12 @@ export function shiftOffsets(b: Uint8Array, shift: number, from = 0, to = b.leng
       if (!shiftOffsets(b, shift, at + hdr, at + len)) return false;
     } else if (type === "stco" || type === "co64") {
       const wide = type === "co64";
+      if (hdr + 8 > len) return false;
       const n = dv.getUint32(at + hdr + 4);
       if (hdr + 8 + n * (wide ? 8 : 4) > len) return false;
+      const shiftBig = wide ? BigInt(shift) : 0n;
       for (let i = 0, p = at + hdr + 8; i < n; i++, p += wide ? 8 : 4) {
-        if (wide) dv.setBigUint64(p, dv.getBigUint64(p) + BigInt(shift));
+        if (wide) dv.setBigUint64(p, dv.getBigUint64(p) + shiftBig);
         else {
           const v = dv.getUint32(p) + shift;
           if (v > 0xffffffff) return false;

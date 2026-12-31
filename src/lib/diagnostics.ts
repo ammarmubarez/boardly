@@ -28,7 +28,7 @@ export const MAX_EVENTS = 300;
 /** Events a TV sent (once each, by its own id). Returns how many were new. */
 export async function saveTvEvents(screenId: string, events: unknown[]): Promise<number> {
   const now = Date.now();
-  let added = 0;
+  const rows: { at: string; kind: string; message: string; source: string; eid: string | null }[] = [];
   for (const raw of events.slice(0, MAX_EVENTS)) {
     const e = raw as DiagEvent;
     if (!e || typeof e !== "object" || !KIND_RE.test(String(e.k)) || !Number.isFinite(Number(e.t))) continue;
@@ -37,13 +37,17 @@ export async function saveTvEvents(screenId: string, events: unknown[]): Promise
     if (t > now + 5 * 60_000 || t < now - 31 * 86_400_000) t = now;
     const src = e.src === "app" ? "app" : "player";
     const id = typeof e.id === "string" && /^[\w.:-]{4,64}$/.test(e.id) ? e.id : null;
-    const r = await q<{ id: string }>(
-      `insert into tv_events (screen_id, at, kind, message, source, eid) values ($1, $2, $3, $4, $5, $6)
-       on conflict (screen_id, eid) do nothing returning id`,
-      [screenId, new Date(t).toISOString(), e.k, typeof e.m === "string" ? e.m.slice(0, 300) : "", src, id]);
-    added += r.length;
+    rows.push({ at: new Date(t).toISOString(), kind: e.k, message: typeof e.m === "string" ? e.m.slice(0, 300) : "", source: src, eid: id });
   }
-  return added;
+  if (!rows.length) return 0;
+  const r = await q<{ id: string }>(
+    `insert into tv_events (screen_id, at, kind, message, source, eid)
+     select $1, x.at, x.kind, x.message, x.source, x.eid
+       from jsonb_to_recordset($2::jsonb) as x(at timestamptz, kind text, message text, source text, eid text)
+     on conflict (screen_id, eid) do nothing returning id`,
+    [screenId, JSON.stringify(rows)],
+  );
+  return r.length;
 }
 
 /** Only the readings Boardly shows, as plain numbers, booleans and short text. */

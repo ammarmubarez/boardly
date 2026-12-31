@@ -7,6 +7,7 @@ import { StoreHead } from "@/components/StoreHead";
 import { MenuCards } from "@/components/MenuCards";
 import { registerName } from "@/lib/pos";
 import { CreateMenuButton } from "@/components/forms";
+import { PhotoToMenuButton } from "@/components/PhotoToMenu";
 
 /** Every menu a store can show: its own and the ones every store shares. */
 export default async function StoreMenusPage({ params }: { params: Promise<{ id: string }> }) {
@@ -33,7 +34,7 @@ export default async function StoreMenusPage({ params }: { params: Promise<{ id:
   );
   return (
     <>
-      <StoreHead u={u} loc={loc} on="menus" actions={<><Link className="btn secondary" href={`/admin/locations/${loc.id}/import`}>Import current menu</Link>{create()}</>} />
+      <StoreHead u={u} loc={loc} on="menus" actions={<><PhotoToMenuButton orgId={loc.org_id} locationId={loc.id} /><Link className="btn secondary" href={`/admin/locations/${loc.id}/import`}>Import current menu</Link>{create()}</>} />
       <MenuCards menus={menus} from={here} create={create(true)} manager={manager} tvs={tvs} others={stores} store={{ id: loc.id, name: loc.name }} />
     </>
   );

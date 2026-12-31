@@ -117,12 +117,23 @@ async function pruneCode(html) {
  * The page tells us the pictures and videos of the menu it is showing: save each whole, and forget pictures no
  * longer on the menu.
  */
+let assetQueue = Promise.resolve();
 self.addEventListener("message", (e) => {
   const d = e.data;
   if (!d || d.type !== "keep-assets" || !Array.isArray(d.urls)) return;
-  e.waitUntil((async () => {
+  const run = async () => {
     const cache = await caches.open(FILES);
-    const keep = new Set(d.urls.map((p) => new URL(p, self.location.origin).href));
+    const keep = new Set();
+    for (const p of d.urls) {
+      try {
+        const u = new URL(p, self.location.origin);
+        if (u.origin === self.location.origin && u.pathname.startsWith("/api/assets/")) keep.add(u.href);
+      } catch { /* ignore malformed url */ }
+    }
+    // prune obsolete assets first to free storage on low-capacity TV sticks before caching new ones
+    for (const req of await cache.keys()) {
+      if (new URL(req.url).pathname.startsWith("/api/assets/") && !keep.has(req.url)) await cache.delete(req);
+    }
     for (const href of keep) {
       if (await cache.match(href)) continue;
       try {
@@ -130,10 +141,9 @@ self.addEventListener("message", (e) => {
         if (res.ok && res.status === 200) await cache.put(href, res);
       } catch { /* offline: next time */ }
     }
-    for (const req of await cache.keys()) {
-      if (new URL(req.url).pathname.startsWith("/api/assets/") && !keep.has(req.url)) await cache.delete(req);
-    }
-  })());
+  };
+  assetQueue = assetQueue.then(run, run);
+  e.waitUntil(assetQueue);
 });
 
 function withTimeout(p, ms) {

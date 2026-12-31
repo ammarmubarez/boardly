@@ -8,6 +8,7 @@ storage
 android/.gradle
 android/build
 android/app/build
+android/phone-setup/build
 android/local.properties
 tsconfig.tsbuildinfo
 next-env.d.ts

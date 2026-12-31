@@ -27,12 +27,13 @@ export const POST = route(async (req) => {
 
   if (m.location_id) {
     if (b.version !== m.version) throw new HttpError(409, "Someone changed this menu on the website meanwhile. Open the Editor again to start from the latest.");
-    const updated = await q1<{ version: number }>("update menus set design = $2, version = version + 1, updated_at = now() where id = $1 returning version",
-      [m.id, JSON.stringify(b.design)]);
+    const updated = await q1<{ version: number }>("update menus set design = $2, version = version + 1, updated_at = now() where id = $1 and version = $3 returning version",
+      [m.id, JSON.stringify(b.design), b.version]);
+    if (!updated) throw new HttpError(409, "Someone changed this menu on the website meanwhile. Open the Editor again to start from the latest.");
     await kept.keep(m.id);
     await logActivity(tv, { orgId: m.org_id, locationId: m.location_id, action: "menu.edit", targetId: m.id, targetName: m.name,
       summary: `edited the menu “${m.name}” from the TV${what}`, before: { name: m.name, design: m.design }, after: { name: m.name, design: b.design } });
-    return json({ ok: true, menuId: m.id, version: updated!.version, copied: false, name: m.name });
+    return json({ ok: true, menuId: m.id, version: updated.version, copied: false, name: m.name });
   }
 
   // a franchise-wide menu: a copy for this store

@@ -74,3 +74,24 @@ export function hoursSummary(hours: OpenHours): string {
   if (runs.length === 1) return runs[0].text === "Closed" ? "Closed every day" : runs[0].text === "Open 24 hours" ? "Open 24 hours every day" : `Every day ${runs[0].text}`;
   return runs.map((r) => `${SHORT[r.from]}${r.from === r.to ? "" : `–${SHORT[r.to]}`} ${r.text}`).join(" · ");
 }
+
+/** Approximate open minutes between `start` and `end` in `timeZone` (exact to 5-minute buckets). */
+export function openMinutesBetween(start: Date, end: Date, timeZone: string, rawHours: unknown): number {
+  const ms = end.getTime() - start.getTime();
+  if (ms <= 0) return 0;
+  const hours = hoursOf(rawHours);
+  const weekMins = hours.reduce((acc, d) => acc + (d ? length(d) : 0), 0);
+  if (weekMins === 0) return 0;
+  // For multi-day windows, full weeks contribute exact `weekMins` in O(1); sample only the remainder
+  const fullWeeks = Math.floor(ms / (7 * 86_400_000));
+  let total = fullWeeks * weekMins;
+  let cur = start.getTime() + fullWeeks * 7 * 86_400_000;
+  const stop = end.getTime();
+  const stepMs = 5 * 60_000;
+  while (cur < stop) {
+    const chunk = Math.min(stepMs, stop - cur);
+    if (openNow(hours, timeZone, new Date(cur + chunk / 2)).open) total += chunk / 60_000;
+    cur += chunk;
+  }
+  return total;
+}

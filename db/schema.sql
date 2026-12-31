@@ -537,6 +537,67 @@ create table if not exists menu_drafts (
   saved_at      timestamptz not null default now()
 );
 
+-- Hot-query & foreign-key indexes (safe to re-run)
+create index if not exists menus_location_idx on menus(location_id);
+create index if not exists screens_menu_idx on screens(menu_id);
+create index if not exists screens_offline_alert_idx on screens(offline_alert_at) where offline_alert_at is not null;
+create index if not exists locations_default_menu_idx on locations(default_menu_id);
+create index if not exists locations_pos_conn_idx on locations(pos_connection_id);
+create index if not exists price_overrides_menu_idx on price_overrides(menu_id);
+create index if not exists sessions_user_idx on sessions(user_id);
+create index if not exists sessions_expires_idx on sessions(expires_at);
+create index if not exists assets_org_ready_idx on assets(org_id, ready, created_at desc);
+create index if not exists users_org_idx on users(org_id);
+create index if not exists users_location_idx on users(location_id);
+create index if not exists offline_alerts_open_idx on offline_alerts(screen_id) where back_at is null;
+create index if not exists pos_connections_org_idx on pos_connections(org_id);
+create index if not exists pos_connections_merchant_idx on pos_connections(merchant_id);
+create index if not exists tv_events_at_idx on tv_events(at);
+
+-- Per-screen display calibration (#6): overscan safe-margin (0..8%), brightness (0.5..1.5), contrast (0.5..1.5)
+alter table screens add column if not exists calibration jsonb not null default '{}'::jsonb;
+
+-- Franchise Brand Kit (#10): { colors: string[], fonts: string[], logoAssetId?: string|null, priceStyle?: string }
+alter table organizations add column if not exists brand_kit jsonb not null default '{}'::jsonb;
+
+-- Reusable section / component library per franchise (#13)
+create table if not exists section_library (
+  id         uuid primary key default gen_random_uuid(),
+  org_id     uuid not null references organizations(id) on delete cascade,
+  name       text not null,
+  kind       text not null,
+  element    jsonb not null,
+  created_at timestamptz not null default now()
+);
+create index if not exists section_library_org_idx on section_library(org_id, created_at desc);
+
+-- Clover / POS automatic Best Seller tags (1 top seller per category per store)
+create table if not exists pos_best_sellers (
+  location_id   uuid not null references locations(id) on delete cascade,
+  category      text not null,
+  item_key      text not null,
+  item_name     text not null,
+  sold_count    integer not null default 0,
+  manual        boolean not null default false,
+  updated_at    timestamptz not null default now(),
+  primary key (location_id, category)
+);
+create index if not exists pos_best_sellers_loc_idx on pos_best_sellers(location_id);
+
+-- Phone-first TV onboarding: pre-paired single-use Setup Passes (/go/<code>)
+create table if not exists setup_passes (
+  code          text primary key,
+  org_id        uuid not null references organizations(id) on delete cascade,
+  location_id   uuid not null references locations(id) on delete cascade,
+  screen_id     uuid references screens(id) on delete cascade,
+  screen_name   text,
+  menu_id       uuid references menus(id) on delete set null,
+  created_by    uuid references users(id) on delete set null,
+  expires_at    timestamptz not null,
+  created_at    timestamptz not null default now()
+);
+create index if not exists setup_passes_expires_idx on setup_passes(expires_at);
+
 -- Hosted databases such as Supabase publish every table in the public schema through a web API for their
 -- browser roles (anon, authenticated). Boardly never uses that API: row level security with no policies shuts it,
 -- and those roles lose their grants. Boardly itself connects as the tables' owner, which RLS doesn't apply to.
@@ -546,7 +607,8 @@ begin
   foreach t in array array['organizations','locations','menus','screens','users','sessions','assets','price_overrides',
                            'ai_settings','store_ai_settings','ai_usage','pairing_requests','asset_blobs','asset_parts',
                            'helpers','helper_jobs','activity','screen_outages','ai_prices','ai_keys','screen_snapshots','offline_alerts','email_log',
-                           'pos_connections','pos_links','pos_syncs','pos_items','pos_off','tv_events','db_reads','server_hours','server_starts','menu_drafts'] loop
+                           'pos_connections','pos_links','pos_syncs','pos_items','pos_off','tv_events','db_reads','server_hours','server_starts','menu_drafts',
+                           'section_library','pos_best_sellers','setup_passes'] loop
     execute format('alter table %I enable row level security', t);
   end loop;
   if exists (select 1 from pg_roles where rolname = 'anon') then

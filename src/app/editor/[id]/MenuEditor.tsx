@@ -23,6 +23,7 @@ import { addSection, resizeSection, restyleSection, spaceRows } from "@/lib/sect
 import type { Kept } from "@/lib/menu-save";
 import { FollowsRegister, RegisterTab, useRegister, type RegisterState } from "./Register";
 import { SectionDesigns, useTone } from "./SectionDesigns";
+import { BezelOverlay, EditorPowerBar, RowBadgePicker } from "./EditorTools";
 import { AlignButtons, Nudge, SnapLines, StageTools, useSnapSettings } from "./Arrange";
 import { alignBoxes, boundsOf, snapEdge, snapMove, stepTo, type AlignTo, type Box, type Guide } from "@/lib/snap";
 
@@ -184,7 +185,10 @@ export default function MenuEditor({ menu, scopeLabel, back, ai, aiSetup, startT
   const [delFile, setDelFile] = useState<Upload | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [delErr, setDelErr] = useState("");
-  const [scale, setScale] = useState(0.5);
+  const [fitScale, setFitScale] = useState(0.5);
+  const [zoom, setZoom] = useState(1);
+  const [bezels, setBezels] = useState(false);
+  const scale = fitScale * zoom;
   // worked with a finger (iPad): bigger handles
   const [touch, setTouch] = useState(false);
   useEffect(() => setTouch(matchMedia("(pointer: coarse)").matches), []);
@@ -229,9 +233,12 @@ export default function MenuEditor({ menu, scopeLabel, back, ai, aiSetup, startT
     if (next === prev) return;
     // most changes rebuild { slides }: keep the menu's screen shape (portrait, several TVs) unless they set it
     if (prev.screen && !("screen" in next)) next = { ...next, screen: prev.screen };
-    // …and how its slides change
+    // …and how its slides change (plus staggered playback, per-TV starts, and rendered movie)
     if (prev.transition && !("transition" in next)) next = { ...next, transition: prev.transition };
     if (prev.motion && !("motion" in next)) next = { ...next, motion: prev.motion };
+    if (prev.playback && !("playback" in next)) next = { ...next, playback: prev.playback };
+    if (prev.starts && !("starts" in next)) next = { ...next, starts: prev.starts };
+    if (prev.movie && !("movie" in next)) next = { ...next, movie: prev.movie };
     const now = Date.now();
     const coalesce = key && lastKey.current?.key === key && now - lastKey.current.t < 1000;
     if (!coalesce) { undo.current.push(prev); if (undo.current.length > 100) undo.current.shift(); }
@@ -580,7 +587,7 @@ export default function MenuEditor({ menu, scopeLabel, back, ai, aiSetup, startT
   useEffect(() => {
     const el = stageRef.current;
     if (!el) return;
-    const fit = () => setScale(Math.max(0.1, Math.min((el.clientWidth - 48) / cv.w, (el.clientHeight - 132) / cv.h)));
+    const fit = () => setFitScale(Math.max(0.1, Math.min((el.clientWidth - 48) / cv.w, (el.clientHeight - 132) / cv.h)));
     fit();
     const ro = new ResizeObserver(fit);
     ro.observe(el);
@@ -1081,6 +1088,7 @@ export default function MenuEditor({ menu, scopeLabel, back, ai, aiSetup, startT
           </SlideView>
           </div>
           <SnapLines cv={cv} scale={scale} step={snap.grid ? snap.step : 0} guides={guides} marquee={marquee} />
+          {bezels && <BezelOverlay cv={cv} scale={scale} across={design.screen?.across ?? 1} />}
           {many.length > 0 && !moving && !marquee && (() => {
             const b = boundsOf(unitsOf(many).flat());
             return (
@@ -1102,6 +1110,44 @@ export default function MenuEditor({ menu, scopeLabel, back, ai, aiSetup, startT
           )}
         </div>
         <StageTools snap={snap} onSnap={setSnap} several={several} onSeveral={(on) => { setSeveral(on); setEditingId(null); if (!on && many.length) setPicked([]); }} />
+        <EditorPowerBar
+          orgId={menu.orgId}
+          slide={slide}
+          screen={design.screen}
+          liveDesign={saved.current.design}
+          currentDesign={design}
+          selected={selected}
+          zoom={zoom}
+          onZoom={setZoom}
+          bezels={bezels}
+          onBezels={setBezels}
+          onSelect={(id) => { setSelectedId(id); setEditingId(null); }}
+          onReorder={reorder}
+          onToggleLock={(id) => {
+            const target = slide.elements.find((x) => x.id === id);
+            if (target) patchEl(id, { locked: !target.locked });
+          }}
+          onReflow={(id, replacement) => {
+            change((d) => ({
+              slides: d.slides.map((s, i) => i !== slideIdx ? s : {
+                ...s,
+                elements: s.elements.flatMap((e) => (e.id === id ? replacement : [e])),
+              }),
+            }), "reflow");
+            flash(replacement.length > 1 ? "Split into 2 balanced columns" : "Auto-reflowed to fit TV");
+          }}
+          onInsertElement={(raw) => {
+            const copy = { ...JSON.parse(JSON.stringify(raw)), id: uid(), x: Math.min(cv.w - 200, (raw.x ?? 80) + 24), y: Math.min(cv.h - 120, (raw.y ?? 80) + 24) };
+            change((d) => ({ slides: d.slides.map((s, i) => i !== slideIdx ? s : { ...s, elements: [...s.elements, copy] }) }), "lib-insert");
+            setSelectedId(copy.id);
+          }}
+          onApplyColor={(hex) => {
+            if (!selected) return;
+            if (selected.type === "shape") patchEl(selected.id, { fill: hex });
+            else if (selected.type === "text") patchEl(selected.id, { color: hex });
+            else if (selected.type === "table" || selected.type === "menu") patchEl(selected.id, { titleColor: hex });
+          }}
+        />
       </div>
 
       {/* slides strip */}
@@ -1275,7 +1321,7 @@ export default function MenuEditor({ menu, scopeLabel, back, ai, aiSetup, startT
             <div className="dialog-foot">
               <span className="sp" />
               <button className="secondary" onClick={() => setConflict(false)}>Keep editing</button>
-              <button className="primary" onClick={() => { setDirty(false); window.location.reload(); }}>Reload latest</button>
+              <button className="primary" onClick={() => { leaving.current = true; setDirty(false); window.location.reload(); }}>Reload latest</button>
             </div>
           </div>
         </div>
@@ -1299,13 +1345,22 @@ function AlignIcon({ kind }: { kind: "left" | "center" | "right" }) {
   );
 }
 
+function BarIcon({ d }: { d: string }) {
+  return (
+    <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden style={{ verticalAlign: "-2px" }}>
+      <path d={d} />
+    </svg>
+  );
+}
+
 function FloatingBar({ el, cv, scale, touch, editing, patch, onEdit, onDone, onDuplicate, onDelete, onFront, onVideo }: {
   el: El; cv: Canvas; scale: number; touch: boolean; editing: boolean; patch: (p: Record<string, unknown>, key?: string) => void;
   onEdit: () => void; onDone: () => void; onDuplicate: () => void; onDelete: () => void; onFront: () => void; onVideo: () => void;
 }) {
-  // always above the selection; the stage reserves headroom for it
-  // (with bigger buttons and handles, for a finger, it needs more)
-  const top = touch ? Math.max(-62, el.y * scale - 72) : el.y * scale - 54;
+  // above the selection when there is headroom; flips below when near the top edge so it never clips under the sticky bar
+  const headroom = touch ? 72 : 54;
+  const flipBelow = el.y * scale < headroom + 10 && (el.y + el.h) * scale + headroom < cv.h * scale + 64;
+  const top = flipBelow ? (el.y + el.h) * scale + 10 : touch ? Math.max(-62, el.y * scale - 72) : el.y * scale - 54;
   // over the selection, moved left as far as it takes to stay on the slide
   const bar = useRef<HTMLDivElement>(null);
   const x = Math.max(0, el.x * scale);
@@ -1331,20 +1386,20 @@ function FloatingBar({ el, cv, scale, touch, editing, patch, onEdit, onDone, onD
         </>
       )}
       {textual(el) && (editing
-        ? <button className="wide" onClick={onDone}>✓ Done</button>
-        : <button className="wide" onClick={onEdit}>✎ Edit text</button>)}
-      {el.type === "video" && <button className="wide" onClick={onVideo}>✂ Edit video</button>}
+        ? <button className="wide" onClick={onDone}><BarIcon d="M20 6L9 17l-5-5" /> Done</button>
+        : <button className="wide" onClick={onEdit}><BarIcon d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z" /> Edit text</button>)}
+      {el.type === "video" && <button className="wide" onClick={onVideo}><BarIcon d="M6 6m-3 0a3 3 0 1 0 6 0a3 3 0 1 0 -6 0M6 18m-3 0a3 3 0 1 0 6 0a3 3 0 1 0 -6 0M20 4L8.12 15.88M14.47 14.48L20 20" /> Edit video</button>}
       {(el.type === "image" || el.type === "video") && (
         <button className="wide" onClick={() => patch({ x: 0, y: 0, w: cv.w, h: cv.h, fit: "cover" }, "fill")}>Fill slide</button>
       )}
       {(el.type === "image" || el.type === "text") && (
         <button className={`wide${el.shine ? " on" : ""}`} title="A highlight sweeps across every few seconds"
-          onClick={() => patch({ shine: el.shine ? undefined : { ...DEFAULT_SHINE } })}>✦ Shine</button>
+          onClick={() => patch({ shine: el.shine ? undefined : { ...DEFAULT_SHINE } })}><BarIcon d="M12 3l2.2 6.8L21 12l-6.8 2.2L12 21l-2.2-6.8L3 12l6.8-2.2Z" /> Shine</button>
       )}
       <span className="sepv" />
-      <button onClick={onFront} title="Bring to front" aria-label="Bring to front">⇪</button>
-      <button onClick={onDuplicate} title="Duplicate (Ctrl+D)" aria-label="Duplicate">⧉</button>
-      <button onClick={onDelete} title="Delete" aria-label="Delete">🗑</button>
+      <button onClick={onFront} title="Bring to front" aria-label="Bring to front"><BarIcon d="M18 15l-6-6-6 6M5 6h14" /></button>
+      <button onClick={onDuplicate} title="Duplicate (Ctrl+D)" aria-label="Duplicate"><BarIcon d="M8 8h12v12H8zM4 16V4h12" /></button>
+      <button onClick={onDelete} title="Delete" aria-label="Delete"><BarIcon d="M3 6h18M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" /></button>
     </div>
   );
 }
@@ -1590,7 +1645,8 @@ function MenuProps({ el, patch }: { el: MenuEl; patch: (p: Record<string, unknow
             <button className="sm" title="Remove" style={{ padding: 0 }} onClick={() => patch({ items: el.items.filter((_, j) => j !== i) }, "item-del")}>✕</button>
             <input className="desc" value={it.description ?? ""} placeholder="Description (optional)" onChange={(e) => setItem(i, { description: e.target.value })} />
           </div>
-          <div className="btnrow" style={{ marginBottom: 0 }}>
+          <RowBadgePicker badges={it.badges} onChange={(badges) => setItem(i, { badges })} />
+          <div className="btnrow" style={{ marginBottom: 0, marginTop: 4 }}>
             <button className="sm" onClick={() => move(i, -1)} disabled={i === 0}>↑</button>
             <button className="sm" onClick={() => move(i, 1)} disabled={i === el.items.length - 1}>↓</button>
           </div>
@@ -1666,6 +1722,7 @@ function TableProps({ el, patch }: { el: TableEl; patch: (p: Record<string, unkn
             <input value={r.name} placeholder="Item name" onChange={(e) => setRow(ri, { name: e.target.value })} />
             <button className="sm" style={{ padding: 0 }} title="Remove item" onClick={() => upd({ rows: el.rows.filter((_, j) => j !== ri) }, "row-del")}>✕</button>
           </div>
+          <RowBadgePicker badges={r.badges} onChange={(badges) => setRow(ri, { badges })} />
           {el.columns.length > 0 && (
             <div style={{ display: "grid", gridTemplateColumns: `repeat(${Math.min(el.columns.length, 4)}, 1fr)`, gap: 4, marginBottom: 4 }}>
               {el.columns.map((c, ci) => (

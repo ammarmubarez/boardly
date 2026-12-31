@@ -182,11 +182,29 @@ export interface MenuItem extends RowMark {
   price: string;
   description?: string;
 }
+import type { BadgeId } from "./badges";
+
+/** Per-screen display calibration (#6): overscan safe-margin (0..8%), brightness & contrast (0.5..1.5). */
+export interface ScreenCalibration {
+  overscan?: number;
+  brightness?: number;
+  contrast?: number;
+}
+
+/** Franchise Brand Kit (#10): official palette, fonts, logo asset, and price format style. */
+export interface BrandKit {
+  colors?: string[];
+  fonts?: string[];
+  logoAssetId?: string | null;
+  priceStyle?: string;
+}
+
 /**
  * What tells a line apart from its words, so its price keeps following the same item at the register when it's renamed
  * or moved (src/lib/row-ids.ts). `pos`: only until the menu is saved, the register item each price was picked from.
+ * `badges`: dietary/allergen/promo tags (including auto Clover Best Seller).
  */
-export interface RowMark { id?: string; pos?: string[] }
+export interface RowMark { id?: string; pos?: string[]; badges?: BadgeId[] }
 /** A priced list: "Latte ........ $4.50". The bread and butter of a menu board. */
 export interface MenuEl extends Base, Dress {
   type: "menu";

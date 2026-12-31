@@ -101,13 +101,18 @@ export function Home({ config, offline, lastOk, backRef, autoUpdate = 0, onClose
   }, [onClose]);
   useEffect(() => {
     clearTimeout(idle.current);
+    if (panel === "update") return;
     idle.current = setTimeout(onClose, panel === "editor" ? EDITOR_IDLE_MS : IDLE_MS);
   }, [panel, onClose]);
 
-  // focus the first button of each panel, so OK works straight away
+  // focus the first button of each panel, so OK works straight away (without stealing focus if the user already moved)
   useEffect(() => {
-    const t = setTimeout(() => root.current?.querySelector<HTMLElement>("[data-nav][data-first]")?.focus()
-      ?? root.current?.querySelector<HTMLElement>("[data-nav]")?.focus(), 30);
+    const t = setTimeout(() => {
+      const cur = document.activeElement as HTMLElement | null;
+      if (cur && root.current?.contains(cur) && cur.hasAttribute("data-nav")) return;
+      root.current?.querySelector<HTMLElement>("[data-nav][data-first]")?.focus()
+        ?? root.current?.querySelector<HTMLElement>("[data-nav]")?.focus();
+    }, 30);
     return () => clearTimeout(t);
   }, [panel, data]);
 

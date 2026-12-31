@@ -93,15 +93,67 @@ function moon(ctx: CanvasRenderingContext2D, e: SlideEffect, s: number) {
   ctx.restore();
 }
 
-function rgba(hex: string, alpha: number) {
+const rgbCache = new Map<string, string>();
+function rgbPrefix(hex: string): string {
+  let hit = rgbCache.get(hex);
+  if (hit) return hit;
   const m = /^#?([0-9a-f]{6})$/i.exec(hex.trim());
   const n = m ? parseInt(m[1], 16) : 0xffffff;
-  return `rgba(${(n >> 16) & 255},${(n >> 8) & 255},${n & 255},${alpha.toFixed(3)})`;
+  hit = `${(n >> 16) & 255},${(n >> 8) & 255},${n & 255}`;
+  rgbCache.set(hex, hit);
+  return hit;
 }
 
-function draw(ctx: CanvasRenderingContext2D, kind: Kind, p: P, e: SlideEffect, t: number, s: number) {
+function rgba(hex: string, alpha: number) {
+  return `rgba(${rgbPrefix(hex)},${alpha.toFixed(3)})`;
+}
+
+type SpriteCache = { key: string; snowMain: HTMLCanvasElement; snowAlt: HTMLCanvasElement; sun: HTMLCanvasElement };
+function makeGlowSprite(size: number, stops: [number, string][]): HTMLCanvasElement {
+  const c = document.createElement("canvas");
+  c.width = size; c.height = size;
+  const gctx = c.getContext("2d");
+  if (!gctx) return c;
+  const half = size / 2;
+  const g = gctx.createRadialGradient(half, half, 0, half, half, half);
+  for (const [pos, col] of stops) g.addColorStop(pos, col);
+  gctx.fillStyle = g;
+  gctx.fillRect(0, 0, size, size);
+  return c;
+}
+function getSprites(cache: { current: SpriteCache | null }, main: string, second: string): SpriteCache {
+  const key = `${main}|${second}`;
+  if (cache.current?.key === key) return cache.current;
+  const next: SpriteCache = {
+    key,
+    snowMain: makeGlowSprite(32, [[0, rgba(main, 0.95)], [1, rgba(main, 0)]]),
+    snowAlt: makeGlowSprite(32, [[0, rgba(second, 0.95)], [1, rgba(main, 0)]]),
+    sun: makeGlowSprite(64, [[0, rgba(second, 0.9)], [0.35, rgba(main, 0.45)], [1, rgba(main, 0)]]),
+  };
+  cache.current = next;
+  return next;
+}
+
+function draw(ctx: CanvasRenderingContext2D, kind: Kind, p: P, e: SlideEffect, t: number, s: number, sprites: SpriteCache | null) {
   const main = e.color, second = e.highlight ?? "#ffffff";
   const col = p.c < 0.5 ? main : second;
+  if (kind === "snow" && sprites) {
+    const rad = p.r * 1.8;
+    const prev = ctx.globalAlpha;
+    ctx.globalAlpha = s;
+    ctx.drawImage(p.c < 0.7 ? sprites.snowMain : sprites.snowAlt, p.x - rad, p.y - rad, rad * 2, rad * 2);
+    ctx.globalAlpha = prev;
+    return;
+  }
+  if (kind === "sun" && sprites) {
+    const twinkle = 0.45 + 0.55 * Math.pow(0.5 + 0.5 * Math.sin(t * 1.6 + p.phase), 2);
+    const rad = p.r * 3;
+    const prev = ctx.globalAlpha;
+    ctx.globalAlpha = s * twinkle;
+    ctx.drawImage(sprites.sun, p.x - rad, p.y - rad, rad * 2, rad * 2);
+    ctx.globalAlpha = prev;
+    return;
+  }
   ctx.save();
   ctx.translate(p.x, p.y);
   if (kind === "snow") {
@@ -146,6 +198,7 @@ function draw(ctx: CanvasRenderingContext2D, kind: Kind, p: P, e: SlideEffect, t
 export function Seasonal({ effect, animate = true }: { effect: SlideEffect; animate?: boolean }) {
   const ref = useRef<HTMLCanvasElement>(null);
   const live = useRef(effect);
+  const spriteRef = useRef<SpriteCache | null>(null);
   live.current = effect;
   const kind = effect.type as Kind;
 
@@ -167,18 +220,19 @@ export function Seasonal({ effect, animate = true }: { effect: SlideEffect; anim
     const start = performance.now();
     const frame = (now: number) => {
       if (animate) raf = requestAnimationFrame(frame);
-      if (animate && now - last < 32) return;
+      if (animate && (document.hidden || now - last < 32)) return;
       last = now;
       const t = animate ? (now - start) / 1000 : 2;
       const s = strength();
       ctx.clearRect(0, 0, W, H);
+      const e = live.current;
       if (kind === "lanterns" || kind === "crescent") {
-        const e = live.current;
         for (let i = 0; i < parts.length; i++) if (kind === "crescent" || i >= LANTERNS) star(ctx, parts[i], kind === "crescent" ? e.color : e.highlight ?? "#fff2c4", t, s);
         if (kind === "crescent") moon(ctx, e, s);
         else for (let i = 0; i < LANTERNS && i < parts.length; i++) lantern(ctx, parts[i], e, t, s);
         return;
       }
+      const sprites = (kind === "snow" || kind === "sun") ? getSprites(spriteRef, e.color, e.highlight ?? "#ffffff") : null;
       for (let i = 0; i < parts.length; i++) {
         const p = parts[i];
         if (animate) {
@@ -188,7 +242,7 @@ export function Seasonal({ effect, animate = true }: { effect: SlideEffect; anim
           p.a += p.va;
           if (p.y > H + 30 || p.y < -40 || p.x > W + 40 || p.x < -60) parts[i] = spawn(kind, false);
         }
-        draw(ctx, kind, p, live.current, t, s);
+        draw(ctx, kind, p, e, t, s, sprites);
       }
     };
     raf = requestAnimationFrame(frame);

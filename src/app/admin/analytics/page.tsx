@@ -6,6 +6,7 @@ import { AnalyticsHead } from "@/components/AnalyticsHead";
 import { ago, bytes, duration, money, when } from "@/lib/say";
 import { Section, StatusPill, Tile, Tiles } from "@/components/page";
 import { fmtTokens } from "@/components/AiUsage";
+import { UptimeScorecard } from "@/components/GrowthTools";
 
 export const dynamic = "force-dynamic";
 
@@ -102,6 +103,8 @@ export default async function AnalyticsPage() {
           </div>
         )}
       </Section>
+
+      <UptimeScorecard />
 
       <Section title="TV app" sub={a.latestApp ? `The newest Boardly TV app is ${a.latestApp.versionName}. Menus and the player update by themselves; the app itself updates from each TV's Home screen.` : undefined}>
         {a.apps.length === 0 ? <p className="muted">No TVs connected yet.</p> : (

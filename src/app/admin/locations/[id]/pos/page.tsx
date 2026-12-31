@@ -11,6 +11,7 @@ import { Section, StatusPill } from "@/components/page";
 import { StoreHead } from "@/components/StoreHead";
 import { PosLook, PosNew, PosRules, type NewItem, type OffRow, type RenamedRow } from "@/components/PosNew";
 import { CashPrices, ConnectClover, SyncEvery, ConnectSquare, PosAccountActions, PosItems, StoreLocationSelect, type ItemRow, type LocOption } from "@/components/Pos";
+import { BestSellersPanel } from "@/components/GrowthTools";
 
 const money = (c: number | null) => (c == null ? "price set at the register" : `$${(c / 100).toFixed(2)}`);
 const ago = (iso: string | null) => {
@@ -179,6 +180,8 @@ export default async function StorePosPage({ params, searchParams }: { params: P
             )}
             </Section>
           )}
+
+          <BestSellersPanel connectionId={mine.id} locationId={loc.id} provider={mine.provider} />
 
           <Section title="Cash or card prices" sub={`With a cash discount, ${name} keeps the card price (the cash price plus the card surcharge). Boardly can take the surcharge off so the TVs show cash prices.`}>
             <CashPrices id={mine.id} fee={fee} provider={name} items={followed} canManage={canManage} />

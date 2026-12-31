@@ -11,6 +11,7 @@ import { latestTvApp, rushingTvApp } from "@/lib/tv-app";
 import { shouldAutoUpdate } from "@/lib/tv-updates";
 import { screenBack } from "@/lib/alerts";
 import { slideStartMs, staggerStart } from "@/lib/design";
+import { applyBestSellers, getBestSellers } from "@/lib/best-sellers";
 
 /**
  * The TV polls this every ~30s. It doubles as the heartbeat (updates last_seen_at).
@@ -22,7 +23,7 @@ export const GET = route(async (req) => {
   if (!token) throw new HttpError(401, "Missing device token");
 
   const row = await q1<any>(
-    `select s.id as screen_id, s.name as screen_name, s.last_seen_at, s.app_version, s.offline_alert_at, s.rotation, s.span_part, s.app_code, s.app_silent, s.auto_update_at, s.auto_update_code, s.auto_update_note,
+    `select s.id as screen_id, s.name as screen_name, s.last_seen_at, s.app_version, s.offline_alert_at, s.rotation, s.span_part, s.calibration, s.app_code, s.app_silent, s.auto_update_at, s.auto_update_code, s.auto_update_note,
             l.timezone, coalesce(l.tv_update_from, o.tv_update_from) as update_from, coalesce(l.tv_update_to, o.tv_update_to) as update_to, o.tv_auto_update,
             coalesce(s.device_info->>'ua', '') like '%BoardlySim%' as simulated, l.name as location_name, l.id as location_id,
             m.id as menu_id, m.version, m.design->>'playback' as playback, coalesce((m.design->'screen'->>'across')::int, 1) as across,
@@ -88,14 +89,20 @@ export const GET = route(async (req) => {
     if (told.length) autoUpdate = latest.versionCode;
   }
 
-  // this store's own prices for a franchise-wide menu, and what its register no longer sells (no price); they are part of the etag so a price change reaches the TV
-  const overrides = row.menu_id
-    ? await q<{ key: string; price: string | null }>(
-      `select key, price from price_overrides where location_id = $1 and menu_id = $2
-        union all select key, null from pos_off where location_id = $1 and hidden order by 1, 2`, [row.location_id, row.menu_id])
-    : [];
+  // this store's own prices for a franchise-wide menu, what its register no longer sells, and its Clover Best Sellers
+  const [overrides, bestSellers] = row.menu_id
+    ? await Promise.all([
+        q<{ key: string; price: string | null }>(
+          `select key, price from price_overrides where location_id = $1 and menu_id = $2
+            union all select key, null from pos_off where location_id = $1 and hidden order by 1, 2`,
+          [row.location_id, row.menu_id],
+        ),
+        getBestSellers(row.location_id).catch(() => []),
+      ])
+    : [[], []];
   const priceTag = overrides.length ? ":" + sha256(JSON.stringify(overrides)).slice(0, 12) : "";
-  const etag = row.menu_id ? `${row.menu_id}:${row.version}${priceTag}` : "none";
+  const bestTag = bestSellers.length ? ":b" + sha256(JSON.stringify(bestSellers.map((b) => [b.category, b.item_name]))).slice(0, 8) : "";
+  const etag = row.menu_id ? `${row.menu_id}:${row.version}${priceTag}${bestTag}` : "none";
   // "Out of sync": each TV starts with the scene chosen for it in the editor, or the store's TVs on this menu are
   // spread evenly over its scenes (in the order of their names)
   let offset = 0;
@@ -108,13 +115,14 @@ export const GET = route(async (req) => {
     offset = slideStartMs(row.slide_list, i);
   }
   const base = { offset, screenName: row.screen_name, locationName: row.location_name, etag, identifyId: row.identify_id ?? null, updateId: row.update_id && behind(app?.code ?? row.app_code) ? row.update_id : null, autoUpdate, restartId: row.restart_id ?? null, snapshotId: row.snapshot_id ?? null,
-    rotation: row.rotation ?? 0, part: row.span_part ?? null, moveTo: moveTo(req),
+    rotation: row.rotation ?? 0, part: row.span_part ?? null, calibration: row.calibration ?? {}, moveTo: moveTo(req),
     // the TV keeps its shines on this clock, and reloads when its player page is older than this server
     now: Date.now(), player: PLAYER_VERSION };
   if (sp.get("etag") === etag) return json({ ...base, unchanged: true });
   // the menu itself is read only when the TV doesn't have this version yet (it is most of what a check-in reads)
   const menu = row.menu_id ? await q1<{ design: any }>("select design from menus where id = $1", [row.menu_id]) : null;
-  const design = menu?.design && overrides.length ? asStore(menu.design, overrides) : menu?.design;
+  let design = menu?.design && overrides.length ? asStore(menu.design, overrides) : menu?.design;
+  if (design && bestSellers.length) design = applyBestSellers(design, bestSellers);
   return json({ ...base, design: design ?? null });
 });
 

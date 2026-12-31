@@ -4,11 +4,11 @@ import { HttpError } from "@/lib/auth";
 import { pairingCode, sha256 } from "@/lib/crypto";
 import { siteUrl } from "@/lib/alerts";
 import { moveTo } from "@/lib/cloud";
+import { clientIp, hitRateLimit, isRateLimited, safeJsonInfo } from "@/lib/rate-limit";
 
 const TTL_MIN = 15;
 /** where a phone opens the QR code: the public address when there is one, else the one the TV itself uses */
 const site = () => siteUrl() || undefined;
-const tries = new Map<string, { n: number; reset: number }>();
 
 /**
  * A TV that hasn't been connected asks for a code to show ("connect from your laptop").
@@ -16,11 +16,10 @@ const tries = new Map<string, { n: number; reset: number }>();
  * Asking again with the same token returns the same code while it's still valid.
  */
 export const POST = route(async (req) => {
-  const ip = req.headers.get("x-forwarded-for")?.split(",")[0].trim() || "unknown";
+  const ip = clientIp(req);
   const now = Date.now();
-  const t = tries.get(ip);
-  if (t && t.reset > now && t.n >= 60) throw new HttpError(429, "Too many requests. Wait a few minutes.");
-  tries.set(ip, { n: (t && t.reset > now ? t.n : 0) + 1, reset: t && t.reset > now ? t.reset : now + 10 * 60_000 });
+  if (isRateLimited("pair", ip, 60, now)) throw new HttpError(429, "Too many requests. Wait a few minutes.");
+  hitRateLimit("pair", ip, 10 * 60_000, now);
 
   const b = await body(req);
   const token = typeof b.token === "string" ? b.token : "";
@@ -32,7 +31,7 @@ export const POST = route(async (req) => {
   const existing = await q1<any>("select code, expires_at from pairing_requests where token_hash = $1", [hash]);
   if (existing) return json({ code: existing.code, site: site(), expiresIn: new Date(existing.expires_at).getTime() - now });
 
-  const info = JSON.stringify(typeof b.info === "object" && b.info ? b.info : {}).slice(0, 2000);
+  const info = safeJsonInfo(b.info, 2000);
   for (let i = 0; i < 5; i++) {
     const code = pairingCode();
     const row = await q1<any>(

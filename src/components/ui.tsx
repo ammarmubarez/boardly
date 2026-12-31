@@ -26,21 +26,44 @@ export function Modal({ open, onClose, title, children, footer, width = 520 }: {
   open: boolean; onClose: () => void; title: string; children: ReactNode; footer?: ReactNode; width?: number;
 }) {
   const closing = useRef(onClose);
+  const dialogRef = useRef<HTMLDivElement>(null);
   useEffect(() => { closing.current = onClose; });
   useEffect(() => {
     if (!open) return;
+    const prevFocus = document.activeElement as HTMLElement | null;
     const me = {};
     stack.push(me);
-    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape" && stack[stack.length - 1] === me) closing.current(); };
+    const focusables = () =>
+      Array.from(dialogRef.current?.querySelectorAll<HTMLElement>('button:not(:disabled), [href], input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])') ?? []);
+    const onKey = (e: KeyboardEvent) => {
+      if (stack[stack.length - 1] !== me) return;
+      if (e.key === "Escape") { closing.current(); return; }
+      if (e.key === "Tab") {
+        const list = focusables();
+        if (!list.length) return;
+        const first = list[0], last = list[list.length - 1];
+        if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+        else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+      }
+    };
     window.addEventListener("keydown", onKey);
     document.body.style.overflow = "hidden";
-    return () => { stack.splice(stack.indexOf(me), 1); window.removeEventListener("keydown", onKey); if (!stack.length) document.body.style.overflow = ""; };
+    const t = setTimeout(() => {
+      if (dialogRef.current && !dialogRef.current.contains(document.activeElement)) focusables()[0]?.focus();
+    }, 10);
+    return () => {
+      clearTimeout(t);
+      stack.splice(stack.indexOf(me), 1);
+      window.removeEventListener("keydown", onKey);
+      if (!stack.length) document.body.style.overflow = "";
+      prevFocus?.focus?.();
+    };
   }, [open]);
   const outside = useOutsideTap(onClose);
-  if (!open) return null;
-  return (
+  if (!open || typeof document === "undefined") return null;
+  return createPortal(
     <div className="scrim" {...outside}>
-      <div className="dialog" role="dialog" aria-modal="true" aria-label={title} style={{ width }}>
+      <div className="dialog" ref={dialogRef} role="dialog" aria-modal="true" aria-label={title} style={{ width }}>
         <div className="dialog-top">
           <button type="button" className="x" onClick={onClose} aria-label="Close">
             <svg viewBox="0 0 24 24" width="16" height="16" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden><path d="M6 6l12 12M18 6L6 18" /></svg>
@@ -50,7 +73,8 @@ export function Modal({ open, onClose, title, children, footer, width = 520 }: {
         <div className="dialog-body">{children}</div>
         {footer && <div className="dialog-foot">{footer}</div>}
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }
 
@@ -91,13 +115,24 @@ function DropMenu({ from, items, onClose }: { from: RefObject<HTMLElement | null
     const top = below + h <= innerHeight - edge || above < edge ? Math.min(below, Math.max(edge, innerHeight - edge - h)) : above;
     setAt({ top, left: Math.max(edge, Math.min(b.right, document.documentElement.clientWidth - edge) - w) });
   }, [from]);
-  // the keyboard goes along into the list, and back to its button on Escape
+  // the keyboard goes along into the list, arrows move between items, and Escape returns to the button
   useEffect(() => { if (at) ref.current?.querySelector<HTMLElement>("button:not(:disabled)")?.focus({ preventScroll: true }); }, [at]);
   useEffect(() => {
     const inside = (t: EventTarget | null) => t instanceof Node && (ref.current?.contains(t) || from.current?.contains(t));
     const away = (e: Event) => { if (!inside(e.target)) closing.current(); };
     const moved = (e: Event) => { if (!(e.target instanceof Node && ref.current?.contains(e.target))) closing.current(); };
-    const key = (e: KeyboardEvent) => { if (e.key !== "Escape") return; from.current?.querySelector("button")?.focus(); closing.current(); };
+    const key = (e: KeyboardEvent) => {
+      if (e.key === "Escape") { from.current?.querySelector("button")?.focus(); closing.current(); return; }
+      if (e.key === "ArrowDown" || e.key === "ArrowUp" || e.key === "Home" || e.key === "End") {
+        const btns = Array.from(ref.current?.querySelectorAll<HTMLButtonElement>("button:not(:disabled)") ?? []);
+        if (!btns.length) return;
+        e.preventDefault();
+        const cur = btns.indexOf(document.activeElement as HTMLButtonElement);
+        const next = e.key === "Home" ? 0 : e.key === "End" ? btns.length - 1
+          : e.key === "ArrowDown" ? (cur + 1) % btns.length : (cur <= 0 ? btns.length - 1 : cur - 1);
+        btns[next]?.focus();
+      }
+    };
     addEventListener("pointerdown", away); addEventListener("keydown", key); addEventListener("scroll", moved, true); addEventListener("resize", moved);
     return () => { removeEventListener("pointerdown", away); removeEventListener("keydown", key); removeEventListener("scroll", moved, true); removeEventListener("resize", moved); };
   }, [from]);

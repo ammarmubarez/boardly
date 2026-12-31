@@ -2,26 +2,28 @@ import { route, json, body, str } from "@/lib/api";
 import { q, q1 } from "@/lib/db";
 import { createSession, HttpError, setAppearanceCookie, setThemeCookie, THEMES, type Theme } from "@/lib/auth";
 import { cleanAppearance } from "@/lib/theme";
-import { verifyPassword } from "@/lib/crypto";
+import { verifyPasswordAsync } from "@/lib/crypto";
+import { clearRateLimit, clientIp, hitRateLimit, isRateLimited } from "@/lib/rate-limit";
 
-// naive in-memory throttle; move to Redis/DB if you run more than one instance
-const attempts = new Map<string, { n: number; reset: number }>();
+const WINDOW_MS = 10 * 60_000;
 
 export const POST = route(async (req) => {
+  const ip = clientIp(req);
+  if (isRateLimited("login_ip", ip, 30)) throw new HttpError(429, "Too many attempts. Try again in a few minutes.");
+
   const b = await body(req);
   const email = str(b.email, "email").toLowerCase();
   const password = str(b.password, "password", 200);
 
-  const now = Date.now();
-  const a = attempts.get(email);
-  if (a && a.reset > now && a.n >= 8) throw new HttpError(429, "Too many attempts. Try again in a few minutes.");
+  if (isRateLimited("login_email", email, 8)) throw new HttpError(429, "Too many attempts. Try again in a few minutes.");
 
   const user = await q1<any>("select id, password_hash from users where email = $1", [email]);
-  if (!user || !verifyPassword(password, user.password_hash)) {
-    attempts.set(email, { n: (a && a.reset > now ? a.n : 0) + 1, reset: now + 10 * 60_000 });
+  if (!user || !(await verifyPasswordAsync(password, user.password_hash))) {
+    hitRateLimit("login_email", email, WINDOW_MS);
+    hitRateLimit("login_ip", ip, WINDOW_MS);
     throw new HttpError(401, "Wrong email or password");
   }
-  attempts.delete(email);
+  clearRateLimit("login_email", email);
   await q("update users set last_login_at = now() where id = $1", [user.id]);
   await createSession(user.id);
   // the look chosen in Profile & settings follows the person to this browser

@@ -97,8 +97,10 @@ const info = () => ({ computer: os.hostname().slice(0, 60), address: lanAddresse
 function run(file, args, timeout = 60_000) {
   return new Promise((resolve) => {
     execFile(file, args, { timeout, windowsHide: true, maxBuffer: 4 * 1024 * 1024 }, (err, stdout, stderr) => {
-      const out = `${stdout ?? ""}${stderr ?? ""}`.trim();
-      resolve({ out: out || (err ? String(err.message) : ""), code: err ? (err.code === "ENOENT" ? -2 : typeof err.code === "number" ? err.code : 1) : 0 });
+      const so = String(stdout ?? "").trim();
+      const se = String(stderr ?? "").trim();
+      const out = `${so}${so && se ? "\n" : ""}${se}`.trim();
+      resolve({ out: out || (err ? String(err.message) : ""), stdout: so, stderr: se, code: err ? (err.code === "ENOENT" ? -2 : typeof err.code === "number" ? err.code : 1) : 0 });
     });
   });
 }
@@ -114,7 +116,7 @@ async function adb() {
   }
   say("Downloading Android's adb tool from Google (once)…");
   const kind = isWin ? "windows" : process.platform === "darwin" ? "darwin" : "linux";
-  const res = await fetch(`https://dl.google.com/android/repository/platform-tools-latest-${kind}.zip`);
+  const res = await fetch(`https://dl.google.com/android/repository/platform-tools-latest-${kind}.zip`, { signal: AbortSignal.timeout(120_000) });
   if (!res.ok) throw new Error("Couldn't download Android's adb tool. Check the internet connection and try again.");
   fs.mkdirSync(dataDir, { recursive: true });
   const zip = path.join(dataDir, "platform-tools.zip");
@@ -142,7 +144,10 @@ async function connect(a, serial) {
   return "off";
 }
 
-const prop = async (a, serial, args) => (await run(a, ["-s", serial, "shell", ...args], 10_000)).out.split(/\r?\n/)[0].trim();
+const prop = async (a, serial, args) => {
+  const r = await run(a, ["-s", serial, "shell", ...args], 10_000);
+  return r.code === 0 ? r.stdout.split(/\r?\n/)[0].trim() : "";
+};
 
 // ------------------------------------------------------------------ finding TVs
 
@@ -190,7 +195,7 @@ async function scan(job, report) {
       tv.maker = await prop(a, serial, ["getprop", "ro.product.manufacturer"]);
       const n = await prop(a, serial, ["settings", "get", "global", "device_name"]);
       tv.name = n && n !== "null" ? n : null;
-      tv.hasApp = (await run(a, ["-s", serial, "shell", "pm", "list", "packages", PKG], 10_000)).out.includes(PKG);
+      tv.hasApp = (await run(a, ["-s", serial, "shell", "pm", "list", "packages", PKG], 10_000)).stdout.includes(PKG);
       Object.assign(tv, await hardware(a, serial));
     }
     tvs.push(tv);
@@ -198,6 +203,9 @@ async function scan(job, report) {
   say(`Found ${tvs.length} TV${tvs.length === 1 ? "" : "s"}: ${tvs.map((t) => `${t.address} (${t.model || t.state})`).join(", ")}`);
   return { tvs };
 }
+
+const MAC_RE = /^([0-9a-f]{2}:){5}[0-9a-f]{2}$/i;
+const cleanMac = (m) => (m && MAC_RE.test(m) ? m : null);
 
 /**
  * The box's serial number (as on its label) and MAC address, which Android hides from apps but shows over adb.
@@ -210,10 +218,10 @@ async function hardware(a, serial) {
   for (const dev of ["eth0", "wlan0"]) {
     const m = await prop(a, serial, ["cat", `/sys/class/net/${dev}/operstate`]);
     if (m !== "up") continue;
-    mac = await prop(a, serial, ["cat", `/sys/class/net/${dev}/address`]);
+    mac = cleanMac(await prop(a, serial, ["cat", `/sys/class/net/${dev}/address`]));
     if (mac) break;
   }
-  if (!mac) mac = await prop(a, serial, ["cat", "/sys/class/net/wlan0/address"]);
+  if (!mac) mac = cleanMac(await prop(a, serial, ["cat", "/sys/class/net/wlan0/address"]));
   return { serial: sn || null, mac: mac || null };
 }
 
@@ -228,9 +236,17 @@ async function apkFile() {
   return file;
 }
 
+const SAFE_SERIAL = /^[a-zA-Z0-9._:-]{1,128}$/;
+const SAFE_TOKEN = /^[A-Za-z0-9_-]{16,128}$/;
+const SAFE_URL = /^https?:\/\/[a-zA-Z0-9._:/-]+$/;
+
 async function install(job, report, token) {
   const a = await adb();
-  const serial = job.address;
+  const serial = String(job.address || "");
+  if (!SAFE_SERIAL.test(serial)) throw new Error("Invalid TV address.");
+  if (!SAFE_TOKEN.test(String(job.token || ""))) throw new Error("Invalid device token.");
+  const playerUrl = `${SERVER}/player`;
+  if (!SAFE_URL.test(playerUrl)) throw new Error("Invalid server URL.");
   await report(`Connecting to the TV at ${serial.replace(/:5555$/, "")}`);
   const state = await connect(a, serial);
   if (state === "allow") throw new Error("The TV is asking “Allow USB debugging?”. On the TV, tick “Always allow from this computer”, choose OK, then click Install again.");
@@ -258,7 +274,7 @@ async function install(job, report, token) {
   if (hw.serial || hw.mac) await report(`Noted its serial number${hw.mac ? " and MAC address" : ""}`);
   const ready = await api("POST", `/api/helper/jobs/${job.id}`, { ready: true, model, ...hw }, token);
   const start = await run(a, ["-s", serial, "shell", "am", "start", "-S", "-n", `${PKG}/.MainActivity`,
-    "--es", "url", `${SERVER}/player`, "--es", "token", job.token], 30_000);
+    "--es", "url", `'${playerUrl}'`, "--es", "token", `'${job.token}'`], 30_000);
   if (/Error/i.test(start.out)) throw new Error(`Installed, but couldn't open the app: ${start.out.slice(-200)}`);
   await report(`Opened it as “${ready.screenName}”`);
   say(`TV at ${serial} is set up as “${ready.screenName}”.`);

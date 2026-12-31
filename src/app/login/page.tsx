@@ -8,6 +8,7 @@ import { Field } from "@/components/ui";
 export default function LoginPage() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [showPw, setShowPw] = useState(false);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
 
@@ -31,8 +32,14 @@ export default function LoginPage() {
           <h1>Sign in</h1>
           <p className="muted">Manage your stores, screens and menus.</p>
           <Field label="Email"><input type="email" autoComplete="username" value={email} onChange={(e) => setEmail(e.target.value)} required autoFocus /></Field>
-          <Field label="Password"><input type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} required /></Field>
-          {error && <div className="err">{error}</div>}
+          <div style={{ position: "relative" }}>
+            <Field label="Password"><input type={showPw ? "text" : "password"} autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} required style={{ paddingRight: 54 }} /></Field>
+            <button type="button" className="link" onClick={() => setShowPw((v) => !v)} aria-label={showPw ? "Hide password" : "Show password"}
+              style={{ position: "absolute", right: 14, top: "50%", transform: "translateY(-50%)", fontSize: 12.5, padding: "4px 6px", background: "none", border: 0, cursor: "pointer" }}>
+              {showPw ? "Hide" : "Show"}
+            </button>
+          </div>
+          {error && <div className="err" role="alert">{error}</div>}
           <button className="primary block" disabled={busy}>{busy ? "Signing in…" : "Continue"}</button>
           <p className="muted small">Need an account? Ask the Boardly team or your franchise owner for a login. <a className="link" href="/privacy">Privacy</a></p>
         </form>

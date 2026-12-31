@@ -10,6 +10,7 @@ import { FORMATS, TEMPLATES, canvasOf, mediaSlide, type ScreenFormat, type Slide
 import { MEDIA_ACCEPT, MEDIA_NAMES, cantPlay, mediaKind, videoInfo, uploadFile } from "@/lib/media";
 import { ActionsMenu, Field, Kebab, Modal, type MenuItem } from "./ui";
 import { HelperConnect } from "./HelperConnect";
+import { PhoneConnect } from "./PhoneConnect";
 import { MenuPicker, type PickerMenu } from "./MenuPicker";
 import { ScreenPeek } from "./ScreenPeek";
 import { TvHardware, randomMac } from "./TvHardware";
@@ -673,7 +674,7 @@ export function ConnectTvButton({ locationId, screens, menus, defaultMenuId, sec
   const [name, setName] = useState("");
   const [menuId, setMenuId] = useState("");
   const [done, setDone] = useState("");
-  const [mode, setMode] = useState<"choose" | "helper" | "code" | "install" | "app">("choose");
+  const [mode, setMode] = useState<"choose" | "phone" | "helper" | "code" | "install" | "app">("choose");
   // this site's address, for typing into Downloader on the TV
   const [host, setHost] = useState("");
   const [tvIp, setTvIp] = useState("");
@@ -689,15 +690,19 @@ export function ConnectTvButton({ locationId, screens, menus, defaultMenuId, sec
         ? <button type="button" className="mcard-new tvc-new" onClick={show}><span className="mcard-plus" aria-hidden>+</span><b>Connect a TV</b></button>
         : <button type="button" className={secondary ? "secondary" : "primary"} onClick={show}>Connect a TV</button>}
       {later && <AddScreenDialog locationId={locationId} menus={menus} defaultMenuId={defaultMenuId} onClose={() => setLater(false)} />}
-      <Modal open={open} onClose={close} title="Connect a TV" width={mode === "helper" ? 580 : 520}>
+      <Modal open={open} onClose={close} title="Connect a TV" width={mode === "helper" || mode === "phone" ? 580 : 520}>
         {mode === "choose" && !done ? (
           <div>
             <p className="dialog-lead">How do you want to connect this TV?</p>
             <div className="ways">
+              <button type="button" className="way" onClick={() => setMode("phone")}>
+                <span><b>With just your phone</b>
+                  <small>No computer, no Downloader. Instant TV browser setup (iPhone &amp; Android), Android Wi-Fi APK push, or in-app QR scan.</small></span>
+                <span className="pill on">Recommended</span>
+              </button>
               <button type="button" className="way" onClick={() => setMode("helper")}>
                 <span><b>With a computer at the store</b>
                   <small>Boardly Helper finds the TV on the Wi-Fi and sets it up. Nothing to type on the TV; best for several TVs.</small></span>
-                <span className="pill on">Recommended</span>
               </button>
               <button type="button" className="way" onClick={() => setMode("app")}>
                 <span><b>With the TV&apos;s remote</b>
@@ -712,6 +717,15 @@ export function ConnectTvButton({ locationId, screens, menus, defaultMenuId, sec
               <button type="button" className="link small" onClick={() => { close(); setLater(true); }}>Add it now, connect it later</button>
               <span className="sp" /><button type="button" className="secondary" onClick={close}>Cancel</button></div>
           </div>
+        ) : mode === "phone" && !done ? (
+          <PhoneConnect
+            locationId={locationId}
+            screens={screens}
+            menus={menus}
+            onBack={() => setMode("choose")}
+            onUseHelper={() => setMode("helper")}
+            onConnected={(n) => { setDone(n); router.refresh(); }}
+          />
         ) : mode === "helper" && !done ? (
           <HelperConnect locationId={locationId} screens={screens} menus={menus}
             onBack={() => setMode("choose")} onConnected={(n) => { setDone(n); router.refresh(); }} />

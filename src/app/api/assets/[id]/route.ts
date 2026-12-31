@@ -5,6 +5,7 @@ import { PART, assetSize, partsIn, readAsset, savePart, streamAsset } from "@/li
 import { deleteFile } from "@/lib/files";
 
 const ID = /^[0-9a-f-]{36}$/;
+const metaCache = new Map<string, { mime: string; size: number }>();
 
 /**
  * Serves uploaded media. Public by design (ids are random UUIDs) so TVs can fetch them without
@@ -16,16 +17,27 @@ const ID = /^[0-9a-f-]{36}$/;
 export async function GET(req: Request, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   if (!ID.test(id)) return new Response("Not found", { status: 404 });
-  const asset = await q1<{ mime: string; ready: boolean }>("select mime, ready from assets where id = $1", [id]);
-  if (!asset?.ready) return new Response("Not found", { status: 404 });
-  const size = await assetSize(id);
-  if (size == null) return new Response("Not found", { status: 404 });
+  let meta = metaCache.get(id);
+  if (!meta) {
+    const asset = await q1<{ mime: string; ready: boolean; size: number }>("select mime, ready, size from assets where id = $1", [id]);
+    if (!asset?.ready) return new Response("Not found", { status: 404 });
+    const size = asset.size > 0 ? asset.size : await assetSize(id);
+    if (size == null) return new Response("Not found", { status: 404 });
+    meta = { mime: asset.mime, size };
+    if (metaCache.size >= 2000) {
+      const oldest = metaCache.keys().next().value;
+      if (oldest) metaCache.delete(oldest);
+    }
+    metaCache.set(id, meta);
+  }
+  const { mime, size } = meta;
 
   const headers: Record<string, string> = {
-    "Content-Type": asset.mime,
+    "Content-Type": mime,
     "Accept-Ranges": "bytes",
     "Cache-Control": "public, max-age=31536000, immutable",
     "X-Content-Type-Options": "nosniff",
+    "Content-Security-Policy": "sandbox",
   };
 
   const range = /^bytes=(\d*)-(\d*)$/.exec(req.headers.get("range") || "");
@@ -81,5 +93,7 @@ export const DELETE = route(async (req, { params }: { params: Promise<{ id: stri
   const u = await apiUser();
   const { id } = await params;
   if (!ID.test(id)) throw new HttpError(404, "Not found");
-  return json(await deleteFile(u, id, new URL(req.url).searchParams.get("unused") === "1"));
+  const res = await deleteFile(u, id, new URL(req.url).searchParams.get("unused") === "1");
+  metaCache.delete(id);
+  return json(res);
 });

@@ -3,9 +3,9 @@ import { route, json, body, str } from "@/lib/api";
 import { q, q1 } from "@/lib/db";
 import { HttpError } from "@/lib/auth";
 import { randomToken, sha256 } from "@/lib/crypto";
+import { clientIp, hitRateLimit, isRateLimited, safeJsonInfo } from "@/lib/rate-limit";
 
 // Throttle code guessing: 10 failed attempts per IP per 10 minutes. (In-memory; use a shared store if you scale out.)
-const tries = new Map<string, { n: number; reset: number }>();
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 /**
@@ -16,16 +16,14 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
  *     device token (only its hash is stored).
  */
 export const POST = route(async (req) => {
-  const ip = req.headers.get("x-forwarded-for")?.split(",")[0].trim() || "unknown";
-  const now = Date.now();
-  const t = tries.get(ip);
-  if (t && t.reset > now && t.n >= 10) throw new HttpError(429, "Too many attempts. Wait a few minutes and try again.");
+  const ip = clientIp(req);
+  if (isRateLimited("enroll", ip, 10)) throw new HttpError(429, "Too many attempts. Wait a few minutes and try again.");
 
   const b = await body(req);
   const code = str(b.code, "code", 20).replace(/\D/g, "");
   const loc = code.length === 8 ? await q1<any>("select id, name from locations where enroll_code = $1", [code]) : null;
   if (!loc) {
-    tries.set(ip, { n: (t && t.reset > now ? t.n : 0) + 1, reset: now + 10 * 60_000 });
+    hitRateLimit("enroll", ip, 10 * 60_000);
     throw new HttpError(404, "That code wasn't recognized");
   }
 
@@ -40,7 +38,7 @@ export const POST = route(async (req) => {
 
   const token = randomToken(32);
   const hash = sha256(token);
-  const info = JSON.stringify(typeof b.info === "object" && b.info ? b.info : {}).slice(0, 2000);
+  const info = safeJsonInfo(b.info, 2000);
 
   if (wanted && wanted !== "new") {
     // atomic claim: only succeeds while no other TV has taken this screen

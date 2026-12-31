@@ -14,3 +14,4 @@ dependencyResolutionManagement {
 }
 rootProject.name = "boardly-player"
 include(":app")
+include(":phone-setup")

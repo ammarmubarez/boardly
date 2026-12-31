@@ -10,8 +10,11 @@ import path from "node:path";
 let cached: Buffer | null = null;
 function masterKey(): Buffer {
   if (cached) return cached;
-  let secret = process.env.APP_SECRET;
+  let secret = process.env.APP_SECRET?.trim();
   if (!secret) {
+    if (process.env.NODE_ENV === "production") {
+      throw new Error("APP_SECRET must be set in production (at least 32 characters) so encrypted keys survive restarts.");
+    }
     const file = path.join(process.cwd(), ".data", "app-secret");
     if (fs.existsSync(file)) secret = fs.readFileSync(file, "utf8").trim();
     else {
@@ -19,6 +22,8 @@ function masterKey(): Buffer {
       fs.mkdirSync(path.dirname(file), { recursive: true });
       fs.writeFileSync(file, secret, { mode: 0o600 });
     }
+  } else if (process.env.NODE_ENV === "production" && secret.length < 32) {
+    throw new Error("APP_SECRET is too short for production; use a random string of at least 32 characters.");
   }
   return (cached = crypto.createHash("sha256").update(secret).digest());
 }
