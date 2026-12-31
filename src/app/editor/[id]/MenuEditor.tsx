@@ -198,6 +198,11 @@ export default function MenuEditor({ menu, scopeLabel, back, ai, aiSetup, startT
   // the video being edited in the video editor (its element id)
   const [videoEditId, setVideoEditId] = useState<string | null>(null);
   const [tab, setTab] = useState<"assistant" | "looks" | "elements" | "register" | "uploads" | "canva">(startTab ?? (ai ? "assistant" : "elements"));
+  const [drawerOpen, setDrawerOpen] = useState<boolean>(!!startTab);
+  const openTab = (k: typeof tab) => {
+    if (drawerOpen && tab === k) setDrawerOpen(false);
+    else { setTab(k); setDrawerOpen(true); }
+  };
   const [dropping, setDropping] = useState(false);
   const reg = useRegister(menu.id, register?.store ?? null);
 
@@ -837,32 +842,36 @@ export default function MenuEditor({ menu, scopeLabel, back, ai, aiSetup, startT
   const leaveEdit = (e: React.FocusEvent) => { if (!(e.relatedTarget as HTMLElement | null)?.closest?.("[data-tb]")) setEditingId(null); };
 
   return (
-    <div className="editor">
+    <div className={`editor${drawerOpen ? "" : " drawer-closed"}`}>
       <div className="bar">
-        <Link href={back.href} className="btn secondary sm" aria-label={`Back to ${back.label}`} onClick={(e) => { if (dirty && !e.metaKey && !e.ctrlKey) { e.preventDefault(); setAsksLeave(true); } }}>
-          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="M15 5l-7 7 7 7" /></svg>
-          <span className="back-label">{back.label}</span>
-        </Link>
-        <span className="sep" />
-        <input className="title" value={name} onChange={(e) => { setName(e.target.value); setDirty(true); }} aria-label="Menu name" />
-        {draft && <button className="pill warn draft-pill" onClick={() => setAboutDraft(true)} title="The TVs still show the menu as it was">Draft</button>}
-        <span className="scope">{scopeLabel}</span>
+        <div className="bar-pill">
+          <Link href={back.href} className="btn secondary sm" aria-label={`Back to ${back.label}`} onClick={(e) => { if (dirty && !e.metaKey && !e.ctrlKey) { e.preventDefault(); setAsksLeave(true); } }}>
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="M15 5l-7 7 7 7" /></svg>
+            <span className="back-label">{back.label}</span>
+          </Link>
+          <span className="sep" />
+          <input className="title" value={name} onChange={(e) => { setName(e.target.value); setDirty(true); }} aria-label="Menu name" />
+          <span className="scope">Slide {slideIdx + 1} / {design.slides.length}{scopeLabel ? ` · ${scopeLabel}` : ""}</span>
+          {draft && <button className="pill warn draft-pill" onClick={() => setAboutDraft(true)} title="The TVs still show the menu as it was">Draft</button>}
+          <span className="sep" />
+          <button className="icon" onClick={doUndo} title="Undo (Ctrl+Z)" aria-label="Undo">
+            <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="M9 14 4 9l5-5" /><path d="M4 9h10a6 6 0 0 1 0 12h-3" /></svg>
+          </button>
+          <button className="icon" onClick={doRedo} title="Redo (Ctrl+Shift+Z)" aria-label="Redo">
+            <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="m15 14 5-5-5-5" /><path d="M20 9H10a6 6 0 0 0 0 12h3" /></svg>
+          </button>
+        </div>
         <span className="sp" />
-        <button className="icon" onClick={doUndo} title="Undo (Ctrl+Z)" aria-label="Undo">
-          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="M9 14 4 9l5-5" /><path d="M4 9h10a6 6 0 0 1 0 12h-3" /></svg>
-        </button>
-        <button className="icon" onClick={doRedo} title="Redo (Ctrl+Shift+Z)" aria-label="Redo">
-          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="m15 14 5-5-5-5" /><path d="M20 9H10a6 6 0 0 0 0 12h3" /></svg>
-        </button>
-        <span className="sep" />
-        <button className="secondary" onClick={fitAll} title="Fix line breaks, match table heights and bring anything that runs off a slide back onto it. Long names and notes are always squeezed to fit on the TV.">Fit to screen</button>
-        <button className="secondary" onClick={() => setTab("looks")} title="Copy another menu's style (background art, colours, fonts, shines) onto this one">Sync style</button>
-        <button className="secondary" onClick={() => setPreview(slideIdx)} title="Play the menu as TVs show it, from this slide">
-          <svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor" aria-hidden><path d="M7 4v16l13-8z" /></svg>
-          Preview
-        </button>
-        <button className="secondary" onClick={saveDraft} disabled={saving || !dirty} title="Keep your work without changing the TVs">Save draft</button>
-        <button className="primary" onClick={() => save()} disabled={saving || (!dirty && !draft)} title={draft ? "Show this on the TVs" : undefined}>{saving ? "Saving…" : draft ? "Publish" : dirty ? "Save" : "Saved"}</button>
+        <div className="bar-pill">
+          <button className="secondary sm" onClick={fitAll} title="Fix line breaks, match table heights and bring anything that runs off a slide back onto it. Long names and notes are always squeezed to fit on the TV.">Fit</button>
+          <button className="secondary sm" onClick={() => { setTab("looks"); setDrawerOpen(true); }} title="Copy another menu's style (background art, colours, fonts, shines) onto this one">Style</button>
+          <button className="secondary sm" onClick={() => setPreview(slideIdx)} title="Play the menu as TVs show it, from this slide">
+            <svg viewBox="0 0 24 24" width="13" height="13" fill="currentColor" aria-hidden><path d="M7 4v16l13-8z" /></svg>
+            Preview
+          </button>
+          <button className="secondary sm" onClick={saveDraft} disabled={saving || !dirty} title="Keep your work without changing the TVs">Draft</button>
+          <button className="primary sm" onClick={() => save()} disabled={saving || (!dirty && !draft)} title={draft ? "Show this on the TVs" : undefined}>{saving ? "Saving…" : draft ? "Publish" : dirty ? "Save" : "Saved"}</button>
+        </div>
       </div>
 
       {asksLeave && (
@@ -897,16 +906,16 @@ export default function MenuEditor({ menu, scopeLabel, back, ai, aiSetup, startT
         </Modal>
       )}
 
-      {/* tool rail + drawer (Canva-style) */}
+      {/* tool rail + collapsible drawer */}
       <div className="rail">
         {([["assistant", "AI", "M12 3l1.8 4.7L18.5 9.5l-4.7 1.8L12 16l-1.8-4.7L5.5 9.5l4.7-1.8zM18.5 15l.9 2.1 2.1.9-2.1.9-.9 2.1-.9-2.1-2.1-.9 2.1-.9z"], ["looks", "Looks", "M12 3a9 9 0 0 0 0 18c1.1 0 1.7-.8 1.7-1.6 0-.5-.2-.8-.4-1.1-.3-.3-.4-.6-.4-1.1 0-.9.7-1.6 1.6-1.6H16.5A4.5 4.5 0 0 0 21 11c0-4.4-4-8-9-8zM7 12.5h.01M9.5 8h.01M14.5 8h.01M17 12h.01"], ["elements", "Add", "M12 5v14M5 12h14"], ...(register ? [["register", register.provider, "M4 9l1.2-4h13.6L20 9M4 9v10h16V9M4 9h16M9 19v-5h6v5"] as const] : []), ["uploads", "Uploads", "M12 16V4M7 9l5-5 5 5M4 20h16"], ["canva", "Canva", "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM8.5 12a3.5 3.5 0 0 1 6.2-2.2M15.5 12a3.5 3.5 0 0 1-6.2 2.2"]] as const).map(([k, label, d]) => (
-          <button key={k} className={tab === k ? "on" : ""} onClick={() => setTab(k)} aria-pressed={tab === k}>
+          <button key={k} className={drawerOpen && tab === k ? "on" : ""} onClick={() => openTab(k)} aria-pressed={drawerOpen && tab === k}>
             <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d={d} /></svg>
             {label}
           </button>
         ))}
       </div>
-      <div className="drawer">
+      <div className="drawer" hidden={!drawerOpen}>
         {/* kept mounted while other tabs are open, so the chat and a running request survive a tab switch */}
         <div hidden={tab !== "assistant"} style={{ height: "100%" }}>
           <Assistant menuId={menu.id} service={ai} setup={aiSetup} getDesign={() => designRef.current}
@@ -1179,7 +1188,18 @@ export default function MenuEditor({ menu, scopeLabel, back, ai, aiSetup, startT
             onReplace={() => fileRef.current?.click()} onVideo={() => setVideoEditId(selected.id)} />
         ) : (
           <>
-            <Group title={`Slide ${slideIdx + 1}`} open>
+            <div className="panel-head">
+              <b>Design</b>
+              <span className="muted">{Math.round(zoom * 100)}%</span>
+            </div>
+            <div className="panel-empty">
+              <div className="panel-empty-ic" aria-hidden>
+                <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><rect x="4" y="4" width="16" height="16" rx="2" strokeDasharray="3 3" /></svg>
+              </div>
+              <b>No element selected</b>
+              <p className="hint" style={{ margin: 0 }}>Click any block on the canvas to edit its font, colors, or badges.</p>
+            </div>
+            <Group title={`Slide ${slideIdx + 1} settings`}>
             <div className="two">
               <div><label>Background</label><input type="color" value={/#[0-9a-f]{6}/i.exec(slide.background)?.[0] ?? "#000000"} onChange={(e) => patchSlide({ background: e.target.value }, "bg")} /></div>
               <div><label>Seconds on screen</label><input type="number" min={1} max={3600} value={slide.duration} onChange={(e) => patchSlide({ duration: Math.max(1, Math.min(3600, +e.target.value || 1)) }, "dur")} /></div>
