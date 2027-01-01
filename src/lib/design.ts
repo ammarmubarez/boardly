@@ -37,6 +37,8 @@ interface Base {
   h: number;
   /** stays where it is in the editor until it's unlocked (a full-screen picture behind the prices) */
   locked?: boolean;
+  /** shared id for grouped elements (Ctrl+G / Ctrl+Shift+G) so they select, move, and align together */
+  groupId?: string;
 }
 /** What a price table and a price list can wear besides their fonts and colours (src/lib/section-looks.ts). */
 export interface Dress {
@@ -107,6 +109,11 @@ export interface ImageEl extends Base {
   ink?: string;
   /** a suggested look set it in from the edges (see looks.ts) */
   framed?: boolean;
+  /** crop focal point (0-100%, default 50) for object-position */
+  focalX?: number;
+  focalY?: number;
+  /** dark overlay scrim (0-0.85) so menu text stays crisp over bright photos */
+  dim?: number;
 }
 export interface VideoEl extends Base {
   type: "video";
@@ -138,6 +145,11 @@ export interface VideoEl extends Base {
    *  picture (an upload's id) */
   coverAt?: number;
   poster?: string;
+  /** crop focal point (0-100%, default 50) */
+  focalX?: number;
+  focalY?: number;
+  /** dark overlay scrim (0-0.85) so menu text stays crisp over bright videos */
+  dim?: number;
 }
 
 export const VIDEO_SPEEDS = [0.5, 0.75, 1, 1.25, 1.5, 2] as const;

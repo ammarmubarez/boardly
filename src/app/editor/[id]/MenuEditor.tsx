@@ -1,5 +1,5 @@
 "use client";
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { fitDesign } from "@/lib/fit";
@@ -23,7 +23,7 @@ import { addSection, resizeSection, restyleSection, spaceRows } from "@/lib/sect
 import type { Kept } from "@/lib/menu-save";
 import { FollowsRegister, RegisterTab, useRegister, type RegisterState } from "./Register";
 import { SectionDesigns, useTone } from "./SectionDesigns";
-import { BezelOverlay, EditorPowerBar, RowBadgePicker } from "./EditorTools";
+import { BezelOverlay, CanvasContextMenu, EditorPowerBar, RowBadgePicker } from "./EditorTools";
 import { AlignButtons, Nudge, SnapLines, StageTools, useSnapSettings } from "./Arrange";
 import { alignBoxes, boundsOf, snapEdge, snapMove, stepTo, type AlignTo, type Box, type Guide } from "@/lib/snap";
 
@@ -39,7 +39,38 @@ const fingerHandles = (w: number, h: number): Handle[] =>
   w < 60 && h < 60 ? ["se"] : h < 60 ? (w > 110 ? ["w", "s", "e"] : ["w", "e"]) : w < 60 ? ["n", "s"]
     : ["nw", "ne", "sw", "se", ...(w > 130 ? ["n", "s"] as Handle[] : []), ...(h > 130 ? ["w", "e"] as Handle[] : [])];
 
-const clone = <T,>(v: T): T => JSON.parse(JSON.stringify(v));
+/** Native structuredClone (#6) avoids JSON string allocation on copies and inserts. */
+const clone = <T,>(v: T): T => (typeof structuredClone === "function" ? structuredClone(v) : JSON.parse(JSON.stringify(v)));
+
+/** Memoized slide thumbnail (#3) with drag-to-reorder (#17). */
+const SlideThumb = memo(function SlideThumb({
+  slide, index, selected, cv, onSelect, onReorder,
+}: {
+  slide: Slide; index: number; selected: boolean; cv: Canvas;
+  onSelect: (idx: number) => void; onReorder: (from: number, to: number) => void;
+}) {
+  return (
+    <button
+      draggable
+      onDragStart={(e) => { e.dataTransfer.setData("text/x-boardly-slide", String(index)); e.dataTransfer.effectAllowed = "move"; }}
+      onDragOver={(e) => { if (e.dataTransfer.types.includes("text/x-boardly-slide")) { e.preventDefault(); e.dataTransfer.dropEffect = "move"; } }}
+      onDrop={(e) => {
+        const raw = e.dataTransfer.getData("text/x-boardly-slide");
+        if (raw === "") return;
+        e.preventDefault();
+        const from = Number(raw);
+        if (Number.isInteger(from) && from !== index) onReorder(from, index);
+      }}
+      className={`thumb ${selected ? "sel" : ""}`}
+      onClick={() => onSelect(index)}
+      aria-label={`Slide ${index + 1}`}
+      title="Click to edit, drag to reorder slides"
+    >
+      <span className="n">{index + 1} · {slide.duration}s{sceneIndex(slide, cv.w, cv.h) >= 0 ? " · scene" : ""}</span>
+      <SlideView slide={slide} scale={Math.min(150 / cv.w, 84 / cv.h)} playVideo={false} canvas={cv} />
+    </button>
+  );
+});
 
 interface Props {
   /** unfinished work saved earlier: the editor opens on it, not on what the TVs show */
@@ -211,6 +242,17 @@ export default function MenuEditor({ menu, scopeLabel, back, ai, aiSetup, startT
     else { setTab(k); setDrawerOpen(true); }
   };
   const [dropping, setDropping] = useState(false);
+  const [dragOffset, setDragOffset] = useState<{ ids: Set<string>; dx: number; dy: number } | null>(null);
+  const [spacePan, setSpacePan] = useState(false);
+  const [panning, setPanning] = useState(false);
+  const [ctxMenu, setCtxMenu] = useState<{ x: number; y: number; elId: string | null } | null>(null);
+  const [findOpen, setFindOpen] = useState(false);
+  const [asksRevert, setAsksRevert] = useState(false);
+  const [recovery, setRecovery] = useState<{ design: Design; name: string; at: number } | null>(null);
+  const [autosavedAt, setAutosavedAt] = useState<number | null>(null);
+  const copiedStyleRef = useRef<Record<string, unknown> | null>(null);
+  const frozenSlidesRef = useRef<Slide[]>(design.slides);
+  if (!moving) frozenSlidesRef.current = design.slides;
   const reg = useRegister(menu.id, register?.store ?? null);
 
   const stageRef = useRef<HTMLDivElement>(null);
@@ -460,8 +502,232 @@ export default function MenuEditor({ menu, scopeLabel, back, ai, aiSetup, startT
   };
   const discardDraft = async () => {
     try { await api("DELETE", `/api/menus/${menu.id}/draft`); } catch (e: any) { return flash(e.message || "The draft wasn't discarded"); }
+    try { localStorage.removeItem(`boardly.recovery.${menu.id}`); } catch {}
     leaving.current = true; window.location.reload(); // opens on the live menu
   };
+
+  /** Revert all unsaved edits AND any cloud draft back to what is currently live on the TVs (#24 Revert). */
+  const revertToLive = async () => {
+    setAsksRevert(false);
+    if (draft) {
+      try { await api("DELETE", `/api/menus/${menu.id}/draft`); } catch (e: any) { return flash(e.message || "Could not discard draft"); }
+    }
+    const live = clone(saved.current.design);
+    undo.current.push(designRef.current);
+    redo.current = [];
+    designRef.current = live;
+    setDesign(live);
+    setName(saved.current.name);
+    setSlideIdx((i) => Math.min(i, live.slides.length - 1));
+    setSelectedId(null);
+    setEditingId(null);
+    setDraft(null);
+    setDirty(false);
+    setAutosavedAt(null);
+    kept.current = { design: live, name: saved.current.name };
+    try { localStorage.removeItem(`boardly.recovery.${menu.id}`); } catch {}
+    flash("Reverted to live menu");
+  };
+
+  // Local crash recovery (#24): check for newer unsaved edits on mount, persist while dirty
+  const recoveryKey = `boardly.recovery.${menu.id}`;
+  useEffect(() => {
+    try {
+      const raw = localStorage.getItem(recoveryKey);
+      if (!raw) return;
+      const parsed = JSON.parse(raw) as { design?: Design; name?: string; at?: number };
+      if (parsed?.design?.slides?.length && parsed.at && Date.now() - parsed.at < 7 * 86_400_000) {
+        if (JSON.stringify(parsed.design) !== JSON.stringify(designRef.current)) {
+          setRecovery({ design: parsed.design, name: parsed.name || name, at: parsed.at });
+        }
+      }
+    } catch {}
+  }, [recoveryKey]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
+    if (!dirty) {
+      try { localStorage.removeItem(recoveryKey); } catch {}
+      return;
+    }
+    const t = setTimeout(() => {
+      try { localStorage.setItem(recoveryKey, JSON.stringify({ design: designRef.current, name, at: Date.now() })); } catch {}
+    }, 1500);
+    return () => clearTimeout(t);
+  }, [dirty, design, name, recoveryKey]);
+
+  // Autosave cloud draft every 15s while dirty & idle (#24)
+  const saveDraftRef = useRef(saveDraft);
+  saveDraftRef.current = saveDraft;
+  useEffect(() => {
+    if (!dirty || moving || saving) return;
+    const t = setTimeout(async () => {
+      const ok = await saveDraftRef.current();
+      if (ok) setAutosavedAt(Date.now());
+    }, 15_000);
+    return () => clearTimeout(t);
+  }, [dirty, moving, saving, design, name]);
+
+  // Copy / Paste across slides & menus (#12)
+  const CLIP_KEY = "boardly.clipboard.v1";
+  const copySelected = useCallback(() => {
+    const list = many.length > 0 ? unitsOf(many).flat() : selected ? whole(selected.id) : [];
+    if (!list.length) return;
+    try { localStorage.setItem(CLIP_KEY, JSON.stringify(list)); } catch {}
+    flash(`Copied ${list.length} item${list.length === 1 ? "" : "s"}`);
+  }, [many, selected, flash]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const pasteClipboard = useCallback(() => {
+    try {
+      const raw = localStorage.getItem(CLIP_KEY);
+      if (!raw) return;
+      const items = JSON.parse(raw) as El[];
+      if (!Array.isArray(items) || !items.length) return;
+      const groupMap = new Map<string, string>();
+      const fresh = items.map((el) => {
+        const copy = clone(el);
+        copy.id = uid();
+        copy.x = Math.min(cv.w - 40, Math.max(0, (copy.x ?? 40) + 28));
+        copy.y = Math.min(cv.h - 40, Math.max(0, (copy.y ?? 40) + 28));
+        if (copy.groupId) {
+          if (!groupMap.has(copy.groupId)) groupMap.set(copy.groupId, uid());
+          copy.groupId = groupMap.get(copy.groupId);
+        }
+        return copy;
+      });
+      change((d) => ({ slides: d.slides.map((s, i) => (i === slideIdx ? { ...s, elements: [...s.elements, ...fresh] } : s)) }), "paste");
+      if (fresh.length === 1) setSelectedId(fresh[0].id);
+      else pickMany(fresh.map((f) => f.id));
+      flash(`Pasted ${fresh.length} item${fresh.length === 1 ? "" : "s"}`);
+    } catch {}
+  }, [cv.w, cv.h, slideIdx, change, flash]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Copy Style / Paste Style (#13)
+  const copyStyle = useCallback(() => {
+    if (!selected) return;
+    const style: Record<string, unknown> = {};
+    for (const k of ["fontFamily", "fontSize", "fontWeight", "color", "align", "titleSize", "itemSize", "titleColor", "headerColor", "priceColor", "colWidth", "uppercase", "titleGlow", "titleFont", "panel", "rowLine", "fill", "radius", "opacity", "dim"] as const) {
+      if (k in selected && (selected as any)[k] !== undefined) style[k] = clone((selected as any)[k]);
+    }
+    copiedStyleRef.current = style;
+    flash("Style copied (Ctrl+Alt+V to paste)");
+  }, [selected, flash]);
+
+  const pasteStyle = useCallback(() => {
+    const style = copiedStyleRef.current;
+    if (!style) return;
+    const targets = many.length > 0 ? unitsOf(many).flat() : selected ? [selected] : [];
+    if (!targets.length) return;
+    const updated = targets.map((t) => {
+      const next: any = { ...t };
+      for (const [k, v] of Object.entries(style)) {
+        if (k in t || (t.type === "table" || t.type === "menu") && ["titleFont", "panel", "rowLine", "titleGlow"].includes(k)) {
+          next[k] = clone(v);
+        }
+      }
+      if (next.type === "table") next.h = tableHeight(next);
+      return next as El;
+    });
+    putEls(updated, "paste-style");
+    flash("Style applied");
+  }, [many, selected, flash]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Group / Ungroup (#15)
+  const groupSelected = useCallback(() => {
+    const targets = unitsOf(picked).flat().filter((e) => !e.locked);
+    if (targets.length < 2) return;
+    const gid = uid();
+    putEls(targets.map((e) => ({ ...e, groupId: gid })), "group");
+    setSelectedId(targets[0].id);
+    flash(`Grouped ${targets.length} elements`);
+  }, [picked, flash]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const ungroupSelected = useCallback(() => {
+    const targets = many.length > 0 ? unitsOf(many).flat() : selected ? whole(selected.id) : [];
+    const grouped = targets.filter((e) => e.groupId);
+    if (!grouped.length) return;
+    putEls(grouped.map((e) => { const c = { ...e }; delete c.groupId; return c; }), "ungroup");
+    flash("Ungrouped");
+  }, [many, selected, flash]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Equalize all tables/menus on the current slide (#16)
+  const equalizeTables = useCallback(() => {
+    const src = (selected && (selected.type === "table" || selected.type === "menu") ? selected : slide.elements.find((e) => e.type === "table" || e.type === "menu")) as TableEl | MenuEl | undefined;
+    if (!src) return;
+    const updated = slide.elements
+      .filter((e): e is TableEl | MenuEl => e.type === "table" || e.type === "menu")
+      .map((e) => {
+        const base: any = {
+          ...e,
+          fontFamily: src.fontFamily,
+          titleSize: src.titleSize,
+          itemSize: src.itemSize,
+          titleColor: src.titleColor,
+          color: src.color,
+          priceColor: src.priceColor,
+          ...(src.titleFont ? { titleFont: src.titleFont } : {}),
+          ...(src.panel ? { panel: clone(src.panel) } : {}),
+          ...(src.rowLine ? { rowLine: src.rowLine } : {}),
+        };
+        if (e.type === "table" && src.type === "table") {
+          base.headerColor = src.headerColor;
+          base.colWidth = src.colWidth;
+          base.uppercase = src.uppercase;
+          base.titleGlow = src.titleGlow;
+          base.h = tableHeight(base);
+        }
+        return base as El;
+      });
+    putEls(updated, "equalize");
+    flash(`Matched style across ${updated.length} tables`);
+  }, [selected, slide.elements, flash]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Drag-to-reorder slides (#17)
+  const reorderSlide = useCallback((from: number, to: number) => {
+    change((d) => {
+      const next = [...d.slides];
+      const [moved] = next.splice(from, 1);
+      if (!moved) return d;
+      next.splice(to, 0, moved);
+      return { slides: next };
+    }, "reorder-slide");
+    setSlideIdx(to);
+  }, [change]);
+
+  // Find & Replace across all slides (#18)
+  const replaceAllText = useCallback((find: string, rep: string, matchCase: boolean): number => {
+    const q = find.trim();
+    if (!q) return 0;
+    const esc = q.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const re = new RegExp(esc, matchCase ? "g" : "gi");
+    let count = 0;
+    const sub = (s: string) => s.replace(re, () => { count++; return rep; });
+    change((d) => ({
+      slides: d.slides.map((sl) => ({
+        ...sl,
+        elements: sl.elements.map((el) => {
+          if (el.type === "text") return { ...el, text: sub(el.text) };
+          if (el.type === "table") {
+            const next: TableEl = {
+              ...el,
+              title: sub(el.title),
+              columns: el.columns.map((c) => ({ ...c, label: sub(c.label), ...(c.group ? { group: sub(c.group) } : {}) })),
+              rows: el.rows.map((r) => ({ ...r, name: sub(r.name), ...(r.note ? { note: sub(r.note) } : {}), prices: r.prices.map(sub) })),
+            };
+            return { ...next, h: tableHeight(next) };
+          }
+          if (el.type === "menu") {
+            return {
+              ...el,
+              title: sub(el.title),
+              items: el.items.map((it) => ({ ...it, name: sub(it.name), price: sub(it.price), ...(it.description ? { description: sub(it.description) } : {}) })),
+            };
+          }
+          return el;
+        }),
+      })),
+    }), "find-replace");
+    return count;
+  }, [change]);
   useEffect(() => {
     if (opened && !opened.behind) flash(`This is a draft. The TVs still show the menu as it was.${opened.prices ? ` ${opened.prices === 1 ? "1 price" : `${opened.prices} prices`} changed since, and ${opened.prices === 1 ? "is" : "are"} updated here.` : ""}`);
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
@@ -631,9 +897,41 @@ export default function MenuEditor({ menu, scopeLabel, back, ai, aiSetup, startT
     }
     return top;
   }
+  /** Pan the zoomed canvas by dragging with Space held or middle mouse button (#11). */
+  function startPan(e: React.PointerEvent) {
+    const el = stageRef.current;
+    if (!el) return;
+    e.preventDefault(); e.stopPropagation();
+    const sx = e.clientX, sy = e.clientY, sl = el.scrollLeft, st = el.scrollTop, pointer = e.pointerId;
+    setPanning(true);
+    let raf = 0, lastEv: PointerEvent | null = null;
+    const flush = () => {
+      raf = 0;
+      if (!lastEv) return;
+      el.scrollLeft = sl - (lastEv.clientX - sx);
+      el.scrollTop = st - (lastEv.clientY - sy);
+    };
+    const move = (ev: PointerEvent) => {
+      if (ev.pointerId !== pointer) return;
+      lastEv = ev;
+      if (!raf) raf = requestAnimationFrame(flush);
+    };
+    const up = (ev: PointerEvent) => {
+      if (ev.pointerId !== pointer) return;
+      if (raf) cancelAnimationFrame(raf);
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", up);
+      window.removeEventListener("pointercancel", up);
+      setPanning(false);
+    };
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", up);
+    window.addEventListener("pointercancel", up);
+  }
   /** A press on the slide: on something, on the picture behind it, or on nothing. */
   function press(e: React.PointerEvent, top: El | null) {
     if (!e.isPrimary) return; // a second finger
+    if (spacePan || e.button === 1) return startPan(e);
     if (e.button > 0) return;
     const el = meant(e, top);
     if (el?.id !== editingId) setEditingId(null);
@@ -645,7 +943,7 @@ export default function MenuEditor({ menu, scopeLabel, back, ai, aiSetup, startT
     }
     pickAround(e, el, adds);
   }
-  /** Follow this finger (or the mouse) until it lets go. `end` hears whether it was a drag or only a tap. */
+  /** Follow this finger (or the mouse) until it lets go, coalescing pointer moves to animation frames (#5). */
   function follow(e: React.PointerEvent, onMove: (dx: number, dy: number, ev: PointerEvent) => void, onEnd: (dragged: boolean, ev: PointerEvent) => void) {
     e.preventDefault(); e.stopPropagation();
     // preventDefault keeps the focus where it was: leave a field in the panel, so Delete and the arrow keys act on the element
@@ -654,15 +952,25 @@ export default function MenuEditor({ menu, scopeLabel, back, ai, aiSetup, startT
     const sx = e.clientX, sy = e.clientY, pointer = e.pointerId;
     // a hand always wobbles a little: a tap must not nudge what it picks
     const slack = e.pointerType === "touch" ? 6 : 3;
-    let dragged = false;
+    let dragged = false, raf = 0, pending: PointerEvent | null = null;
+    const flush = () => {
+      raf = 0;
+      const ev = pending;
+      if (!ev) return;
+      pending = null;
+      onMove((ev.clientX - sx) / scale, (ev.clientY - sy) / scale, ev);
+    };
     const move = (ev: PointerEvent) => {
       if (ev.pointerId !== pointer) return;
       if (!dragged && Math.hypot(ev.clientX - sx, ev.clientY - sy) < slack) return;
       dragged = true;
-      onMove((ev.clientX - sx) / scale, (ev.clientY - sy) / scale, ev);
+      pending = ev;
+      if (!raf) raf = requestAnimationFrame(flush);
     };
     const up = (ev: PointerEvent) => {
       if (ev.pointerId !== pointer) return;
+      if (raf) { cancelAnimationFrame(raf); raf = 0; }
+      if (pending) { flush(); }
       window.removeEventListener("pointermove", move);
       window.removeEventListener("pointerup", up); window.removeEventListener("pointercancel", up);
       setGuides([]); setMarquee(null); setMoving(false);
@@ -695,15 +1003,26 @@ export default function MenuEditor({ menu, scopeLabel, back, ai, aiSetup, startT
   };
   // one drag is one step of Undo, however long it's held still
   const dragPut = (list: El[]) => { if (lastKey.current?.key === "drag") lastKey.current.t = Date.now(); putEls(list, "drag"); };
-  /** Drags what was given together, snapping their outline. */
+  /** Drags what was given together using GPU translate3d (#1), committing once on release. */
   function dragAll(e: React.PointerEvent, all: El[], onTap: (ev: PointerEvent) => void) {
-    const o = boundsOf(all), others = around(all.map((x) => x.id)), type = { pointerType: e.pointerType };
+    const o = boundsOf(all), ids = new Set(all.map((x) => x.id)), others = around([...ids]), type = { pointerType: e.pointerType };
+    let lastDx = 0, lastDy = 0;
     lastKey.current = null;
     follow(e, (dx, dy, ev) => {
       const to = snapMove({ ...o, x: o.x + dx, y: o.y + dy }, others, cv, snapNow(type, ev));
+      lastDx = Math.round(to.x - o.x);
+      lastDy = Math.round(to.y - o.y);
       setMoving(true); setGuides(to.guides);
-      dragPut(all.map((q) => ({ ...q, x: Math.round(q.x + to.x - o.x), y: Math.round(q.y + to.y - o.y) })));
-    }, (dragged, ev) => { lastKey.current = null; if (!dragged) onTap(ev); });
+      setDragOffset({ ids, dx: lastDx, dy: lastDy });
+    }, (dragged, ev) => {
+      setDragOffset(null);
+      lastKey.current = null;
+      if (dragged && (lastDx || lastDy)) {
+        putEls(all.map((q) => ({ ...q, x: Math.round(q.x + lastDx), y: Math.round(q.y + lastDy) })), "drag");
+      } else if (!dragged) {
+        onTap(ev);
+      }
+    });
   }
   function dragMany(e: React.PointerEvent, el: El, adds: boolean, on: boolean) {
     // pressing one that isn't picked yet adds it at once, so it comes along when dragged
@@ -775,16 +1094,23 @@ export default function MenuEditor({ menu, scopeLabel, back, ai, aiSetup, startT
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement;
-      const typing = t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.tagName === "SELECT";
+      const typing = t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.tagName === "SELECT" || t.isContentEditable;
       const mod = e.metaKey || e.ctrlKey;
-      if (e.key === "Escape") { setPreview(false); setEditingId(null); if (many.length) setPicked([]); return; }
+      if (e.key === "Escape") { setPreview(false); setEditingId(null); setCtxMenu(null); setFindOpen(false); if (many.length) setPicked([]); return; }
       if (mod && e.key.toLowerCase() === "s") { e.preventDefault(); save(); return; }
       if (mod && (e.key === "=" || e.key === "+")) { e.preventDefault(); setZoom((z) => Math.min(3.5, Math.round((z + 0.25) * 100) / 100)); return; }
       if (mod && e.key === "-") { e.preventDefault(); setZoom((z) => Math.max(0.5, Math.round((z - 0.25) * 100) / 100)); return; }
       if (mod && e.key === "0") { e.preventDefault(); setZoom(1); return; }
       if (typing) return;
+      if (e.code === "Space" && !e.repeat) { e.preventDefault(); setSpacePan(true); return; }
+      if (mod && e.key.toLowerCase() === "f") { e.preventDefault(); setFindOpen(true); return; }
       if (mod && e.key.toLowerCase() === "z") { e.preventDefault(); e.shiftKey ? doRedo() : doUndo(); return; }
       if (mod && e.key.toLowerCase() === "a") { e.preventDefault(); pickMany(slide.elements.filter((x) => !isBack(x)).map((x) => x.id)); return; }
+      if (mod && e.altKey && e.key.toLowerCase() === "c") { e.preventDefault(); copyStyle(); return; }
+      if (mod && e.altKey && e.key.toLowerCase() === "v") { e.preventDefault(); pasteStyle(); return; }
+      if (mod && !e.altKey && e.key.toLowerCase() === "c") { e.preventDefault(); copySelected(); return; }
+      if (mod && !e.altKey && e.key.toLowerCase() === "v") { e.preventDefault(); pasteClipboard(); return; }
+      if (mod && e.key.toLowerCase() === "g") { e.preventDefault(); if (e.shiftKey) ungroupSelected(); else groupSelected(); return; }
       const arrow = ({ ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] } as const)[e.key as "ArrowLeft"];
       if (many.length) {
         if (mod && e.key.toLowerCase() === "d") { e.preventDefault(); duplicateMany(); }
@@ -799,8 +1125,16 @@ export default function MenuEditor({ menu, scopeLabel, back, ai, aiSetup, startT
       if (e.key === "Delete" || e.key === "Backspace") { e.preventDefault(); removeEl(selectedId); return; }
       if (arrow) { e.preventDefault(); nudge(arrow[0], arrow[1], e.shiftKey); }
     };
+    const onKeyUp = (e: KeyboardEvent) => { if (e.code === "Space") setSpacePan(false); };
+    const onBlur = () => setSpacePan(false);
     window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    window.addEventListener("keyup", onKeyUp);
+    window.addEventListener("blur", onBlur);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      window.removeEventListener("keyup", onKeyUp);
+      window.removeEventListener("blur", onBlur);
+    };
   });
 
   useEffect(() => {
@@ -887,10 +1221,27 @@ export default function MenuEditor({ menu, scopeLabel, back, ai, aiSetup, startT
             Preview
           </button>
           <button className={panelOpen ? "secondary sm on" : "secondary sm"} onClick={() => setPanelOpen((o) => !o)} title="Show or hide the right properties panel" aria-pressed={panelOpen}>Panel</button>
+          {(dirty || draft) && (
+            <button className="secondary sm" onClick={() => setAsksRevert(true)} disabled={saving} title="Discard all unsaved edits and draft changes, restoring what TVs currently show">Revert</button>
+          )}
+          {autosavedAt && !dirty && <span className="muted" style={{ fontSize: 11.5, padding: "0 4px" }} title="Draft automatically saved">Autosaved</span>}
           <button className="secondary sm" onClick={saveDraft} disabled={saving || !dirty} title="Keep your work without changing the TVs">Draft</button>
           <button className="primary sm" onClick={() => save()} disabled={saving || (!dirty && !draft)} title={draft ? "Show this on the TVs" : undefined}>{saving ? "Saving…" : draft ? "Publish" : dirty ? "Save" : "Saved"}</button>
         </div>
       </div>
+
+      {asksRevert && (
+        <Modal open onClose={() => setAsksRevert(false)} title="Revert to the live menu?" width={460}
+          footer={<>
+            <button type="button" className="secondary" onClick={() => setAsksRevert(false)}>Keep editing</button>
+            <span className="sp" />
+            <button type="button" className="danger" onClick={revertToLive}>Revert to live</button>
+          </>}>
+          <p className="dialog-lead" style={{ margin: 0 }}>
+            This discards {draft ? "your draft and " : ""}all unsaved changes in the editor and restores the exact version currently showing on your TVs. (You can still press Undo if you change your mind.)
+          </p>
+        </Modal>
+      )}
 
       {asksLeave && (
         <Modal open onClose={() => setAsksLeave(false)} title="Your changes aren't saved" width={460}
@@ -1051,10 +1402,38 @@ export default function MenuEditor({ menu, scopeLabel, back, ai, aiSetup, startT
 
       {/* canvas */}
       <div className={`stage${dropping ? " drop" : ""}`} ref={stageRef}
-        onPointerDown={(e) => { const t = e.target as HTMLElement; if (t === e.currentTarget && e.pointerType === "mouse") press(e, null); else if (!t.closest("[data-el]") && !t.closest("[data-tb]")) { setSelectedId(null); setEditingId(null); } }}
+        style={{ cursor: panning ? "grabbing" : spacePan ? "grab" : undefined }}
+        onPointerDown={(e) => {
+          if (spacePan || e.button === 1) return startPan(e);
+          const t = e.target as HTMLElement;
+          if (t === e.currentTarget && e.pointerType === "mouse") press(e, null);
+          else if (!t.closest("[data-el]") && !t.closest("[data-tb]")) { setSelectedId(null); setEditingId(null); }
+        }}
+        onContextMenu={(e) => {
+          const t = e.target as HTMLElement;
+          if (t.closest("[data-tb]") || editing) return;
+          e.preventDefault();
+          setCtxMenu({ x: e.clientX, y: e.clientY, elId: null });
+        }}
         onDragOver={(e) => { if (e.dataTransfer.types.includes("Files")) { e.preventDefault(); setDropping(true); } }}
         onDragLeave={() => setDropping(false)}
         onDrop={(e) => { e.preventDefault(); setDropping(false); if (e.dataTransfer.files.length) handleFiles(e.dataTransfer.files, false); }}>
+        {recovery && (
+          <div style={{ display: "flex", alignItems: "center", gap: 10, padding: "8px 14px", marginBottom: 10, borderRadius: 10, background: "var(--surface)", border: "1px solid var(--brand, #006aff)", boxShadow: "0 4px 16px rgba(0,0,0,0.14)", fontSize: 13 }}>
+            <span>Recovered unsaved edits from {new Date(recovery.at).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" })}.</span>
+            <button type="button" className="primary sm" onClick={() => {
+              change(() => withIds(recovery.design), "recover");
+              setName(recovery.name);
+              setSlideIdx((i) => Math.min(i, recovery.design.slides.length - 1));
+              setRecovery(null);
+              flash("Restored recovered edits");
+            }}>Restore</button>
+            <button type="button" className="secondary sm" onClick={() => {
+              try { localStorage.removeItem(recoveryKey); } catch {}
+              setRecovery(null);
+            }}>Dismiss</button>
+          </div>
+        )}
         {(() => {
           // a slide that is only one big picture: its words and prices are pixels, so offer to rebuild it
           const pic = slide.elements.length === 1 && slide.elements[0].type === "image" ? slide.elements[0] : null;
@@ -1067,7 +1446,7 @@ export default function MenuEditor({ menu, scopeLabel, back, ai, aiSetup, startT
           {/* keyed by the last transition shown, so picking one replays it (and nothing restarts when it ends) */}
           <div key={demoSeq.current} className={demo ? `tr-layer tr-in tr-${demo.style}` : undefined}
             style={demo ? ({ "--tr": `${demo.seconds}s` } as React.CSSProperties) : undefined}>
-          <SlideView slide={slide} scale={scale} hideId={editing?.id} effects canvas={cv}>
+          <SlideView slide={slide} scale={scale} hideId={editing?.id} effects canvas={cv} dragOffset={dragOffset}>
             {/* where one TV ends and the next begins, on a menu spread over several TVs */}
             {Array.from({ length: cv.across - 1 }, (_, i) => (
               <div key={`tv-${i}`} className="tv-seam" style={{ left: (i + 1) * cv.tvW, borderLeftWidth: 2 / scale }} />
@@ -1075,8 +1454,19 @@ export default function MenuEditor({ menu, scopeLabel, back, ai, aiSetup, startT
             {/* the slide itself: drag here to pick what's inside the box you draw */}
             <div data-el style={{ position: "absolute", inset: 0 }} onPointerDown={(e) => press(e, null)} />
             {slide.elements.map((el) => el.id === editing?.id ? null : (
-              <div key={el.id} data-el style={{ position: "absolute", left: el.x, top: el.y, width: el.w, height: el.h, cursor: el.locked || (isBack(el) && selectedId !== el.id) ? "default" : "move" }}
-                onPointerDown={(e) => press(e, el)} onDoubleClick={(e) => { const it = meant(e, el); if (it && !several) enterEdit(it); }} />
+              <div key={el.id} data-el style={{
+                position: "absolute", left: el.x, top: el.y, width: el.w, height: el.h,
+                cursor: panning ? "grabbing" : spacePan ? "grab" : el.locked || (isBack(el) && selectedId !== el.id) ? "default" : "move",
+                transform: dragOffset && dragOffset.ids.has(el.id) ? `translate3d(${dragOffset.dx}px, ${dragOffset.dy}px, 0)` : undefined,
+              }}
+                onPointerDown={(e) => press(e, el)}
+                onDoubleClick={(e) => { const it = meant(e, el); if (it && !several) enterEdit(it); }}
+                onContextMenu={(e) => {
+                  e.preventDefault(); e.stopPropagation();
+                  const it = meant(e, el);
+                  if (it && !picked.includes(it.id)) setSelectedId(it.id);
+                  setCtxMenu({ x: e.clientX, y: e.clientY, elId: it?.id ?? null });
+                }} />
             ))}
             {editing && (
               <div data-el onPointerDown={(e) => e.stopPropagation()}
@@ -1086,9 +1476,17 @@ export default function MenuEditor({ menu, scopeLabel, back, ai, aiSetup, startT
                 {editing.type === "menu" && <EditableMenu el={editing} commit={commitAny(editing.id)} />}
               </div>
             )}
-            {many.length > 0 && unitsOf(many).map((u) => { const b = boundsOf(u); return <div key={u[0].id} style={{ position: "absolute", left: b.x, top: b.y, width: b.w, height: b.h, outline: `${2 / scale}px solid #006aff`, pointerEvents: "none" }} />; })}
+            {many.length > 0 && unitsOf(many).map((u) => {
+              const b = boundsOf(u);
+              const shift = dragOffset && u.some((x) => dragOffset.ids.has(x.id)) ? `translate3d(${dragOffset.dx}px, ${dragOffset.dy}px, 0)` : undefined;
+              return <div key={u[0].id} style={{ position: "absolute", left: b.x, top: b.y, width: b.w, height: b.h, outline: `${2 / scale}px solid #006aff`, pointerEvents: "none", transform: shift }} />;
+            })}
             {selected && (
-              <div style={{ position: "absolute", left: selected.x, top: selected.y, width: selected.w, height: selected.h, outline: `${2 / scale}px solid #006aff`, pointerEvents: "none" }}>
+              <div style={{
+                position: "absolute", left: selected.x, top: selected.y, width: selected.w, height: selected.h,
+                outline: `${2 / scale}px solid #006aff`, pointerEvents: "none",
+                transform: dragOffset && dragOffset.ids.has(selected.id) ? `translate3d(${dragOffset.dx}px, ${dragOffset.dy}px, 0)` : undefined,
+              }}>
                 {!editing && !selected.locked && HANDLES.map((hd) => {
                   // for a finger: a bigger area around each dot, pushed outwards so small elements can still be moved
                   if (touch) {
@@ -1122,6 +1520,7 @@ export default function MenuEditor({ menu, scopeLabel, back, ai, aiSetup, startT
               <div className="fbar" data-tb style={{ left: Math.max(0, Math.min(b.x * scale, cv.w * scale - (touch ? 462 : 362))), top: touch ? Math.max(-62, b.y * scale - 62) : b.y * scale - 54 }} onPointerDown={(e) => e.stopPropagation()}>
                 <AlignButtons count={unitsOf(many).length} onAlign={align} />
                 <span className="sepv" />
+                <button onClick={groupSelected} title="Group (Ctrl+G)" aria-label="Group">⊞</button>
                 <button onClick={duplicateMany} title="Duplicate (Ctrl+D)" aria-label="Duplicate">⧉</button>
                 <button onClick={removeMany} title="Delete" aria-label="Delete">🗑</button>
               </div>
@@ -1144,6 +1543,7 @@ export default function MenuEditor({ menu, scopeLabel, back, ai, aiSetup, startT
           liveDesign={saved.current.design}
           currentDesign={design}
           selected={selected}
+          moving={moving}
           zoom={zoom}
           onZoom={setZoom}
           bezels={bezels}
@@ -1164,7 +1564,7 @@ export default function MenuEditor({ menu, scopeLabel, back, ai, aiSetup, startT
             flash(replacement.length > 1 ? "Split into 2 balanced columns" : "Auto-reflowed to fit TV");
           }}
           onInsertElement={(raw) => {
-            const copy = { ...JSON.parse(JSON.stringify(raw)), id: uid(), x: Math.min(cv.w - 200, (raw.x ?? 80) + 24), y: Math.min(cv.h - 120, (raw.y ?? 80) + 24) };
+            const copy = { ...clone(raw), id: uid(), x: Math.min(cv.w - 200, (raw.x ?? 80) + 24), y: Math.min(cv.h - 120, (raw.y ?? 80) + 24) };
             change((d) => ({ slides: d.slides.map((s, i) => i !== slideIdx ? s : { ...s, elements: [...s.elements, copy] }) }), "lib-insert");
             setSelectedId(copy.id);
           }}
@@ -1174,16 +1574,57 @@ export default function MenuEditor({ menu, scopeLabel, back, ai, aiSetup, startT
             else if (selected.type === "text") patchEl(selected.id, { color: hex });
             else if (selected.type === "table" || selected.type === "menu") patchEl(selected.id, { titleColor: hex });
           }}
+          onEqualizeTables={equalizeTables}
+          findOpen={findOpen}
+          onFindOpen={setFindOpen}
+          onReplaceAll={replaceAllText}
         />
       </div>
 
+      {ctxMenu && (() => {
+        const target = ctxMenu.elId ? slide.elements.find((x) => x.id === ctxMenu.elId) ?? selected : selected;
+        const hasTarget = many.length > 0 || !!target;
+        const targets = many.length > 0 ? unitsOf(many).flat() : target ? whole(target.id) : [];
+        let hasClip = false;
+        try { hasClip = !!localStorage.getItem(CLIP_KEY); } catch {}
+        return (
+          <CanvasContextMenu
+            x={ctxMenu.x}
+            y={ctxMenu.y}
+            hasTarget={hasTarget}
+            canPaste={hasClip}
+            canPasteStyle={!!copiedStyleRef.current}
+            canGroup={many.length > 1}
+            canUngroup={targets.some((t) => !!t.groupId)}
+            isLocked={!!target?.locked}
+            onClose={() => setCtxMenu(null)}
+            onCopy={copySelected}
+            onPaste={pasteClipboard}
+            onDuplicate={() => (many.length > 0 ? duplicateMany() : target && duplicateEl(target.id))}
+            onCopyStyle={copyStyle}
+            onPasteStyle={pasteStyle}
+            onGroup={groupSelected}
+            onUngroup={ungroupSelected}
+            onToggleLock={() => target && patchEl(target.id, { locked: !target.locked || undefined })}
+            onFront={() => target && reorder(target.id, "front")}
+            onBack={() => target && reorder(target.id, "back")}
+            onDelete={() => (many.length > 0 ? removeMany() : target && removeEl(target.id))}
+          />
+        );
+      })()}
+
       {/* slides strip */}
       <div className="slides">
-        {design.slides.map((s, i) => (
-          <button key={s.id} className={`thumb ${i === slideIdx ? "sel" : ""}`} onClick={() => { setSlideIdx(i); setSelectedId(null); }} aria-label={`Slide ${i + 1}`}>
-            <span className="n">{i + 1} · {s.duration}s{sceneIndex(s, cv.w, cv.h) >= 0 ? " · scene" : ""}</span>
-            <SlideView slide={s} scale={Math.min(150 / cv.w, 84 / cv.h)} playVideo={false} canvas={cv} />
-          </button>
+        {frozenSlidesRef.current.map((s, i) => (
+          <SlideThumb
+            key={s.id}
+            slide={s}
+            index={i}
+            selected={i === slideIdx}
+            cv={cv}
+            onSelect={(idx) => { setSlideIdx(idx); setSelectedId(null); }}
+            onReorder={reorderSlide}
+          />
         ))}
         <button className="addslide" onClick={addSlide} aria-label="Add slide">+</button>
       </div>
@@ -1196,7 +1637,7 @@ export default function MenuEditor({ menu, scopeLabel, back, ai, aiSetup, startT
             <p className="hint">Drag any of them to move them all. {several ? "Tap one again to leave it out." : "Shift-click adds or leaves one out."}</p>
             <div className="arrange"><label>Line them up</label><div><AlignButtons count={unitsOf(many).length} onAlign={align} /></div></div>
             <div className="arrange"><label>Move a little</label><div><Nudge onNudge={nudge} /></div></div>
-            <div className="btnrow"><button onClick={duplicateMany}>Duplicate</button><button onClick={removeMany}>Delete</button><button onClick={() => { setPicked([]); setSeveral(false); }}>Done</button></div>
+            <div className="btnrow"><button onClick={groupSelected}>Group</button><button onClick={duplicateMany}>Duplicate</button><button onClick={removeMany}>Delete</button><button onClick={() => { setPicked([]); setSeveral(false); }}>Done</button></div>
           </>
         ) : selected ? (
           <ElementPanel onAlign={align} onNudge={nudge} el={selected} cv={cv} design={design} at={Math.min(slideIdx, design.slides.length - 1)} tone={tone} register={register?.provider ?? null} reg={reg}
@@ -1370,7 +1811,7 @@ export default function MenuEditor({ menu, scopeLabel, back, ai, aiSetup, startT
   );
 }
 
-const sectionOf = (e: El) => (e.type === "table" || e.type === "menu" ? e.group : undefined);
+const sectionOf = (e: El) => e.groupId ?? (e.type === "table" || e.type === "menu" ? e.group : undefined);
 const textual = (e: El) => e.type === "text" || e.type === "table" || e.type === "menu";
 
 // ---------------------------------------------------------------- floating toolbar (above the selection, like Canva)
@@ -1512,6 +1953,16 @@ function ElementPanel({ el, cv, design, at, tone, register, reg, onDesign, patch
             {el.type === "image" && <Num label="Corner radius" value={el.radius} min={0} onChange={(n) => patch({ radius: n })} />}
           </div>
           <div className="btnrow"><button onClick={() => patch({ x: 0, y: 0, w: cv.w, h: cv.h, fit: "cover" }, "fill")}>Fill whole slide</button></div>
+          {el.fit === "cover" && (
+            <div className="two">
+              <div className="stack"><label>Focal X <b className="val">{el.focalX ?? 50}%</b></label>
+                <input type="range" min={0} max={100} step={1} value={el.focalX ?? 50} onChange={(e) => patch({ focalX: +e.target.value === 50 ? undefined : +e.target.value }, `fx:${el.id}`)} /></div>
+              <div className="stack"><label>Focal Y <b className="val">{el.focalY ?? 50}%</b></label>
+                <input type="range" min={0} max={100} step={1} value={el.focalY ?? 50} onChange={(e) => patch({ focalY: +e.target.value === 50 ? undefined : +e.target.value }, `fy:${el.id}`)} /></div>
+            </div>
+          )}
+          <div className="stack"><label>Background dim <b className="val">{Math.round((el.dim ?? 0) * 100)}%</b></label>
+            <input type="range" min={0} max={0.85} step={0.05} value={el.dim ?? 0} onChange={(e) => patch({ dim: +e.target.value <= 0 ? undefined : +e.target.value }, `dim:${el.id}`)} /></div>
           {el.type === "image" && (
             <div className="stack"><label>Opacity</label>
               <input type="range" min={0.05} max={1} step={0.05} value={el.opacity ?? 1} onChange={(e) => patch({ opacity: +e.target.value >= 1 ? undefined : +e.target.value })} /></div>

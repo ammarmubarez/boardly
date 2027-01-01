@@ -1,5 +1,5 @@
 "use client";
-import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
+import { createContext, memo, useContext, useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import { htmlBoardDoc } from "@/lib/prices";
 import { Sparkles } from "./Sparkles";
 import { Seasonal } from "./Seasonal";
@@ -548,7 +548,7 @@ function StillFrame(props: React.VideoHTMLAttributes<HTMLVideoElement> & { src: 
   return <video ref={ref} {...props} />;
 }
 
-export function ElementContent({ el, playVideo = true }: { el: El; playVideo?: boolean }) {
+export const ElementContent = memo(function ElementContent({ el, playVideo = true }: { el: El; playVideo?: boolean }) {
   switch (el.type) {
     case "text":
       return (
@@ -566,6 +566,7 @@ export function ElementContent({ el, playVideo = true }: { el: El; playVideo?: b
     case "image": {
       const src = assetUrl(el.assetId);
       const mask = `url("${src}") center / ${el.fit} no-repeat`;
+      const pos = el.focalX !== undefined || el.focalY !== undefined ? `${el.focalX ?? 50}% ${el.focalY ?? 50}%` : undefined;
       // a logo painted in the look's colour: the picture's own shape, filled with one colour
       const img = el.ink ? (
         <div style={{ width: "100%", height: "100%", background: el.ink, WebkitMask: mask, mask,
@@ -573,22 +574,31 @@ export function ElementContent({ el, playVideo = true }: { el: El; playVideo?: b
       ) : (
         // eslint-disable-next-line @next/next/no-img-element
         <img src={src} alt="" draggable={false}
-          style={{ width: "100%", height: "100%", objectFit: el.fit, borderRadius: el.radius, display: "block",
+          style={{ width: "100%", height: "100%", objectFit: el.fit, objectPosition: pos, borderRadius: el.radius, display: "block",
             ...(el.opacity !== undefined && el.opacity < 1 ? { opacity: el.opacity } : null),
             // "screen" drops the black; the extra contrast pushes an almost-black backdrop to true black first, so no faint box is left
             ...blendStyle(el.blend) }} />
       );
-      if (!el.shine) return img;
+      if (!el.shine && !(el.dim && el.dim > 0)) return img;
       // the band is masked by the image itself, so only the artwork's own pixels light up
       return (
-        <div style={{ position: "relative", width: "100%", height: "100%" }}>
+        <div style={{ position: "relative", width: "100%", height: "100%", borderRadius: el.radius, overflow: "hidden" }}>
           {img}
-          <ShineMask sh={el.shine} mask={mask} />
+          {el.dim && el.dim > 0 ? <div aria-hidden style={{ position: "absolute", inset: 0, background: `rgba(0,0,0,${Math.min(0.85, el.dim)})`, pointerEvents: "none" }} /> : null}
+          {el.shine && <ShineMask sh={el.shine} mask={mask} />}
         </div>
       );
     }
-    case "video":
-      return playVideo ? <Video el={el} /> : <VideoStill el={el} />;
+    case "video": {
+      const inner = playVideo ? <Video el={el} /> : <VideoStill el={el} />;
+      if (!(el.dim && el.dim > 0)) return inner;
+      return (
+        <div style={{ position: "relative", width: "100%", height: "100%", borderRadius: el.radius ?? 0, overflow: "hidden" }}>
+          {inner}
+          <div aria-hidden style={{ position: "absolute", inset: 0, background: `rgba(0,0,0,${Math.min(0.85, el.dim)})`, pointerEvents: "none" }} />
+        </div>
+      );
+    }
     case "menu":
       return <MenuBlock el={el} />;
     case "table":
@@ -596,7 +606,7 @@ export function ElementContent({ el, playVideo = true }: { el: El; playVideo?: b
     case "html":
       return <HtmlBlock el={el} />;
   }
-}
+});
 
 let zoomOk: boolean | null = null;
 const canZoom = () => (zoomOk ??= typeof CSS !== "undefined" && CSS.supports("zoom", "0.5"));
@@ -606,7 +616,7 @@ const canZoom = () => (zoomOk ??= typeof CSS !== "undefined" && CSS.supports("zo
  * puts its selection handles there). `hideId` skips one element's content (the editor draws an editable copy instead).
  */
 export function SlideView({
-  slide, scale, playVideo = true, children, style, hideId, crisp = false, effects = false, canvas, part, scene = false,
+  slide, scale, playVideo = true, children, style, hideId, crisp = false, effects = false, canvas, part, scene = false, dragOffset = null,
 }: {
   slide: Slide; scale: number; playVideo?: boolean; children?: React.ReactNode; style?: CSSProperties; hideId?: string;
   /** The menu's canvas (canvasOf); 1920 × 1080 when left out. */
@@ -622,6 +632,8 @@ export function SlideView({
   effects?: boolean;
   /** The menu's video player for its scenes (Slideshow.tsx): its one video keeps playing, from file to file. */
   scene?: boolean;
+  /** GPU-accelerated live drag offset (#1) so dragging doesn't re-render the full design tree. */
+  dragOffset?: { ids: Set<string>; dx: number; dy: number } | null;
 }) {
   const fit: CSSProperties = crisp && canZoom() ? { zoom: scale } : { transform: `scale(${scale})`, transformOrigin: "0 0" };
   const W = canvas?.w ?? CANVAS_W, H = canvas?.h ?? CANVAS_H;
@@ -635,11 +647,24 @@ export function SlideView({
       <div style={{ width: W, height: H, position: "absolute", left: 0, top: 0, background: slide.background, ...fit }}>
         {effects && slide.effect?.type === "sparkles" && <Sparkles effect={slide.effect} />}
         {effects && slide.effect && slide.effect.type !== "sparkles" && <Seasonal effect={slide.effect} />}
-        {slide.elements.map((el) => (
-          <div key={el.id} style={{ position: "absolute", left: el.x, top: el.y, width: el.w, height: el.h }}>
-            {el.id !== hideId && !(covered.has(el.id)) && (scene && el.type === "video" ? <SceneVideo el={el} /> : <ElementContent el={el} playVideo={playVideo} />)}
-          </div>
-        ))}
+        {slide.elements.map((el) => {
+          const moving = dragOffset && dragOffset.ids.has(el.id);
+          return (
+            <div
+              key={el.id}
+              style={{
+                position: "absolute",
+                left: el.x,
+                top: el.y,
+                width: el.w,
+                height: el.h,
+                ...(moving ? { transform: `translate3d(${dragOffset.dx}px, ${dragOffset.dy}px, 0)`, willChange: "transform" } : null),
+              }}
+            >
+              {el.id !== hideId && !(covered.has(el.id)) && (scene && el.type === "video" ? <SceneVideo el={el} /> : <ElementContent el={el} playVideo={playVideo} />)}
+            </div>
+          );
+        })}
         {children}
       </div>
       </div>

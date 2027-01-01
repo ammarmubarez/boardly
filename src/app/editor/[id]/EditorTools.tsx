@@ -123,6 +123,7 @@ export function EditorPowerBar({
   liveDesign,
   currentDesign,
   selected,
+  moving = false,
   zoom,
   onZoom,
   bezels,
@@ -133,6 +134,10 @@ export function EditorPowerBar({
   onReflow,
   onInsertElement,
   onApplyColor,
+  onEqualizeTables,
+  findOpen = false,
+  onFindOpen,
+  onReplaceAll,
 }: {
   orgId: string;
   slide: Slide;
@@ -140,6 +145,7 @@ export function EditorPowerBar({
   liveDesign: Design;
   currentDesign: Design;
   selected: El | null;
+  moving?: boolean;
   zoom: number;
   onZoom: (z: number) => void;
   bezels: boolean;
@@ -150,16 +156,69 @@ export function EditorPowerBar({
   onReflow: (id: string, replacement: El[]) => void;
   onInsertElement: (el: El) => void;
   onApplyColor: (hex: string) => void;
+  onEqualizeTables?: () => void;
+  findOpen?: boolean;
+  onFindOpen?: (open: boolean) => void;
+  onReplaceAll?: (find: string, replace: string, matchCase: boolean) => number;
 }) {
   const [pop, setPop] = useState<"layers" | "lint" | "library" | null>(null);
   const [diffOpen, setDiffOpen] = useState(false);
   const [brandKit, setBrandKit] = useState<BrandKit | null>(null);
   const [library, setLibrary] = useState<LibraryItem[]>([]);
   const [libBusy, setLibBusy] = useState(false);
+  const [findTerm, setFindTerm] = useState("");
+  const [replaceTerm, setReplaceTerm] = useState("");
+  const [matchCase, setMatchCase] = useState(false);
+  const [replaceMsg, setReplaceMsg] = useState("");
 
-  const issues = useMemo(() => lintSlide(slide, screen), [slide, screen]);
+  // Debounced 10-foot readability linter (#4): skip during active drags and debounce 250ms
+  const [issues, setIssues] = useState(() => lintSlide(slide, screen));
+  useEffect(() => {
+    if (moving) return;
+    const t = setTimeout(() => setIssues(lintSlide(slide, screen)), 250);
+    return () => clearTimeout(t);
+  }, [slide, screen, moving]);
+
   const diff = useMemo(() => (diffOpen ? diffDesigns(liveDesign, currentDesign) : null), [diffOpen, liveDesign, currentDesign]);
   const across = screen?.across ?? 1;
+  const tableCount = useMemo(() => slide.elements.filter((e) => e.type === "table" || e.type === "menu").length, [slide.elements]);
+  const hasEyedropper = typeof window !== "undefined" && "EyeDropper" in window;
+
+  const findMatches = useMemo(() => {
+    const q = findTerm.trim();
+    if (!findOpen || !q) return 0;
+    const needle = matchCase ? q : q.toLowerCase();
+    let count = 0;
+    const scan = (s?: string) => {
+      if (!s) return;
+      const hay = matchCase ? s : s.toLowerCase();
+      let idx = 0;
+      while ((idx = hay.indexOf(needle, idx)) !== -1) { count++; idx += needle.length; }
+    };
+    for (const sl of currentDesign.slides) {
+      for (const el of sl.elements) {
+        if (el.type === "text") scan(el.text);
+        else if (el.type === "table") {
+          scan(el.title);
+          el.columns.forEach((c) => { scan(c.label); scan(c.group); });
+          el.rows.forEach((r) => { scan(r.name); scan(r.note); r.prices.forEach(scan); });
+        } else if (el.type === "menu") {
+          scan(el.title);
+          el.items.forEach((it) => { scan(it.name); scan(it.description); scan(it.price); });
+        }
+      }
+    }
+    return count;
+  }, [findOpen, findTerm, matchCase, currentDesign]);
+
+  const pickEyedropper = async () => {
+    try {
+      const ED = (window as unknown as { EyeDropper?: new () => { open: () => Promise<{ sRGBHex: string }> } }).EyeDropper;
+      if (!ED) return;
+      const res = await new ED().open();
+      if (res?.sRGBHex) onApplyColor(res.sRGBHex);
+    } catch { /* cancelled */ }
+  };
 
   useEffect(() => {
     api<BrandKit>("GET", `/api/orgs/${orgId}/brand-kit`).then(setBrandKit).catch(() => {});
@@ -248,10 +307,37 @@ export function EditorPowerBar({
         Library
       </button>
 
+      {/* Equalize All Tables (#16) */}
+      {tableCount >= 2 && onEqualizeTables && (
+        <button
+          type="button"
+          className="btn secondary sm"
+          style={{ height: 28, fontSize: 12 }}
+          title="Match font size, colors, and column widths across every price table on this slide"
+          onClick={onEqualizeTables}
+        >
+          Equalize tables
+        </button>
+      )}
+
+      {/* Find & Replace (#18) */}
+      {onFindOpen && (
+        <button type="button" className="btn secondary sm" style={{ height: 28, fontSize: 12 }} title="Find & Replace across all slides (Ctrl+F)" onClick={() => { setReplaceMsg(""); onFindOpen(true); }}>
+          Find
+        </button>
+      )}
+
       {/* Visual Diff (#15) */}
       <button type="button" className="btn secondary sm" style={{ height: 28, fontSize: 12 }} onClick={() => setDiffOpen(true)}>
         Review diff
       </button>
+
+      {/* Color Eyedropper (#22) */}
+      {selected && hasEyedropper && (
+        <button type="button" className="btn secondary sm" style={{ height: 28, fontSize: 12 }} title="Pick any color from your screen or menu photo" onClick={pickEyedropper}>
+          Eyedropper
+        </button>
+      )}
 
       {/* Brand Kit quick swatches (#10) */}
       {selected && brandKit?.colors && brandKit.colors.length > 0 && (
@@ -409,6 +495,155 @@ export function EditorPowerBar({
           </div>
         )}
       </Modal>
+
+      {/* Find & Replace Across All Slides (#18) */}
+      {onFindOpen && onReplaceAll && (
+        <Modal
+          open={findOpen}
+          onClose={() => onFindOpen(false)}
+          title="Find & replace across all slides"
+          width={440}
+          footer={
+            <>
+              <button type="button" className="btn secondary" onClick={() => onFindOpen(false)}>Close</button>
+              <span className="sp" />
+              <button
+                type="button"
+                className="btn primary"
+                disabled={!findTerm.trim() || findMatches === 0}
+                onClick={() => {
+                  const n = onReplaceAll(findTerm, replaceTerm, matchCase);
+                  setReplaceMsg(n > 0 ? `Replaced ${n} occurrence${n === 1 ? "" : "s"} across all slides.` : "No matches found.");
+                }}
+              >
+                Replace all ({findMatches})
+              </button>
+            </>
+          }
+        >
+          <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+            <div>
+              <label style={{ display: "block", fontSize: 12, color: "var(--muted)", marginBottom: 4 }}>Find text</label>
+              <input value={findTerm} onChange={(e) => { setFindTerm(e.target.value); setReplaceMsg(""); }} placeholder="e.g. 12oz or Matcha" autoFocus style={{ width: "100%" }} />
+            </div>
+            <div>
+              <label style={{ display: "block", fontSize: 12, color: "var(--muted)", marginBottom: 4 }}>Replace with</label>
+              <input value={replaceTerm} onChange={(e) => setReplaceTerm(e.target.value)} placeholder="e.g. Regular" style={{ width: "100%" }} />
+            </div>
+            <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 12.5, cursor: "pointer" }}>
+              <input type="checkbox" checked={matchCase} onChange={(e) => setMatchCase(e.target.checked)} style={{ width: "auto" }} />
+              Match exact case
+            </label>
+            <div className="muted small">
+              {findTerm.trim() ? `${findMatches} match${findMatches === 1 ? "" : "es"} across ${currentDesign.slides.length} slide${currentDesign.slides.length === 1 ? "" : "s"}.` : "Searches titles, item names, descriptions, and prices."}
+            </div>
+            {replaceMsg && <div className="ok-note" style={{ margin: 0 }}>{replaceMsg}</div>}
+          </div>
+        </Modal>
+      )}
     </div>
   );
 }
+
+/** Right-click canvas context menu (#14) */
+export function CanvasContextMenu({
+  x,
+  y,
+  hasTarget,
+  canPaste,
+  canPasteStyle,
+  canGroup,
+  canUngroup,
+  isLocked,
+  onClose,
+  onCopy,
+  onPaste,
+  onDuplicate,
+  onCopyStyle,
+  onPasteStyle,
+  onGroup,
+  onUngroup,
+  onToggleLock,
+  onFront,
+  onBack,
+  onDelete,
+}: {
+  x: number;
+  y: number;
+  hasTarget: boolean;
+  canPaste: boolean;
+  canPasteStyle: boolean;
+  canGroup: boolean;
+  canUngroup: boolean;
+  isLocked: boolean;
+  onClose: () => void;
+  onCopy: () => void;
+  onPaste: () => void;
+  onDuplicate: () => void;
+  onCopyStyle: () => void;
+  onPasteStyle: () => void;
+  onGroup: () => void;
+  onUngroup: () => void;
+  onToggleLock: () => void;
+  onFront: () => void;
+  onBack: () => void;
+  onDelete: () => void;
+}) {
+  useEffect(() => {
+    const close = () => onClose();
+    const esc = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
+    window.addEventListener("pointerdown", close);
+    window.addEventListener("keydown", esc);
+    return () => { window.removeEventListener("pointerdown", close); window.removeEventListener("keydown", esc); };
+  }, [onClose]);
+
+  const item = (label: string, shortcut: string, fn: () => void, danger = false, disabled = false) => (
+    <button
+      type="button"
+      disabled={disabled}
+      onClick={(e) => { e.stopPropagation(); fn(); onClose(); }}
+      style={{
+        display: "flex", alignItems: "center", justifyContent: "space-between", gap: 16,
+        width: "100%", padding: "7px 11px", border: 0, background: "transparent", borderRadius: 6,
+        fontSize: 12.5, textAlign: "left", cursor: disabled ? "not-allowed" : "pointer",
+        color: disabled ? "var(--faint)" : danger ? "var(--bad, #dc2626)" : "var(--ink)",
+      }}
+    >
+      <span>{label}</span>
+      {shortcut && <span style={{ fontSize: 11, color: "var(--muted)" }}>{shortcut}</span>}
+    </button>
+  );
+
+  const left = typeof window !== "undefined" ? Math.min(x, window.innerWidth - 220) : x;
+  const top = typeof window !== "undefined" ? Math.min(y, window.innerHeight - 320) : y;
+
+  return (
+    <div
+      role="menu"
+      onPointerDown={(e) => e.stopPropagation()}
+      onContextMenu={(e) => e.preventDefault()}
+      style={{
+        position: "fixed", left, top, zIndex: 60, width: 210, padding: 5,
+        background: "var(--surface)", border: "1px solid var(--line)", borderRadius: 10,
+        boxShadow: "0 12px 32px rgba(0,0,0,0.28)",
+      }}
+    >
+      {hasTarget && item("Copy", "Ctrl+C", onCopy)}
+      {item("Paste", "Ctrl+V", onPaste, false, !canPaste)}
+      {hasTarget && item("Duplicate", "Ctrl+D", onDuplicate)}
+      {hasTarget && <div style={{ height: 1, background: "var(--line)", margin: "4px 6px" }} />}
+      {hasTarget && item("Copy style", "Ctrl+Alt+C", onCopyStyle)}
+      {hasTarget && item("Paste style", "Ctrl+Alt+V", onPasteStyle, false, !canPasteStyle)}
+      {(canGroup || canUngroup) && <div style={{ height: 1, background: "var(--line)", margin: "4px 6px" }} />}
+      {canGroup && item("Group", "Ctrl+G", onGroup)}
+      {canUngroup && item("Ungroup", "Ctrl+Shift+G", onUngroup)}
+      {hasTarget && <div style={{ height: 1, background: "var(--line)", margin: "4px 6px" }} />}
+      {hasTarget && item(isLocked ? "Unlock" : "Lock", "", onToggleLock)}
+      {hasTarget && item("Bring to front", "", onFront)}
+      {hasTarget && item("Send to back", "", onBack)}
+      {hasTarget && <div style={{ height: 1, background: "var(--line)", margin: "4px 6px" }} />}
+      {hasTarget && item("Delete", "Del", onDelete, true)}
+    </div>
+  );
+}
+
