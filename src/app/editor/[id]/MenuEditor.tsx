@@ -199,6 +199,13 @@ export default function MenuEditor({ menu, scopeLabel, back, ai, aiSetup, startT
   const [videoEditId, setVideoEditId] = useState<string | null>(null);
   const [tab, setTab] = useState<"assistant" | "looks" | "elements" | "register" | "uploads" | "canva">(startTab ?? (ai ? "assistant" : "elements"));
   const [drawerOpen, setDrawerOpen] = useState<boolean>(!!startTab);
+  const [panelOpen, setPanelOpen] = useState<boolean>(false);
+  useEffect(() => {
+    if (window.innerWidth >= 1280) setPanelOpen(true);
+  }, []);
+  useEffect(() => {
+    if (selectedId || picked.length > 1) setPanelOpen(true);
+  }, [selectedId, picked.length]);
   const openTab = (k: typeof tab) => {
     if (drawerOpen && tab === k) setDrawerOpen(false);
     else { setTab(k); setDrawerOpen(true); }
@@ -596,7 +603,14 @@ export default function MenuEditor({ menu, scopeLabel, back, ai, aiSetup, startT
     fit();
     const ro = new ResizeObserver(fit);
     ro.observe(el);
-    return () => ro.disconnect();
+    const onWheel = (e: WheelEvent) => {
+      if (!(e.ctrlKey || e.metaKey)) return;
+      e.preventDefault();
+      const delta = e.deltaY < 0 ? 0.15 : -0.15;
+      setZoom((z) => Math.max(0.5, Math.min(3.5, Math.round((z + delta) * 100) / 100)));
+    };
+    el.addEventListener("wheel", onWheel, { passive: false });
+    return () => { ro.disconnect(); el.removeEventListener("wheel", onWheel); };
     // again when the canvas size changes ("Made for": portrait, several TVs)
   }, [cv.w, cv.h]);
 
@@ -765,6 +779,9 @@ export default function MenuEditor({ menu, scopeLabel, back, ai, aiSetup, startT
       const mod = e.metaKey || e.ctrlKey;
       if (e.key === "Escape") { setPreview(false); setEditingId(null); if (many.length) setPicked([]); return; }
       if (mod && e.key.toLowerCase() === "s") { e.preventDefault(); save(); return; }
+      if (mod && (e.key === "=" || e.key === "+")) { e.preventDefault(); setZoom((z) => Math.min(3.5, Math.round((z + 0.25) * 100) / 100)); return; }
+      if (mod && e.key === "-") { e.preventDefault(); setZoom((z) => Math.max(0.5, Math.round((z - 0.25) * 100) / 100)); return; }
+      if (mod && e.key === "0") { e.preventDefault(); setZoom(1); return; }
       if (typing) return;
       if (mod && e.key.toLowerCase() === "z") { e.preventDefault(); e.shiftKey ? doRedo() : doUndo(); return; }
       if (mod && e.key.toLowerCase() === "a") { e.preventDefault(); pickMany(slide.elements.filter((x) => !isBack(x)).map((x) => x.id)); return; }
@@ -842,7 +859,7 @@ export default function MenuEditor({ menu, scopeLabel, back, ai, aiSetup, startT
   const leaveEdit = (e: React.FocusEvent) => { if (!(e.relatedTarget as HTMLElement | null)?.closest?.("[data-tb]")) setEditingId(null); };
 
   return (
-    <div className={`editor${drawerOpen ? "" : " drawer-closed"}`}>
+    <div className={`editor${drawerOpen ? "" : " drawer-closed"}${panelOpen ? "" : " panel-closed"}`}>
       <div className="bar">
         <div className="bar-pill">
           <Link href={back.href} className="btn secondary sm" aria-label={`Back to ${back.label}`} onClick={(e) => { if (dirty && !e.metaKey && !e.ctrlKey) { e.preventDefault(); setAsksLeave(true); } }}>
@@ -869,6 +886,7 @@ export default function MenuEditor({ menu, scopeLabel, back, ai, aiSetup, startT
             <svg viewBox="0 0 24 24" width="13" height="13" fill="currentColor" aria-hidden><path d="M7 4v16l13-8z" /></svg>
             Preview
           </button>
+          <button className={panelOpen ? "secondary sm on" : "secondary sm"} onClick={() => setPanelOpen((o) => !o)} title="Show or hide the right properties panel" aria-pressed={panelOpen}>Panel</button>
           <button className="secondary sm" onClick={saveDraft} disabled={saving || !dirty} title="Keep your work without changing the TVs">Draft</button>
           <button className="primary sm" onClick={() => save()} disabled={saving || (!dirty && !draft)} title={draft ? "Show this on the TVs" : undefined}>{saving ? "Saving…" : draft ? "Publish" : dirty ? "Save" : "Saved"}</button>
         </div>
@@ -1171,7 +1189,7 @@ export default function MenuEditor({ menu, scopeLabel, back, ai, aiSetup, startT
       </div>
 
       {/* properties */}
-      <div className="panel">
+      <div className="panel" hidden={!panelOpen}>
         {many.length > 0 ? (
           <>
             <h3>{unitsOf(many).length} selected</h3>
@@ -1190,7 +1208,8 @@ export default function MenuEditor({ menu, scopeLabel, back, ai, aiSetup, startT
           <>
             <div className="panel-head">
               <b>Design</b>
-              <span className="muted">{Math.round(zoom * 100)}%</span>
+              <span className="muted" style={{ marginLeft: "auto", marginRight: 8 }}>{Math.round(zoom * 100)}%</span>
+              <button type="button" className="icon" onClick={() => setPanelOpen(false)} aria-label="Hide panel" title="Hide panel" style={{ width: 24, height: 24, padding: 0 }}>×</button>
             </div>
             <div className="panel-empty">
               <div className="panel-empty-ic" aria-hidden>

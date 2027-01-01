@@ -193,11 +193,11 @@ export function EditorPowerBar({
   return (
     <div style={{ position: "relative", display: "flex", flexWrap: "wrap", alignItems: "center", justifyContent: "center", gap: 6, marginTop: 6 }}>
       {/* Zoom controls (#9) */}
-      <div className="st-grp" style={{ display: "inline-flex", alignItems: "center", gap: 2, background: "var(--surface)", border: "1px solid var(--line)", borderRadius: 8, padding: "2px 4px", fontSize: 12 }}>
-        <button type="button" className="btn ghost sm" style={{ padding: "2px 6px", height: 24 }} onClick={() => onZoom(Math.max(0.5, Math.round((zoom - 0.15) * 100) / 100))} aria-label="Zoom out">−</button>
-        <span style={{ minWidth: 40, textAlign: "center", fontVariantNumeric: "tabular-nums" }}>{Math.round(zoom * 100)}%</span>
-        <button type="button" className="btn ghost sm" style={{ padding: "2px 6px", height: 24 }} onClick={() => onZoom(Math.min(1.6, Math.round((zoom + 0.15) * 100) / 100))} aria-label="Zoom in">+</button>
-        {zoom !== 1 && <button type="button" className="btn ghost sm" style={{ padding: "2px 6px", height: 24 }} onClick={() => onZoom(1)}>Fit</button>}
+      <div className="st-grp" style={{ display: "inline-flex", alignItems: "center", gap: 2, background: "var(--surface)", border: "1px solid var(--line)", borderRadius: 999, padding: "2px 4px", fontSize: 12 }}>
+        <button type="button" className="btn ghost sm" style={{ padding: "2px 8px", height: 26 }} onClick={() => onZoom(Math.max(0.5, Math.round((zoom - 0.25) * 100) / 100))} aria-label="Zoom out">−</button>
+        <span style={{ minWidth: 42, textAlign: "center", fontVariantNumeric: "tabular-nums", fontWeight: 600 }}>{Math.round(zoom * 100)}%</span>
+        <button type="button" className="btn ghost sm" style={{ padding: "2px 8px", height: 26 }} onClick={() => onZoom(Math.min(3.5, Math.round((zoom + 0.25) * 100) / 100))} aria-label="Zoom in">+</button>
+        {zoom !== 1 && <button type="button" className="btn ghost sm" style={{ padding: "2px 8px", height: 26 }} onClick={() => onZoom(1)}>Fit</button>}
       </div>
 
       {/* Layers button (#9) */}
