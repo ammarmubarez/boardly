@@ -4,6 +4,7 @@ const BASE = process.env.BASE || "http://localhost:3000";
 const ADMIN = { email: process.env.ADMIN_EMAIL || "admin@boardly.local", password: process.env.ADMIN_PASSWORD || "admin1234" };
 
 let passed = 0;
+const chosen = new Set(); // who has chosen their own password (Client.own)
 function check(name, cond, extra = "") {
   if (!cond) {
     console.error(`FAIL  ${name} ${extra}`);
@@ -35,6 +36,15 @@ class Client {
     return { status: res.status, data };
   }
   login(creds) { return this.req("POST", "/api/auth/login", creds); }
+  /** a person's login, made with a temporary password: nothing works until they choose their own, so do that the first time */
+  async own({ email, password }) {
+    const mine = `${password}-own`;
+    if (chosen.has(email)) return this.login({ email, password: mine });
+    const r = await this.login({ email, password });
+    chosen.add(email);
+    await this.req("POST", "/api/account/password", { current: password, next: mine });
+    return r;
+  }
 }
 
 const suffix = Math.random().toString(36).slice(2, 7);
@@ -62,7 +72,7 @@ check("template has slides", full.design.slides.length >= 1 && full.version === 
 
 // --- franchise owner sees both stores, not the other franchise ---
 const owner = new Client();
-check("owner login", (await owner.login({ email: `owner-${suffix}@test.dev`, password: "password123" })).status === 200);
+check("owner login", (await owner.own({ email: `owner-${suffix}@test.dev`, password: "password123" })).status === 200);
 check("owner can read own menu", (await owner.req("GET", `/api/menus/${menu.id}`)).status === 200);
 check("owner blocked from other franchise's store", (await owner.req("PATCH", `/api/locations/${otherLoc.id}`, { name: "hax" })).status === 404);
 check("owner can't create org", (await owner.req("POST", "/api/orgs", { name: "x" })).status === 403);
@@ -110,10 +120,7 @@ check("TV now shows override", cfg4.data.screenName === "Front counter" && cfg4.
 check("owner creates store manager", (await owner.req("POST", "/api/users", { role: "location_manager", locationId: locB.id, email: `mgr-${suffix}@test.dev`, password: "password123" })).status === 201);
 const mgr = new Client();
 await mgr.login({ email: `mgr-${suffix}@test.dev`, password: "password123" });
-check("manager blocked from other store", (await mgr.req("PATCH", `/api/locations/${locA.id}`, { name: "x" })).status === 404);
-check("manager can edit own store", (await mgr.req("PATCH", `/api/locations/${locB.id}`, { name: "Airport T2" })).status === 200);
-check("manager can't delete store", (await mgr.req("DELETE", `/api/locations/${locB.id}`)).status === 403);
-check("manager can't open the franchise-wide menu", (await mgr.req("GET", `/api/menus/${menu.id}`)).status === 404);
+check("new login: nothing works until they choose a password", (await mgr.req("PATCH", `/api/locations/${locB.id}`, { name: "Airport T2" })).status === 403);
 
 // --- one login per person: temporary passwords, team management, tenant limits ---
 const page = async (c, path) => { const r = await fetch(BASE + path, { headers: { cookie: c.cookie }, redirect: "manual" }); return { status: r.status, to: r.headers.get("location") ?? "" }; };
@@ -122,6 +129,10 @@ check("the choose-a-password page opens", (await page(mgr, "/password")).status 
 check("wrong temporary password refused", (await mgr.req("POST", "/api/account/password", { current: "nope-nope", next: "manager-pass-1" })).status === 400);
 check("too-short new password refused", (await mgr.req("POST", "/api/account/password", { current: "password123", next: "short" })).status === 400);
 check("manager chooses own password", (await mgr.req("POST", "/api/account/password", { current: "password123", next: "manager-pass-1" })).status === 200);
+check("manager blocked from other store", (await mgr.req("PATCH", `/api/locations/${locA.id}`, { name: "x" })).status === 404);
+check("manager can edit own store", (await mgr.req("PATCH", `/api/locations/${locB.id}`, { name: "Airport T2" })).status === 200);
+check("manager can't delete store", (await mgr.req("DELETE", `/api/locations/${locB.id}`)).status === 403);
+check("manager can't open the franchise-wide menu", (await mgr.req("GET", `/api/menus/${menu.id}`)).status === 404);
 check("dashboard opens after choosing a password", (await page(mgr, `/admin/locations/${locB.id}`)).status === 200);
 {
   const r = await fetch(`${BASE}/admin/locations/${locB.id}/menus`, { headers: { cookie: mgr.cookie } });
@@ -151,7 +162,7 @@ check("same email can't get two logins", (await owner.req("POST", "/api/users", 
 const tmp = (await owner.req("POST", "/api/users", { role: "location_manager", locationId: locA.id, email: `tmp-${suffix}@test.dev`, name: "Temp", password: "password123" })).data;
 check("owner adds a manager for another store", !!tmp?.id);
 const other = new Client();
-await other.login({ email: `other-${suffix}@test.dev`, password: "password123" });
+await other.own({ email: `other-${suffix}@test.dev`, password: "password123" });
 check("another franchise's owner can't touch this login", (await other.req("PATCH", `/api/users/${tmp.id}`, { name: "hax" })).status === 404
   && (await other.req("DELETE", `/api/users/${tmp.id}`)).status === 404);
 check("store manager can't change another login", (await mgr.req("PATCH", `/api/users/${tmp.id}`, { name: "hax" })).status === 404);
@@ -171,7 +182,7 @@ check("reset password is temporary again", (await tmpC.login({ email: `tmp-${suf
 check("owner removes a login", (await owner.req("DELETE", `/api/users/${tmp.id}`)).status === 200);
 check("removed login is signed out and can't sign in", (await tmpC.req("PATCH", `/api/locations/${locB.id}`, { name: "Airport T2" })).status === 401
   && (await new Client().login({ email: `tmp-${suffix}@test.dev`, password: "fresh-temp-1" })).status === 401);
-await owner.req("POST", "/api/account/password", { current: "password123", next: "owner-pass-12" });
+await owner.req("POST", "/api/account/password", { current: "password123-own", next: "owner-pass-12" });
 check("Team page opens for the owner", (await page(owner, "/admin/team")).status === 200);
 
 // --- the franchise page belongs to the franchise: its owner opens it (with its AI tab), nobody else's owner does ---
@@ -810,7 +821,7 @@ check("TV app downloads without signing in", apk.status === 200 && apk.headers.g
   check("history: manager sees their own changes", mgrSees.some((a) => a.id === edit?.id) && mgrSees.some((a) => a.action === "store.edit"));
   check("history: manager doesn't see other stores", mgrSees.every((a) => a.location_id === locB.id));
   const otherOwner = new Client();
-  await otherOwner.login({ email: `other-${suffix}@test.dev`, password: "password123" });
+  await otherOwner.own({ email: `other-${suffix}@test.dev`, password: "password123" });
   check("history: another franchise's owner can't see or undo it", !(await hist(otherOwner)).some((a) => a.org_id === org.id)
     && (await otherOwner.req("POST", `/api/activity/${edit.id}/undo`)).status === 404);
   check("history: filter by person and kind", (await hist(owner, `?kind=store&store=${locB.id}`)).every((a) => a.action.startsWith("store."))
@@ -1017,7 +1028,7 @@ check("TV app downloads without signing in", apk.status === 200 && apk.headers.g
   check("helper: a code works once", (await new Client().req("POST", "/api/helper/link", { code: link.data.code })).status === 404);
   check("helper: listed for the store", (await owner.req("GET", `/api/locations/${locA.id}/helpers`)).data.helpers.some((h) => h.id === link.data.helperId));
   const other = new Client();
-  await other.login({ email: `other-${suffix}@test.dev`, password: "password123" });
+  await other.own({ email: `other-${suffix}@test.dev`, password: "password123" });
   check("helper: another franchise can't see it", (await other.req("GET", `/api/helpers/${link.data.helperId}`)).status === 404);
   check("helper: can't work for another franchise's store", (await admin.req("POST", `/api/helpers/${link.data.helperId}/jobs`, { kind: "scan", locationId: otherLoc.id })).status === 404);
 
@@ -1036,8 +1047,8 @@ check("TV app downloads without signing in", apk.status === 200 && apk.headers.g
   check("helper: lets the app install its own updates", calls.some((c) => c.includes("appops") && c.includes("REQUEST_INSTALL_PACKAGES")));
   check("helper: lets the app reopen after a power cut", calls.some((c) => c.includes("appops") && c.includes("SYSTEM_ALERT_WINDOW")));
   const start = calls.find((c) => c.includes("am") && c.includes("start"));
-  const tvToken = start?.[start.indexOf("token") + 1];
-  check("helper: opens the app at the online player with its token", start?.includes(`${BASE}/player`) && /^[\w-]{32,}$/.test(tvToken ?? ""));
+  const tvToken = start?.[start.indexOf("token") + 1]?.replace(/^'|'$/g, ""); // quoted for the TV's own shell
+  check("helper: opens the app at the online player with its token", start?.includes(`'${BASE}/player'`) && /^[\w-]{32,}$/.test(tvToken ?? ""));
   const tvAuth = { authorization: `Bearer ${tvToken}` };
   check("helper: the TV starts already connected", (await new Client().req("GET", "/api/device/pair", null, tvAuth)).data?.paired === true);
   const cfg = (await new Client().req("GET", "/api/device/config", null, tvAuth)).data;
@@ -1092,7 +1103,7 @@ check("TV app downloads without signing in", apk.status === 200 && apk.headers.g
   const [a, b] = [new Client(), new Client()];
   const made = (await admin.req("POST", "/api/orgs", { name: `Copy Cafe ${suffix}`, ownerEmail: `copy-${suffix}@test.dev`, ownerName: "Copy Owner", ownerPassword: "password123" })).data;
   await a.login({ email: `copy-${suffix}@test.dev`, password: "password123" });
-  await b.login({ email: `other-${suffix}@test.dev`, password: "password123" });
+  await b.own({ email: `other-${suffix}@test.dev`, password: "password123" });
   const page = async (who, path) => { const r = await fetch(BASE + path, { headers: { cookie: who.cookie }, redirect: "manual" }); return { status: r.status, to: r.headers.get("location") ?? "", html: await r.text() }; };
 
   check("scan: a temporary password is replaced first, then back to the TV", (await page(a, "/connect/K7Q4MD")).to.endsWith(`/password?next=${encodeURIComponent("/connect/K7Q4MD")}`));
@@ -1129,6 +1140,29 @@ check("TV app downloads without signing in", apk.status === 200 && apk.headers.g
   await a.req("DELETE", `/api/menus/${mine.id}`);
   check("copy a store: changing it leaves the first store alone", (await a.req("GET", `/api/menus/${own.id}`)).status === 200);
   check("copy a store: not another franchise's", (await b.req("POST", "/api/locations", { name: "Mine now", like: src.id })).status === 400);
+
+  // several stores at once
+  const { readStoreList, storesToSend, namePrefix } = await import("../src/lib/store-list.ts");
+  const pasted = storesToSend(readStoreList("Cafe Astoria – 25-77 Steinway St, Astoria, NY 11103\n• 1 Elm St, Dallas, Texas 75201, USA (214) 555-0101\n\nCafe Paterson\n48 Main St\nPaterson, NJ 07505\n973-555-0199"), "Cafe – ");
+  check("several stores: a pasted list is read into stores", pasted.map((x) => [x.name, x.address, x.city, x.state, x.zip, x.phone, x.timezone].join("|")).join("\n") ===
+    "Cafe Astoria|25-77 Steinway St|Astoria|NY|11103||America/New_York\nCafe – Dallas|1 Elm St|Dallas|TX|75201|(214) 555-0101|America/Chicago\nCafe Paterson|48 Main St|Paterson|NJ|07505|973-555-0199|America/New_York", JSON.stringify(pasted));
+  check("several stores: names from addresses tell stores in one city apart", storesToSend(readStoreList("99 Broadway, New York, NY 10006\n500 Broadway, New York, NY 10012\n7 Mott St, New York, NY 10013"), namePrefix("Cafe House", ["Cafe - One", "Cafe - Two"])).map((x) => x.name).join() === "Cafe - 99 Broadway,Cafe - 500 Broadway,Cafe - Mott St");
+  const meA = (await a.req("GET", "/api/locations")).data, orgA = meA[0].org_id, orgB = (await b.req("GET", "/api/locations")).data[0]?.org_id, many = `/api/orgs/${orgA}/stores/bulk`;
+  const three = await a.req("POST", many, { stores: pasted.map((x, i) => ({ ...x, tvs: i })), menuId: shared.id });
+  const after = (await a.req("GET", "/api/locations")).data, got = (three.data?.stores ?? []).map((x) => after.find((y) => y.id === x.id));
+  check("several stores: all made, each with its own code, menu and TVs", three.status === 201 && got.length === 3 && new Set(got.map((x) => x?.enroll_code)).size === 3
+    && got.every((x, i) => x?.default_menu_id === shared.id && x.screens.length === i) && got[2].screens.map((t) => t.name).sort().join() === "TV 1,TV 2", JSON.stringify(three.data));
+  const alike = await a.req("POST", many, { stores: [{ name: "Like one" }, { name: "Like two" }], like: src.id });
+  const both = (await a.req("GET", "/api/locations")).data.filter((x) => alike.data?.stores?.some((y) => y.id === x.id));
+  check("several stores: each set up like another, with its own copy of the menu", alike.status === 201 && both.length === 2 && both.every((x) => x.screens.length === 2) && both[0].default_menu_id !== both[1].default_menu_id && both.every((x) => x.default_menu_id !== one.default_menu_id));
+  const count = async () => (await a.req("GET", "/api/locations")).data.length, had = await count();
+  const no = async (who, d) => (await who.req("POST", many, d)).status;
+  check("several stores: one mistake and none are made", await no(a, { stores: [{ name: "Fine" }, { name: "  " }] }) === 400 && await no(a, { stores: [{ name: "Fine" }, { name: "Bad", timezone: "Mars/Base" }] }) === 400
+    && await no(a, { stores: [{ name: "Fine", tvs: 99 }] }) === 400 && await no(a, { stores: [] }) === 400 && await no(a, { stores: Array(101).fill({ name: "x" }) }) === 400 && (await count()) === had);
+  const theirs = (await b.req("POST", "/api/menus", { orgId: orgB, name: "Theirs", template: "cafe" })).data;
+  check("several stores: not another franchise's stores, menu or franchise", !!theirs?.id && await no(a, { stores: [{ name: "x" }], menuId: theirs.id }) === 400 && [403, 404].includes(await no(b, { stores: [{ name: "x" }] }))
+    && (await b.req("POST", `/api/orgs/${orgB}/stores/bulk`, { stores: [{ name: "x" }], like: src.id })).status === 400 && (await count()) === had);
+  for (const x of [...got, ...both]) await a.req("DELETE", `/api/locations/${x.id}`);
 
   // drafts
   const live = async () => (await a.req("GET", `/api/menus/${shared.id}`)).data;

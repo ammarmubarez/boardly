@@ -181,9 +181,25 @@ select { appearance: none; padding-right: 28px; background-image: var(--chevron)
 .notice.ok { background: var(--ok-bg); color: var(--ok); font-weight: 500; }
 .fld-group { border-top: 1px solid var(--line); margin-top: 18px; padding-top: 14px; }
 .fld-group-title { font-weight: 600; margin-bottom: 10px; }
-/* "Create franchise": one row per first store, and a field with a button beside it */
-.new-store { display: grid; grid-template-columns: 1fr 160px 32px; gap: 10px; align-items: start; }
-.new-store > button.icon { margin-top: 10px; }
+/* several stores at once (StoreList.tsx): a row each, the blank one at the end waiting for the next */
+.store-list { --sl: minmax(0, 1fr) minmax(0, 1.45fr) 124px 64px 32px; margin-bottom: 14px; }
+.store-list.no-tvs { --sl: minmax(0, 1fr) minmax(0, 1.45fr) 124px 32px; }
+.sl-head, .sl-row { display: grid; grid-template-columns: var(--sl); gap: 8px; align-items: center; }
+.sl-head { font-size: 12px; font-weight: 600; padding: 6px 0 8px; border-bottom: 1px solid var(--line-2); }
+.sl-row { padding: 8px 0; border-bottom: 1px solid var(--line); }
+.sl-row input, .sl-row > select { width: 100%; min-width: 0; height: 40px; }
+.sl-row input::placeholder { color: var(--placeholder); }
+.sl-row.blank > select { color: var(--placeholder); }
+.sl-row > button.icon:disabled { visibility: hidden; }
+.sl-tvs > span { display: none; }
+.tree tr.more .linkbtn + .linkbtn { margin-left: 14px; }
+.sl-note { grid-column: 1 / -1; font-size: 12px; color: var(--warn, var(--bad)); margin-top: -2px; }
+.store-list > button.link { margin-top: 12px; }
+.sl-paste { margin-top: 12px; }
+.sl-paste textarea { width: 100%; resize: vertical; }
+.sl-paste-foot { display: flex; align-items: center; gap: 8px; margin-top: 6px; flex-wrap: wrap; }
+.sl-paste-foot > span { flex: 1 1 200px; }
+/* "Create franchise": a field with a button beside it */
 .fld-with-btn { display: grid; grid-template-columns: 1fr auto; gap: 10px; align-items: start; }
 .fld-with-btn > button { height: 50px; }
 .fld-group > button.link { margin: 0 0 14px; }
@@ -613,8 +629,14 @@ ul.list li:last-child { border-bottom: 0; }
   .setup-steps li { grid-template-columns: 28px 1fr; }
   .setup-act { grid-column: 2; }
   .fld-row.three { grid-template-columns: 1fr 1fr; }
-  .new-store { grid-template-columns: 1fr 32px; }
-  .new-store > .fld-wrap:nth-child(2) { grid-column: 1; grid-row: 2; }
+  .sl-head { display: none; }
+  .sl-row, .no-tvs .sl-row { grid-template-columns: 1fr 72px 42px; padding: 12px 0; }
+  .sl-row > :nth-child(1) { grid-column: 1 / 3; }
+  .sl-row > :nth-child(2) { grid-column: 1 / -1; grid-row: 2; }
+  .sl-row > :nth-child(3) { grid-column: 1; grid-row: 3; }
+  .sl-row > .sl-tvs { grid-column: 2 / -1; grid-row: 3; display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--muted); }
+  .sl-tvs > span { display: inline; }
+  .sl-row > button.icon { grid-column: 3; grid-row: 1; }
 }
 
 /* ---------------------------------------------------------------- prices */

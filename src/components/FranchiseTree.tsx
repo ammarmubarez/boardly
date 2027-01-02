@@ -3,6 +3,7 @@ import { useRouter } from "next/navigation";
 import { Fragment, useEffect, useState } from "react";
 import type { LocationRow, StoreFormOrg, TreeMenu } from "@/lib/queries";
 import { CreateLocationDialog, CreateOrgButton, EditOrgDialog } from "./forms";
+import { AddStoresDialog } from "./AddStores";
 import { Empty } from "./page";
 import { TvPills, useStoreFilters, useStoreRow } from "./StoreRows";
 import { pickOrg } from "@/lib/pick-org";
@@ -21,7 +22,7 @@ export function FranchiseTree({ orgs, stores, menus }: { orgs: StoreFormOrg[]; s
   const router = useRouter();
   const list = useStoreFilters(stores, "Search franchises and stores");
   const store = useStoreRow(menus, orgs);
-  const [dialog, setDialog] = useState<{ k: "store" | "name"; org: StoreFormOrg } | null>(null);
+  const [dialog, setDialog] = useState<{ k: "store" | "several" | "name"; org: StoreFormOrg } | null>(null);
   const [whole, setWhole] = useState<string[]>([]);
   // branches closed by hand while a search has them open; the next search starts over
   const [shut, setShut] = useState<string[]>([]);
@@ -66,6 +67,7 @@ export function FranchiseTree({ orgs, stores, menus }: { orgs: StoreFormOrg[]; s
                   <td className="right" onClick={(e) => e.stopPropagation()}>
                     <Kebab label={`${org.name} actions`} items={[
                       { label: "Add store", onClick: () => setDialog({ k: "store", org }) },
+                      { label: "Add several stores", onClick: () => setDialog({ k: "several", org }) },
                       { label: "Team", onClick: () => go(org.id, "/admin/team") },
                       { label: "History", onClick: () => go(org.id, "/admin/history") },
                       { label: "Settings", onClick: () => router.push(`/admin/orgs/${org.id}`) },
@@ -78,7 +80,7 @@ export function FranchiseTree({ orgs, stores, menus }: { orgs: StoreFormOrg[]; s
                   <tr className="leaf more"><td colSpan={5}><button type="button" className="linkbtn" onClick={() => setWhole([...whole, org.id])}>Show all {here.length} stores</button></td></tr>
                 )}
                 {open && !list.narrowed && (
-                  <tr className="leaf more"><td colSpan={5}><button type="button" className="linkbtn" onClick={() => setDialog({ k: "store", org })}>Add store</button></td></tr>
+                  <tr className="leaf more"><td colSpan={5}><button type="button" className="linkbtn" onClick={() => setDialog({ k: "store", org })}>Add store</button> <button type="button" className="linkbtn" onClick={() => setDialog({ k: "several", org })}>Add several stores</button></td></tr>
                 )}
               </Fragment>
             );
@@ -88,6 +90,7 @@ export function FranchiseTree({ orgs, stores, menus }: { orgs: StoreFormOrg[]; s
       </table></div>
       {store.windows}
       {dialog?.k === "store" && <CreateLocationDialog orgs={orgs} orgId={dialog.org.id} onClose={() => setDialog(null)} />}
+      {dialog?.k === "several" && <AddStoresDialog org={dialog.org} onClose={() => setDialog(null)} />}
       {dialog?.k === "name" && <EditOrgDialog org={dialog.org} onClose={() => setDialog(null)} />}
     </>
   );

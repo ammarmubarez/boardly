@@ -18,6 +18,9 @@ import { TvLog } from "./TvLog";
 import type { StoreFormOrg } from "@/lib/queries";
 import { TIMEZONES } from "@/lib/stores";
 import { pickOrg } from "@/lib/pick-org";
+import { MAX_TVS, blankRow, namePrefix, storesToSend, type StoreRow } from "@/lib/store-list";
+import { AddStoresDialog } from "./AddStores";
+import { StoreListFields } from "./StoreList";
 import { MIN_PASSWORD, temporaryPassword } from "@/lib/passwords";
 
 /** Runs an async action, surfaces errors, refreshes server data on success. */
@@ -76,11 +79,10 @@ interface CreatedOrg { id: string; name: string; stores: { id: string; name: str
 export function CreateOrgDialog({ onClose }: { onClose: () => void }) {
   const { busy, error, run, router, setError } = useAction();
   const [f, setF] = useState(() => ({ name: "", ownerName: "", ownerEmail: "", ownerPassword: temporaryPassword(), template: "" }));
-  const [stores, setStores] = useState([{ name: "", city: "" }]);
+  const [rows, setRows] = useState<StoreRow[]>([blankRow()]);
   const [done, setDone] = useState<{ org: CreatedOrg; owner: { email: string; password: string } | null } | null>(null);
   const [copied, setCopied] = useState(false);
   const set = (k: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => setF({ ...f, [k]: e.target.value });
-  const setStore = (i: number, k: "name" | "city", v: string) => setStores(stores.map((x, j) => (j === i ? { ...x, [k]: v } : x)));
   const close = () => { setError(""); onClose(); };
 
   if (done) {
@@ -119,9 +121,9 @@ export function CreateOrgDialog({ onClose }: { onClose: () => void }) {
     );
   }
 
-  const filled = stores.filter((x) => x.name.trim());
+  const filled = storesToSend(rows, namePrefix(f.name, []));
   return (
-    <Modal open onClose={close} title="Create franchise" width={600}>
+    <Modal open onClose={close} title="Create franchise" width={940}>
       <form onSubmit={(e) => { e.preventDefault(); run(async () => {
         const email = f.ownerEmail.trim();
         const org: CreatedOrg = await api("POST", "/api/orgs", {
@@ -150,17 +152,7 @@ export function CreateOrgDialog({ onClose }: { onClose: () => void }) {
 
         <div className="fld-group">
           <div className="fld-group-title">Stores <span className="muted">(optional — add more any time)</span></div>
-          {stores.map((st, i) => (
-            <div className="new-store" key={i}>
-              <Field label={`Store ${i + 1} name`}><input value={st.name} onChange={(e) => setStore(i, "name", e.target.value)} placeholder={i === 0 ? "Mokafé – Downtown" : ""} /></Field>
-              <Field label="City"><input value={st.city} onChange={(e) => setStore(i, "city", e.target.value)} /></Field>
-              <button type="button" className="icon" aria-label={`Remove store ${i + 1}`} disabled={stores.length === 1 && !st.name && !st.city}
-                onClick={() => setStores(stores.length === 1 ? [{ name: "", city: "" }] : stores.filter((_, j) => j !== i))}>
-                <svg viewBox="0 0 24 24" width="16" height="16" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden><path d="M6 6l12 12M18 6L6 18" /></svg>
-              </button>
-            </div>
-          ))}
-          <button type="button" className="link" onClick={() => setStores([...stores, { name: "", city: "" }])}>+ Add another store</button>
+          <StoreListFields rows={rows} onChange={setRows} prefix={namePrefix(f.name, [])} zone="America/New_York" />
           <Field label="Menu on their TVs" hint="A franchise menu every store shares: edit it once and every store updates.">
             <select value={f.template} onChange={set("template")}>
               <option value="">Set up later</option>
@@ -172,6 +164,7 @@ export function CreateOrgDialog({ onClose }: { onClose: () => void }) {
         {error && <div className="err">{error}</div>}
         <div className="dialog-foot inner">
           <Footer busy={busy} onCancel={close} busyText="Creating…"
+            disabled={filled.some((x) => !x.name || x.tvs < 0 || x.tvs > MAX_TVS)}
             submit={filled.length ? `Create with ${filled.length} store${filled.length === 1 ? "" : "s"}` : "Create franchise"} />
         </div>
       </form>
@@ -255,7 +248,7 @@ export function CreateLocationButton({ orgs, orgId, label = "Add store", seconda
 }
 
 /** What a new store set up like another gets from it, in words. */
-function comesAlong(s: StoreFormOrg["stores"][number]) {
+export function comesAlong(s: StoreFormOrg["stores"][number]) {
   const n = (k: number, one: string) => `${k} ${one}${k === 1 ? "" : "s"}`;
   const parts = [s.menus ? `its ${s.menus === 1 ? "menu" : n(s.menus, "menu")}` : "its choice of menus", s.prices ? n(s.prices, "price") + " of its own" : "", "opening hours", s.tvs ? `${n(s.tvs, "TV")}, ready to connect` : ""].filter(Boolean);
   return `${parts.slice(0, -1).join(", ")}${parts.length > 1 ? " and " : ""}${parts[parts.length - 1]}`;
@@ -277,6 +270,7 @@ export function CreateLocationDialog({ orgs, orgId: startOrg, like: startLike, o
   const [copyFrom, setCopyFrom] = useState(storeMenus[0]?.id ?? "");
   const [template, setTemplate] = useState("cafe");
   const [added, setAdded] = useState<string[]>([]);
+  const [several, setSeveral] = useState(false);
   const set = (k: keyof StoreFields) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => setF({ ...f, [k]: e.target.value });
   const pickOrg = (id: string) => {
     setOrgId(id);
@@ -295,10 +289,12 @@ export function CreateLocationDialog({ orgs, orgId: startOrg, like: startLike, o
     else router.push(`/admin/locations/${loc.id}`);
   });
 
+  if (several && org) return <AddStoresDialog org={org} onClose={close} />;
   return (
     <Modal open onClose={close} title={startLike && model ? `Copy ${model.name}` : "Add store"} width={560}>
         <form onSubmit={(e) => { e.preventDefault(); submit(false); }}>
           {added.length > 0 && <div className="notice ok">Added {added.join(", ")}. Add the next location below.</div>}
+          {!startLike && added.length === 0 && <p className="dialog-lead">Opening more than one? <button type="button" className="linkbtn" onClick={() => setSeveral(true)}>Add several at once</button></p>}
           {orgs.length > 1 && !startOrg && (
             <Field label="Franchise"><select value={orgId} onChange={(e) => pickOrg(e.target.value)}>{orgs.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}</select></Field>
           )}

@@ -589,6 +589,13 @@ the items with every word typed, with the closest names first. Filters for All /
 a category search and an item search narrow the list. Picking an item applies its price to the store's TVs at once
 (`applyNow()` in `src/lib/pos.ts`, from the items already read), and the Price column shows the store's own price.
 
+**Several stores at once.** *Add several stores* in a franchise's "···" menu and under its stores (an owner's Stores
+page: *Add several*), and the same rows in *Create franchise*. Type a row per store, or paste a list from an email, a
+website or notes: names, addresses and phone numbers are read into rows (`src/lib/store-list.ts`). A name left out comes
+from the address, the time zone from its state. Every store starts with a shared menu, like another store
+(`copyStoreIn`), or with menus chosen later. All are made or none (`POST /api/orgs/:id/stores/bulk`,
+`src/lib/add-stores.ts`), up to 100, and the last window lists each store's code to send out.
+
 **Logo screen (the store default).** Settings → *Logo screen* chooses what a TV on "Store default" shows: the Boardly
 logo (the default) or the franchise's own (`organizations.own_logo`). Stores with a default menu keep it. The own one is its
 logo, with a picture beside it if it has one (Mokafé's sketched cup), on a dark board with a shine passing over both

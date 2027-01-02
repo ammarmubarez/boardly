@@ -6,7 +6,7 @@ import { listLocations, storeFormOrgs, treeMenus } from "@/lib/queries";
 import { CreateLocationButton } from "@/components/forms";
 import { StoresTable } from "@/components/StoresTable";
 import { PageHead } from "@/components/page";
-import { BulkStoreImport } from "@/components/BulkStoreImport";
+import { AddStoresButton } from "@/components/AddStores";
 import { PhotoToMenuButton } from "@/components/PhotoToMenu";
 import { BrandKitSettings } from "@/components/BrandKitSettings";
 import { PriceDriftPanel } from "@/components/GrowthTools";
@@ -28,7 +28,7 @@ export default async function StoresPage({ searchParams }: { searchParams: Promi
         actions={
           <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
             <PhotoToMenuButton orgId={org.id} />
-            <BulkStoreImport orgId={org.id} />
+            {orgs[0] && <AddStoresButton org={orgs[0]} />}
             {add}
           </div>
         }

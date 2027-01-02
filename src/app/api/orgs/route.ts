@@ -3,7 +3,7 @@ import { logActivity } from "@/lib/activity";
 import { q, q1 } from "@/lib/db";
 import { apiUser, canManageOrgs, HttpError } from "@/lib/auth";
 import { hashPassword, slugify } from "@/lib/crypto";
-import { uniqueCode } from "@/lib/locations";
+import { addStores, readStores } from "@/lib/add-stores";
 import { TEMPLATES } from "@/lib/design";
 import { MIN_PASSWORD } from "@/lib/passwords";
 
@@ -17,7 +17,7 @@ export const GET = route(async () => {
 /**
  * Create a brand / franchise organization in one step. Platform admin only. Optional:
  *   ownerEmail, ownerName, ownerPassword  -> the owner's login (they choose their own password on first sign-in)
- *   stores: [{ name, city?, state? }]     -> its first stores, each with its own store code
+ *   stores: [{ name, address?, city?, …, tvs? }] -> its first stores, each with its own store code (add-stores.ts)
  *   template                             -> a franchise-wide menu from a template, shown on those stores' TVs
  * Everything is checked before anything is created.
  */
@@ -36,10 +36,7 @@ export const POST = route(async (req) => {
     if (await q1("select 1 from users where email = $1", [email])) throw new HttpError(409, "That email already has an account");
     owner = { email, name: str(b.ownerName, "ownerName", 200, false), password };
   }
-  const stores = (Array.isArray(b.stores) ? b.stores : [])
-    .filter((x: any) => x && typeof x.name === "string" && x.name.trim())
-    .map((x: any) => ({ name: str(x.name, "store name"), city: str(x.city, "city", 100, false), state: str(x.state, "state", 50, false) }));
-  if (stores.length > 50) throw new HttpError(400, "Add at most 50 stores at a time");
+  const stores = readStores((Array.isArray(b.stores) ? b.stores : []).filter((x: any) => x && typeof x.name === "string" && x.name.trim()));
   const tpl = b.template ? TEMPLATES[String(b.template)] : undefined;
   if (b.template && !tpl) throw new HttpError(400, "Unknown template");
 
@@ -56,13 +53,7 @@ export const POST = route(async (req) => {
     "insert into menus (org_id, location_id, name, design) values ($1, null, $2, $3) returning id",
     [org.id, `${name} menu`, JSON.stringify(tpl.design())],
   ))[0].id : null;
-  const created: { id: string; name: string; enroll_code: string }[] = [];
-  for (const st of stores) {
-    created.push((await q<any>(
-      `insert into locations (org_id, name, city, state, enroll_code, default_menu_id) values ($1,$2,$3,$4,$5,$6) returning id, name, enroll_code`,
-      [org.id, st.name, st.city, st.state, await uniqueCode(), menuId],
-    ))[0]);
-  }
+  const created = stores.length ? (await addStores(org.id, stores, { menuId })).stores : [];
   await logActivity(u, { orgId: org.id, action: "franchise.create", targetId: org.id, targetName: name,
     summary: `created the franchise ${name}${created.length ? ` with ${created.length} store${created.length === 1 ? "" : "s"}` : ""}` });
   return json({ ...org, stores: created, menuId }, 201);
